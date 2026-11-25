@@ -232,6 +232,8 @@ mod taskbar;
 mod teams;
 mod terms;
 mod triage;
+#[cfg(target_os = "windows")]
+mod window_geometry;
 
 /// A thread the user is about to move, once the switcher picked where.
 #[derive(Clone, Debug)]
@@ -5285,11 +5287,16 @@ impl MainWindow {
     }
 
     fn remember_bounds(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let maximized = window.is_maximized();
-        let bounds = window.window_bounds().get_bounds();
         if window.is_fullscreen() {
             return;
         }
+        let maximized = window.is_maximized();
+        #[cfg(target_os = "windows")]
+        let Some(bounds) = window_geometry::bounds_to_save(window, maximized) else {
+            return;
+        };
+        #[cfg(not(target_os = "windows"))]
+        let bounds = window.window_bounds().get_bounds();
         let geometry = WindowGeometry {
             x: f32::from(bounds.origin.x),
             y: f32::from(bounds.origin.y),
