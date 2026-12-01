@@ -26,6 +26,10 @@ use crate::ui::{
     toggle::{Toggle, ToggleSize},
 };
 
+/// The handle of a team's default channel, Town Square, which nobody
+/// may leave, archive or make private.
+pub const DEFAULT_CHANNEL: &str = "town-square";
+
 /// The hover group of a category header: its + and options show while
 /// the pointer is over it or keyboard focus is on it.
 const SECTION_GROUP: &str = "sidebar-section";
@@ -976,21 +980,24 @@ impl SidebarView {
             t!("sidebar-open-window"),
             SidebarEvent::PopOut(row.id.clone()),
         ));
-        items.push(MenuItem::separator());
-        items.push(if direct {
-            emit(
+        if direct {
+            items.push(MenuItem::separator());
+            items.push(emit(
                 "sidebar.row.close",
                 t!("sidebar-close-conversation"),
                 SidebarEvent::Close(row.id.clone()),
-            )
-        } else {
-            emit(
-                "sidebar.row.leave",
-                t!("sidebar-leave-channel"),
-                SidebarEvent::Leave(row.id.clone()),
-            )
-            .destructive()
-        });
+            ));
+        } else if row.handle.as_deref() != Some(DEFAULT_CHANNEL) {
+            items.push(MenuItem::separator());
+            items.push(
+                emit(
+                    "sidebar.row.leave",
+                    t!("sidebar-leave-channel"),
+                    SidebarEvent::Leave(row.id.clone()),
+                )
+                .destructive(),
+            );
+        }
         items
     }
 

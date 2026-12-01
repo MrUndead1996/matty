@@ -23,7 +23,7 @@ use crate::login::{PasswordSignIn, SignInFailure, SignInMethods, SsoProvider};
 use crate::main_window::ConnectionState;
 use crate::profile::UserProfile;
 use crate::settings::SavedAccount;
-use crate::sidebar::{Category, ChannelKind, ChannelRow, Presence};
+use crate::sidebar::{Category, ChannelKind, ChannelRow, DEFAULT_CHANNEL, Presence};
 
 mod extras;
 mod popout;
@@ -1611,6 +1611,11 @@ impl Live {
                 private_permission
             })
         };
+        // Town Square is every member's, so it stays as it is.
+        let default = self
+            .open
+            .as_ref()
+            .is_some_and(|row| row.handle.as_deref() == Some(DEFAULT_CHANNEL));
         crate::channel::ChannelRights {
             roles: may("manage_channel_roles"),
             members: either(
@@ -1621,13 +1626,15 @@ impl Live {
                 "manage_public_channel_properties",
                 "manage_private_channel_properties",
             ),
-            archive: either("delete_public_channel", "delete_private_channel"),
-            convert: if public {
-                may("convert_public_channel_to_private")
-            } else {
-                may("convert_private_channel_to_public")
-            },
+            archive: !default && either("delete_public_channel", "delete_private_channel"),
+            convert: !default
+                && if public {
+                    may("convert_public_channel_to_private")
+                } else {
+                    may("convert_private_channel_to_public")
+                },
             unarchive: may("manage_team"),
+            leave: !default,
         }
     }
 
@@ -6349,6 +6356,7 @@ mod tests {
             archive: false,
             convert: false,
             unarchive: false,
+            leave: true,
         };
         assert_eq!(live.details(0).rights, member_rights);
         live.apply(&member("channel_user", true));
@@ -6372,6 +6380,7 @@ mod tests {
                 archive: true,
                 convert: true,
                 unarchive: true,
+                leave: true,
             }
         );
         live.apply(&ChangeSet::Users(Arc::from(vec![User {
@@ -6381,6 +6390,12 @@ mod tests {
         }])));
         assert_eq!(live.details(0).rights, ChannelRights::default());
         assert!(live.details(0).delete_others);
+        // Town Square: not even a system admin leaves, archives or converts it.
+        live.open(ChannelRow::new("c1", "Town Square", ChannelKind::Public).handle("town-square"));
+        live.apply(&member("channel_user", false));
+        let town = live.details(0).rights;
+        assert!(!town.leave && !town.archive && !town.convert);
+        assert!(town.edit && town.members);
     }
 
     #[test]

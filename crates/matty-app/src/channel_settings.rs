@@ -219,7 +219,7 @@ impl ChannelEditView {
         };
         self.url_prefix = Some(format!("{prefix}/").into());
         self.url_initial = handle.to_owned();
-        self.url_locked = handle == "town-square";
+        self.url_locked = handle == crate::sidebar::DEFAULT_CHANNEL;
         self.url
             .update(cx, |url, cx| url.set_value(handle, window, cx));
         cx.notify();

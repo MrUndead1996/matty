@@ -798,6 +798,9 @@ pub struct ChannelRights {
     pub convert: bool,
     /// Unarchive it: `manage_team`, as the server asks (#965).
     pub unarchive: bool,
+    /// Leave it. Nobody may leave a team's default channel, Town Square,
+    /// and the server refuses to archive or convert it too.
+    pub leave: bool,
 }
 
 impl ChannelRights {
@@ -809,6 +812,7 @@ impl ChannelRights {
         archive: false,
         convert: false,
         unarchive: false,
+        leave: false,
     };
 }
 
@@ -821,6 +825,7 @@ impl Default for ChannelRights {
             archive: true,
             convert: true,
             unarchive: true,
+            leave: true,
         }
     }
 }
@@ -4964,12 +4969,14 @@ impl ChannelView {
                     ChannelEvent::ManageMembers,
                 ));
             }
-            let leave = self.leave.clone();
-            items.push(
-                MenuItem::new("channel.menu.leave", t!("chan-menu-leave"))
-                    .destructive()
-                    .on_click(move |_, window, cx| leave.open(window, cx)),
-            );
+            if rights.leave {
+                let leave = self.leave.clone();
+                items.push(
+                    MenuItem::new("channel.menu.leave", t!("chan-menu-leave"))
+                        .destructive()
+                        .on_click(move |_, window, cx| leave.open(window, cx)),
+                );
+            }
             let convert = rights
                 .convert
                 .then(|| model.map(|m| m.kind.clone()))
