@@ -9,6 +9,64 @@ Fixed, Removed.
 
 ## [Unreleased]
 
+## [0.1.0-beta.33] - 2026-12-01
+
+User groups, Integrations, threads that behave like Mattermost's, a much
+more capable web app, and Matty following the server's own settings.
+
+### Added
+
+- Create and edit custom user groups, browse them, and add a group to a
+  channel (#1066, #1070).
+- Integrations in the team menu: incoming and outgoing webhooks, slash
+  commands and bot accounts (#1072, #1074, #1076).
+- Team settings: team icon and allowed email domains (#1087).
+- The system announcement banner shows (#1078).
+- Search all teams at once (#1108).
+- Search results, Saved and Recent mentions show a root's reply count and
+  Follow; the count opens the thread with a Back arrow to the list (#1145).
+- Highlight your mention keywords in messages, and search terms in results
+  (#1133).
+- Threads list: mark a thread unread, or save it, from its menu (#1113).
+  Threads in direct messages show in every team's Threads view (#1137), and
+  thread mentions count in team badges (#1135).
+- Thread pane: Follow state, closed chats and automatic replies (#1139).
+- Right-click a file for Download and Copy public link, also from the image
+  viewer (#1080, #1091).
+- Go Away automatically when the computer is idle (#1083).
+- Deactivate your own account from Security (#1094).
+- The Help menu links to the server's own help pages (#1112).
+- Web: attach files with Attach, drop and paste (#1116); the browser tab is
+  named after the channel and what is unread, its icon gets an unread dot,
+  and the address bar follows the open channel (#1120, #1129, #1131).
+- Demo and offline: Unreads, Mentions, member counts, Browse, New message and
+  message search work from the cache (#1124, #1126).
+- Arch Linux: the community `matty-bin` package in the AUR is listed in the
+  README (#1155).
+
+### Changed
+
+- Matty follows the server's settings: name display, the emoji picker
+  switch, file attachments and custom statuses, invite by email, the edit
+  time limit, the emoji reaction limit and password rules (#1085, #1090,
+  #1097, #1100, #1102, #1107, #1123).
+- New message lists everyone the server lets you message (#1104).
+- Listed posts (search, Saved, Mentions) show names, threads, teams and
+  cards the way Mattermost does (#1141); Channel info lists members like
+  Mattermost (#1143).
+- Toggle sidebar stays in the docked sidebar's own header, so pinning a
+  peeked sidebar leaves the button under the pointer (#1163).
+- gpuicn 0.13.8 (#1088).
+
+### Fixed
+
+- Linux and Windows: closing to the tray keeps sync and notifications
+  running (#1127).
+- Posts deleted while Matty was closed disappear once it catches up (#1110).
+- Browse lists channels again when the team has an archived one (#1115).
+- The default picture shows once someone removes theirs (#1118).
+- Web on a Mac: Cmd+Option shortcuts work in the browser (#1121).
+
 ## [0.1.0-beta.32] - 2026-11-25
 
 Group messages, @group mentions, GIFs in the composer, every emoji the
@@ -711,7 +769,8 @@ karyalabs organization.
 The beta 3 review fixes (#612). Earlier betas: see the
 [GitHub releases](https://github.com/karyalabs/matty/releases).
 
-[Unreleased]: https://github.com/karyalabs/matty/compare/v0.1.0-beta.32...HEAD
+[Unreleased]: https://github.com/karyalabs/matty/compare/v0.1.0-beta.33...HEAD
+[0.1.0-beta.33]: https://github.com/karyalabs/matty/releases/tag/v0.1.0-beta.33
 [0.1.0-beta.32]: https://github.com/karyalabs/matty/releases/tag/v0.1.0-beta.32
 [0.1.0-beta.31]: https://github.com/karyalabs/matty/releases/tag/v0.1.0-beta.31
 [0.1.0-beta.30]: https://github.com/karyalabs/matty/releases/tag/v0.1.0-beta.30
