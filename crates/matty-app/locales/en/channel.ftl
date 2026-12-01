@@ -236,6 +236,8 @@ chan-edit-history = View edit history
 
 ## File preview (#1002)
 
+# The image viewer's caption: where the image was shared.
+lightbox-shared-in = Shared in #{ $channel }
 file-preview-label = File preview
 file-preview-detail = A preview of the downloaded file.
 file-preview-cut = The first { $lines } lines. The downloaded file has the rest.

@@ -3292,12 +3292,20 @@ impl ChannelView {
             .model
             .as_ref()
             .and_then(|model| model.posts.iter().find(|p| &p.id == post))?;
-        let caption: SharedString = format!(
+        let mut caption = format!(
             "{} · {}",
             post.author,
             ClockFormat::current(cx).format(post.time)
-        )
-        .into();
+        );
+        // As the official viewer says where the image was shared; a direct
+        // or group message's name is only the people in it.
+        if let Some(model) = &self.model
+            && matches!(model.kind, ChannelKind::Public | ChannelKind::Private)
+        {
+            caption.push_str(" · ");
+            caption.push_str(&t!("lightbox-shared-in", channel = model.name.to_string()));
+        }
+        let caption: SharedString = caption.into();
         let mut items = Vec::new();
         let mut images: Vec<LightboxImage> = post
             .files
