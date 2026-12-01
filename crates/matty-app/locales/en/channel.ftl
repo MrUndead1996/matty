@@ -174,6 +174,7 @@ listed-thread-in = Thread in { $name }
 chan-deactivated-note = This person's account is deactivated. New messages can't be sent.
 chan-unarchive = Unarchive
 chan-unarchive-failed = Couldn't unarchive the channel: { $error }
+chan-change-failed = Couldn't change the channel: { $error }
 chan-privacy-failed = Couldn't change who can see the channel: { $error }
 chan-convert-group-failed = Couldn't convert the group message: { $error }
 chan-convert-title = Make { $name } private?

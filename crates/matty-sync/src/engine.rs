@@ -853,6 +853,8 @@ pub enum Command {
         channel_id: String,
         /// The new name people see.
         display_name: Option<String>,
+        /// The new handle in the channel's address.
+        name: Option<String>,
         /// The new header.
         header: Option<String>,
         /// The new purpose.
@@ -2935,12 +2937,14 @@ impl Engine {
                 Message::Command(Command::PatchChannel {
                     channel_id,
                     display_name,
+                    name,
                     header,
                     purpose,
                 }) => writes.push(Write::Patch {
                     channel_id,
                     patch: matty_api::ChannelPatch {
                         display_name,
+                        name,
                         header,
                         purpose,
                     },

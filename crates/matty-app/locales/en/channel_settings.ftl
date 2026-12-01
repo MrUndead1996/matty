@@ -3,7 +3,14 @@
 channel-edit-name-title = Rename channel
 channel-edit-header-title = Edit header
 channel-edit-purpose-title = Edit purpose
-channel-edit-name-description = Everyone sees the new name; the address stays the same.
+channel-edit-name-description = Everyone in the channel sees the new name.
+channel-edit-url-label = URL
+channel-edit-url-hint = You can use lowercase letters, numbers, dashes and underscores.
+channel-edit-url-locked = Town Square's address can't change.
+channel-edit-url-length = Use 2 to 64 characters.
+channel-edit-url-characters = Use only lowercase letters, numbers, dashes and underscores.
+channel-edit-url-ends = Start and end with a letter or number.
+channel-edit-url-underscores = Two underscores in a row aren't allowed.
 channel-edit-header-description = Shown next to the channel name, for a topic or useful links.
 channel-edit-purpose-description = Shown in Browse channels and when the channel is empty.
 channel-edit-name-label = Name

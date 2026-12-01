@@ -35,6 +35,9 @@ pub struct ChannelPatch {
     /// The name people see.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub display_name: Option<String>,
+    /// The handle in the channel's address, `…/channels/{name}`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     /// The header text.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub header: Option<String>,

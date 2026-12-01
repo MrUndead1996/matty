@@ -844,6 +844,8 @@ pub struct ChannelModel {
     pub purpose: Option<SharedString>,
     /// Who made a channel and when, for the top of its history (#1147).
     pub created: Option<SharedString>,
+    /// The channel's address, which Rename channel edits the end of.
+    pub link: Option<SharedString>,
     /// A direct message's other person: the header shows their custom
     /// status and local time (#221).
     pub person: Option<Box<crate::profile::UserProfile>>,
@@ -1488,8 +1490,11 @@ pub enum ChannelEvent {
     /// The user asked to be reminded of `post` (#213).
     Remind { post: SharedString, at: RemindAt },
     /// The user renamed the channel from its header menu; the view already
-    /// shows the new name.
-    Rename(SharedString),
+    /// shows the new name. `url` is a new handle for its address.
+    Rename {
+        name: SharedString,
+        url: Option<SharedString>,
+    },
     /// The user changed the header text; the view already shows it.
     SetHeader(SharedString),
     /// The user changed the purpose; the view already shows it.
@@ -2168,7 +2173,12 @@ impl ChannelView {
                 },
             ),
             cx.subscribe(&edit, |this, _, event: &ChannelEditEvent, cx| {
-                let ChannelEditEvent::Save { field, value, team } = event;
+                let ChannelEditEvent::Save {
+                    field,
+                    value,
+                    team,
+                    url,
+                } = event;
                 if *field == ChannelField::ConvertGroup {
                     if let Some(team_id) = team.clone() {
                         cx.emit(ChannelEvent::ConvertGroup {
@@ -2178,7 +2188,7 @@ impl ChannelView {
                     }
                     return;
                 }
-                this.apply_edit(*field, value.clone(), cx);
+                this.apply_edit(*field, value.clone(), url.clone(), cx);
             }),
             cx.subscribe(&add_members, |this, _, event: &AddMembersEvent, cx| {
                 if let AddMembersEvent::GroupMembers(group_id) = event {
@@ -5007,8 +5017,15 @@ impl ChannelView {
             ChannelField::Purpose => model.purpose.clone().unwrap_or_default().to_string(),
             ChannelField::ConvertGroup => String::new(),
         };
-        self.edit
-            .update(cx, |edit, cx| edit.open(field, &current, window, cx));
+        let link = (field == ChannelField::Name)
+            .then(|| model.link.clone())
+            .flatten();
+        self.edit.update(cx, |edit, cx| {
+            edit.open(field, &current, window, cx);
+            if let Some(link) = link {
+                edit.set_link(&link, window, cx);
+            }
+        });
         if field == ChannelField::ConvertGroup {
             cx.emit(ChannelEvent::FindCommonTeams);
         }
@@ -5107,18 +5124,29 @@ impl ChannelView {
     }
 
     /// Applies a saved edit to the model and tells sync.
-    fn apply_edit(&mut self, field: ChannelField, value: SharedString, cx: &mut Context<Self>) {
+    fn apply_edit(
+        &mut self,
+        field: ChannelField,
+        value: SharedString,
+        url: Option<SharedString>,
+        cx: &mut Context<Self>,
+    ) {
         let Some(model) = self.model.as_mut().map(Rc::make_mut) else {
             return;
         };
         let optional = (!value.is_empty()).then(|| value.clone());
         let event = match field {
             ChannelField::Name => {
-                if model.name == value {
+                if model.name == value && url.is_none() {
                     return;
                 }
+                if let (Some(url), Some(link)) = (&url, &model.link)
+                    && let Some((prefix, _)) = link.rsplit_once('/')
+                {
+                    model.link = Some(format!("{prefix}/{url}").into());
+                }
                 model.name = value.clone();
-                ChannelEvent::Rename(value)
+                ChannelEvent::Rename { name: value, url }
             }
             ChannelField::Header => {
                 if model.header == optional {
@@ -7973,6 +8001,7 @@ mod tests {
             full_name: None,
         };
         let model = ChannelModel {
+            link: None,
             purpose: None,
             created: None,
             person: None,
@@ -8067,6 +8096,7 @@ mod tests {
             ..post("me:2", "Today")
         };
         let model = ChannelModel {
+            link: None,
             purpose: None,
             created: None,
             person: None,
@@ -8160,6 +8190,7 @@ mod tests {
             ..post("me:1", "Today")
         };
         let model = ChannelModel {
+            link: None,
             purpose: None,
             created: None,
             person: None,
@@ -8278,6 +8309,7 @@ mod tests {
             ..post("p1", "Today")
         };
         let model = ChannelModel {
+            link: None,
             purpose: None,
             created: None,
             person: None,
@@ -8373,6 +8405,7 @@ mod tests {
             crate::settings::SettingsStore::init(None, cx);
         });
         let model = ChannelModel {
+            link: None,
             purpose: None,
             created: None,
             person: None,
@@ -8450,6 +8483,7 @@ mod tests {
     #[test]
     fn rows_interleave_day_and_new_message_dividers() {
         let channel = ChannelModel {
+            link: None,
             offline: false,
             archived: false,
             deactivated: false,
@@ -8511,6 +8545,7 @@ mod tests {
     #[test]
     fn removing_a_post_changes_only_its_rows() {
         let mut channel = ChannelModel {
+            link: None,
             purpose: None,
             created: None,
             person: None,
@@ -8623,6 +8658,7 @@ mod tests {
             ..post(id, "Today")
         };
         let channel = ChannelModel {
+            link: None,
             purpose: None,
             created: None,
             person: None,
@@ -8703,6 +8739,7 @@ mod tests {
     #[test]
     fn prepending_history_keeps_the_unread_marker_and_skips_known_posts() {
         let mut channel = ChannelModel {
+            link: None,
             offline: false,
             archived: false,
             deactivated: false,

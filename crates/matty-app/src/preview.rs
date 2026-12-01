@@ -1128,6 +1128,7 @@ pub fn channel(id: &str) -> Option<ChannelModel> {
         _ => (posts, false, Some(7)),
     };
     Some(ChannelModel {
+        link: None,
         // `MATTY_PREVIEW=offline` shows the empty channel as not saved here.
         offline: connection() == crate::main_window::ConnectionState::Offline,
         archived: false,
@@ -1605,6 +1606,7 @@ pub fn empty_channel(
         _ => 1,
     };
     ChannelModel {
+        link: None,
         offline: false,
         archived: false,
         deactivated: false,

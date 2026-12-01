@@ -1496,21 +1496,24 @@ impl PopOutView {
                 channel_id,
                 favorite: *favorite,
             },
-            ChannelEvent::Rename(name) => matty_sync::Command::PatchChannel {
+            ChannelEvent::Rename { name, url } => matty_sync::Command::PatchChannel {
                 channel_id,
                 display_name: Some(name.to_string()),
+                name: url.as_ref().map(ToString::to_string),
                 header: None,
                 purpose: None,
             },
             ChannelEvent::SetHeader(text) => matty_sync::Command::PatchChannel {
                 channel_id,
                 display_name: None,
+                name: None,
                 header: Some(text.to_string()),
                 purpose: None,
             },
             ChannelEvent::SetPurpose(text) => matty_sync::Command::PatchChannel {
                 channel_id,
                 display_name: None,
+                name: None,
                 header: None,
                 purpose: Some(text.to_string()),
             },

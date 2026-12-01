@@ -1110,23 +1110,42 @@ impl MainWindow {
                     }
                     this.refresh_channel_info(cx);
                 }
-                ChannelEvent::Rename(name) => {
+                ChannelEvent::Rename { name, url } => {
                     let name = name.clone();
                     if let Some(id) = this.selected_channel.clone() {
-                        this.patch_channel(&id, Some(name.to_string()), None, None);
+                        this.patch_channel(
+                            &id,
+                            matty_api::ChannelPatch {
+                                display_name: Some(name.to_string()),
+                                name: url.as_ref().map(ToString::to_string),
+                                ..Default::default()
+                            },
+                        );
                         this.rename_row(&id, name, cx);
                     }
                     this.refresh_channel_info(cx);
                 }
                 ChannelEvent::SetHeader(text) => {
                     if let Some(id) = this.selected_channel.clone() {
-                        this.patch_channel(&id, None, Some(text.to_string()), None);
+                        this.patch_channel(
+                            &id,
+                            matty_api::ChannelPatch {
+                                header: Some(text.to_string()),
+                                ..Default::default()
+                            },
+                        );
                     }
                     this.refresh_channel_info(cx);
                 }
                 ChannelEvent::SetPurpose(text) => {
                     if let Some(id) = this.selected_channel.clone() {
-                        this.patch_channel(&id, None, None, Some(text.to_string()));
+                        this.patch_channel(
+                            &id,
+                            matty_api::ChannelPatch {
+                                purpose: Some(text.to_string()),
+                                ..Default::default()
+                            },
+                        );
                     }
                     this.refresh_channel_info(cx);
                 }
@@ -3513,19 +3532,14 @@ impl MainWindow {
 
     /// Renames the sidebar row for `id` after a rename from the header.
     /// Sends a channel's new name, header or purpose to the server.
-    fn patch_channel(
-        &self,
-        id: &str,
-        display_name: Option<String>,
-        header: Option<String>,
-        purpose: Option<String>,
-    ) {
+    fn patch_channel(&self, id: &str, patch: matty_api::ChannelPatch) {
         if let Some(live) = &self.live {
             live.send(matty_sync::Command::PatchChannel {
                 channel_id: id.to_owned(),
-                display_name,
-                header,
-                purpose,
+                display_name: patch.display_name,
+                name: patch.name,
+                header: patch.header,
+                purpose: patch.purpose,
             });
         }
     }

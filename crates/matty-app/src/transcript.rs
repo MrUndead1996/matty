@@ -180,6 +180,7 @@ pub fn channel_model(
         rows.push(shown);
     }
     ChannelModel {
+        link: None,
         offline: false,
         archived: false,
         deactivated: false,

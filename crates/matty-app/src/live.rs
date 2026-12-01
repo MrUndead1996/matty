@@ -1271,6 +1271,7 @@ impl Live {
         model.header = details.header;
         model.purpose = details.purpose;
         model.created = details.created;
+        model.link = self.channel_link(&row.id).map(Into::into);
         model.members = details.members;
         model.pinned = details.pinned;
         model.files = details.files;
@@ -3580,6 +3581,21 @@ impl Live {
                     .rsplit_once(" (")
                     .map_or(error.as_str(), |(said, _)| said);
                 update.refused = Some(crate::t!("prefs-test-notification-failed", error = said));
+            }
+            ChangeSet::Failed(matty_sync::CommandError::Server {
+                action: "change channel",
+                error,
+                ..
+            }) => {
+                // Such as an address another channel has: the sidebar,
+                // header and Rename dialog go back to what the server holds.
+                let said = error
+                    .rsplit_once(" (")
+                    .map_or(error.as_str(), |(said, _)| said);
+                update.refused = Some(crate::t!("chan-change-failed", error = said));
+                update.categories = self.shown_categories();
+                self.shown = None;
+                update.channel = self.channel_update();
             }
             ChangeSet::Failed(matty_sync::CommandError::Server {
                 action: "change channel privacy",

@@ -14,7 +14,8 @@ use crate::ui::{
     button::{Button, ButtonVariant},
     dialog::{DialogHandle, dialog_description, dialog_title},
     field::Field,
-    input::{InputEvent, InputState},
+    input::{Input, InputEvent, InputState},
+    input_group::{InputGroup, InputGroupAddon, InputGroupText},
     radio_group::{RadioGroup, RadioItem},
     switch::Switch,
     theme::UiTheme,
@@ -96,7 +97,32 @@ pub enum ChannelEditEvent {
         value: SharedString,
         /// For [`ChannelField::ConvertGroup`], the team it moves to.
         team: Option<SharedString>,
+        /// For [`ChannelField::Name`], a new handle for the address.
+        url: Option<SharedString>,
     },
+}
+
+/// What is wrong with `handle` as the end of a channel's address, as
+/// Mattermost's Rename channel checks it; `None` when it will do.
+pub fn url_problem(handle: &str) -> Option<SharedString> {
+    let len = handle.chars().count();
+    if !(2..=64).contains(&len) {
+        return Some(t!("channel-edit-url-length"));
+    }
+    if !handle
+        .chars()
+        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
+    {
+        return Some(t!("channel-edit-url-characters"));
+    }
+    let alphanumeric = |c: Option<char>| c.is_some_and(|c| c.is_ascii_alphanumeric());
+    if !alphanumeric(handle.chars().next()) || !alphanumeric(handle.chars().last()) {
+        return Some(t!("channel-edit-url-ends"));
+    }
+    if handle.contains("__") {
+        return Some(t!("channel-edit-url-underscores"));
+    }
+    None
 }
 
 /// The rename / header / purpose dialog body.
@@ -109,7 +135,14 @@ pub struct ChannelEditView {
     /// (id, name), `None` until the server says.
     teams: Option<Vec<(SharedString, SharedString)>>,
     team: Option<SharedString>,
-    _subscription: gpui_kit::Subscription,
+    /// The end of the channel's address, editable while renaming.
+    url: Entity<InputState>,
+    /// The address up to `url`, when Rename channel knows it.
+    url_prefix: Option<SharedString>,
+    url_initial: String,
+    /// Town Square's address never changes, as in Mattermost.
+    url_locked: bool,
+    _subscriptions: [gpui_kit::Subscription; 2],
 }
 
 impl EventEmitter<ChannelEditEvent> for ChannelEditView {}
@@ -117,14 +150,22 @@ impl EventEmitter<ChannelEditEvent> for ChannelEditView {}
 impl ChannelEditView {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let input = cx.new(|cx| InputState::new(window, cx));
-        let subscription =
-            cx.subscribe_in(&input, window, |this, _, event: &InputEvent, window, cx| {
-                if let InputEvent::PressEnter { .. } = event {
-                    this.save(window, cx);
-                } else {
-                    cx.notify();
-                }
-            });
+        let url = cx.new(|cx| InputState::new(window, cx));
+        let on_input = |this: &mut Self,
+                        _: &Entity<InputState>,
+                        event: &InputEvent,
+                        window: &mut Window,
+                        cx: &mut Context<Self>| {
+            if let InputEvent::PressEnter { .. } = event {
+                this.save(window, cx);
+            } else {
+                cx.notify();
+            }
+        };
+        let subscriptions = [
+            cx.subscribe_in(&input, window, on_input),
+            cx.subscribe_in(&url, window, on_input),
+        ];
         Self {
             field: ChannelField::Header,
             input,
@@ -132,7 +173,11 @@ impl ChannelEditView {
             focus_input: false,
             teams: None,
             team: None,
-            _subscription: subscription,
+            url,
+            url_prefix: None,
+            url_initial: String::new(),
+            url_locked: false,
+            _subscriptions: subscriptions,
         }
     }
 
@@ -156,6 +201,7 @@ impl ChannelEditView {
         self.field = field;
         self.teams = None;
         self.team = None;
+        self.url_prefix = None;
         self.input.update(cx, |input, cx| {
             input.set_value(current, window, cx);
             input.set_placeholder(field.placeholder(), window, cx);
@@ -163,6 +209,27 @@ impl ChannelEditView {
         self.handle.open(window, cx);
         self.focus_input = true;
         cx.notify();
+    }
+
+    /// Offers the end of `link`, the channel's address, for editing
+    /// beside the name.
+    pub fn set_link(&mut self, link: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((prefix, handle)) = link.rsplit_once('/') else {
+            return;
+        };
+        self.url_prefix = Some(format!("{prefix}/").into());
+        self.url_initial = handle.to_owned();
+        self.url_locked = handle == "town-square";
+        self.url
+            .update(cx, |url, cx| url.set_value(handle, window, cx));
+        cx.notify();
+    }
+
+    /// The new handle for the address, when the user changed it.
+    fn changed_url(&self, cx: &App) -> Option<String> {
+        self.url_prefix.as_ref()?;
+        let url = self.url.read(cx).value().trim().to_string();
+        (url != self.url_initial).then_some(url)
     }
 
     fn value(&self, cx: &App) -> String {
@@ -192,6 +259,38 @@ impl ChannelEditView {
         len <= self.field.max_len()
             && (!self.field.needs_text() || len >= 2)
             && (self.field != ChannelField::ConvertGroup || self.team.is_some())
+            && self
+                .changed_url(cx)
+                .is_none_or(|url| url_problem(&url).is_none())
+    }
+
+    /// The address box under the name while renaming, as Mattermost's.
+    fn url_field(&self, theme: &UiTheme, cx: &App) -> Option<gpui_kit::AnyElement> {
+        use gpui_kit::IntoElement as _;
+        let prefix = self.url_prefix.clone()?;
+        let problem = self.changed_url(cx).and_then(|url| url_problem(&url));
+        let group = InputGroup::new("channel.edit.url.group", Input::new(&self.url))
+            .addon(
+                InputGroupAddon::new("channel.edit.url.prefix").child(
+                    InputGroupText::new()
+                        .min_w_0()
+                        .max_w(theme.space(64.))
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .child(div().truncate().child(prefix)),
+                ),
+            )
+            .read_only(self.url_locked);
+        let field =
+            Field::from_control("channel.edit.url", group).label(t!("channel-edit-url-label"));
+        Some(
+            match problem {
+                Some(problem) => field.error(problem),
+                None if self.url_locked => field.description(t!("channel-edit-url-locked")),
+                None => field.description(t!("channel-edit-url-hint")),
+            }
+            .into_any_element(),
+        )
     }
 
     fn team_choice(&self, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
@@ -312,11 +411,13 @@ impl ChannelEditView {
             return;
         }
         let value: SharedString = self.value(cx).into();
+        let url = self.changed_url(cx).map(SharedString::from);
         self.handle.close(window, cx);
         cx.emit(ChannelEditEvent::Save {
             field: self.field,
             value,
             team: self.team.clone(),
+            url,
         });
     }
 }
@@ -355,6 +456,7 @@ impl Render for ChannelEditView {
                     ),
             )
             .child(input)
+            .children(self.url_field(&theme, cx))
             .children(self.header_preview(&theme, cx))
             .children(self.team_choice(cx))
             .child(
@@ -644,5 +746,20 @@ impl Render for NotificationsView {
                             .on_click(cx.listener(|this, _, window, cx| this.save(window, cx))),
                     ),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::url_problem;
+
+    #[test]
+    fn addresses_follow_mattermosts_rules() {
+        assert_eq!(url_problem("release-2"), None);
+        assert_eq!(url_problem("ops_team"), None);
+        for bad in ["a", "Ops", "ops team", "-ops", "ops_", "ops__team"] {
+            assert!(url_problem(bad).is_some(), "{bad} should be refused");
+        }
+        assert!(url_problem(&"a".repeat(65)).is_some());
     }
 }
