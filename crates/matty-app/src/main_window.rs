@@ -2658,6 +2658,9 @@ impl MainWindow {
                     .update(cx, |channel, cx| channel.set_categories(targets, cx));
                 self.switcher
                     .update(cx, |switcher, cx| switcher.set_model(&model, cx));
+                // Drafts names their channels from the sidebar, and counts
+                // only the team's.
+                self.refresh_drafts(cx);
                 // `~` completes from the sidebar's channels in both composers.
                 let directory: std::sync::Arc<[_]> = model
                     .categories
@@ -3234,6 +3237,9 @@ impl MainWindow {
     /// Shows the unsent messages in place of the channel.
     fn show_drafts(&mut self, cx: &mut Context<Self>) {
         self.drafts_open = true;
+        // The list names each draft's channel, which the sidebar may not
+        // have known when the draft was last listed (at launch, say).
+        self.refresh_drafts(cx);
         self.refresh_scheduled(cx);
         if std::mem::take(&mut self.threads_open) {
             self.leave_thread();

@@ -6979,21 +6979,36 @@ fn people_suggestions<'a>(
     query: &str,
     limit: usize,
 ) -> Vec<ComposerSuggestion> {
-    profiles
+    // As in Mattermost: a username, or a word of the name, that starts
+    // with what was typed; "a" finds ada and Alan, not ivan.konrad.
+    let starts_a_word = |text: &str| {
+        text.to_lowercase()
+            .split(|c: char| c.is_whitespace() || matches!(c, '.' | '-' | '_'))
+            .any(|word| word.starts_with(query))
+    };
+    let (by_username, by_name): (Vec<_>, Vec<_>) = profiles
         .filter(|profile| {
             profile.username.to_lowercase().starts_with(query)
-                || profile.display_name.to_lowercase().contains(query)
+                || starts_a_word(&profile.display_name)
+                || profile.full_name.as_deref().is_some_and(starts_a_word)
         })
+        .partition(|profile| profile.username.to_lowercase().starts_with(query));
+    by_username
+        .into_iter()
+        .chain(by_name)
         .take(limit)
         .map(|profile| {
             let suggestion = ComposerSuggestion::new(
                 format!("@{}", profile.username),
                 profile.display_name.clone(),
             );
-            if profile.display_name == profile.username {
-                suggestion
-            } else {
+            if profile.display_name != profile.username {
                 suggestion.description(format!("@{}", profile.username))
+            } else if let Some(full_name) = &profile.full_name {
+                // Names show as usernames: the full name says who it is.
+                suggestion.description(full_name.clone())
+            } else {
+                suggestion
             }
         })
         .collect()
@@ -7307,6 +7322,25 @@ mod tests {
         );
         // A name the format hides no longer matches.
         assert!(shown(NameFormat::Username, "love").is_empty());
+        // Only the start of a word counts: "a" is not ivan.konrad's.
+        let ivan = UserProfile {
+            username: "ivan.konrad".into(),
+            display_name: "ivan.konrad".into(),
+            ..profile(NameFormat::Username)
+        };
+        assert!(people_suggestions(std::iter::once(&ivan), "a", 8).is_empty());
+        assert_eq!(
+            people_suggestions(std::iter::once(&ivan), "kon", 8).len(),
+            1
+        );
+        // Shown by username, the full name says who it is, and matches.
+        let named = UserProfile {
+            full_name: Some("Ada Lovelace".into()),
+            ..profile(NameFormat::Username)
+        };
+        let found = people_suggestions(std::iter::once(&named), "love", 8);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].description, Some("Ada Lovelace".into()));
     }
 
     #[test]

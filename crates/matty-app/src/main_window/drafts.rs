@@ -153,23 +153,16 @@ impl MainWindow {
     pub(super) fn refresh_drafts(&mut self, cx: &mut Context<Self>) {
         let all = DraftBook::all(cx);
         let drafted = DraftBook::channels(cx);
-        let count = all.len();
-        self.sidebar.update(cx, |sidebar, cx| {
-            let model = sidebar.model();
-            if model.drafted != drafted || model.drafts != count {
-                let mut model = model.clone();
-                model.drafted = drafted;
-                model.drafts = count;
-                sidebar.set_model(model, cx);
-            }
-        });
         // Preview keeps its fixture list.
         let Some(live) = &self.live else {
+            let count = all.len();
+            self.set_draft_marks(drafted, count, cx);
             return;
         };
         let clock = crate::settings::ClockFormat::current(cx);
         let zone = crate::clock::zone();
-        let today = crate::clock::now().date();
+        let now = crate::clock::now();
+        let today = now.date();
         let drafts = all
             .into_iter()
             .filter_map(|(key, kept)| {
@@ -181,14 +174,36 @@ impl MainWindow {
                     channel_name,
                     thread_root,
                     body: kept.text,
-                    updated: format!("{day} {}", clock.format(minutes)).into(),
+                    // As Mattermost's Drafts says it: "6 days ago".
+                    updated: crate::threads::ago(kept.update_at, &now)
+                        .unwrap_or_else(|| format!("{day} {}", clock.format(minutes)).into()),
                 })
             })
-            .collect();
+            .collect::<Vec<_>>();
+        // As in Mattermost, Drafts counts the team's own, which the list
+        // shows: its channels and the direct messages every team has.
+        self.set_draft_marks(drafted, drafts.len(), cx);
         let model = DraftsModel { drafts };
         self.drafts.update(cx, |view, cx| {
             if view.model() != &model {
                 view.set_model(model, cx);
+            }
+        });
+    }
+
+    fn set_draft_marks(
+        &mut self,
+        drafted: std::collections::HashSet<SharedString>,
+        count: usize,
+        cx: &mut Context<Self>,
+    ) {
+        self.sidebar.update(cx, |sidebar, cx| {
+            let model = sidebar.model();
+            if model.drafted != drafted || model.drafts != count {
+                let mut model = model.clone();
+                model.drafted = drafted;
+                model.drafts = count;
+                sidebar.set_model(model, cx);
             }
         });
     }

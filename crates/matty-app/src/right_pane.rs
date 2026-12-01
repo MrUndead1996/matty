@@ -4578,24 +4578,71 @@ impl RightPaneView {
         let (favorite_id, mute_id) = (channel_id.clone(), channel_id.clone());
         let (favorite, is_muted) = (channel.favorite, channel.muted);
         let leave = self.leave.clone();
+        // A direct message is about its other person, as Mattermost's
+        // info shows them: picture, name and position.
+        let person = match channel.kind {
+            ChannelKind::Direct { .. } => channel.person.as_deref().cloned(),
+            _ => None,
+        };
+        let direct = person.is_some();
+        let palette = Palette::read(cx);
         let about = div()
             .flex()
             .flex_col()
             .gap(theme.space(2.))
-            .child(
+            .children(person.map(|person| {
+                let initial: String = person.display_name.chars().take(1).collect();
                 div()
                     .flex()
                     .items_center()
-                    .gap(theme.space(1.5))
-                    .type_style(style::TITLE, &theme)
-                    .text_color(theme.colors.foreground)
-                    .children(kind_icon.map(|glyph| {
-                        lucide(glyph)
-                            .size(scaled(&theme, metrics::ICON))
-                            .text_color(muted)
-                    }))
-                    .child(channel.name.clone()),
-            )
+                    .gap(theme.space(3.))
+                    .child(crate::avatars::with_picture(
+                        Avatar::new("info.person.avatar")
+                            .size(AvatarSize::Lg)
+                            .fallback(initial)
+                            .aria_label(person.display_name.clone())
+                            .status(style::avatar_status(person.presence, &palette))
+                            .ring_color(theme.colors.background),
+                        &person.user_id,
+                        cx,
+                    ))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .child(
+                                div()
+                                    .truncate()
+                                    .type_style(style::TITLE, &theme)
+                                    .text_color(theme.colors.foreground)
+                                    .child(person.display_name.clone()),
+                            )
+                            .children(person.position.clone().map(|position| {
+                                div()
+                                    .truncate()
+                                    .type_style(style::UI, &theme)
+                                    .text_color(muted)
+                                    .child(position)
+                            })),
+                    )
+            }))
+            .when(!direct, |about| {
+                about.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(theme.space(1.5))
+                        .type_style(style::TITLE, &theme)
+                        .text_color(theme.colors.foreground)
+                        .children(kind_icon.map(|glyph| {
+                            lucide(glyph)
+                                .size(scaled(&theme, metrics::ICON))
+                                .text_color(muted)
+                        }))
+                        .child(channel.name.clone()),
+                )
+            })
             .children(channel.purpose.clone().map(|text| {
                 div()
                     .type_style(style::BODY, &theme)
@@ -4890,7 +4937,7 @@ impl RightPaneView {
             .p(theme.space(4.))
             .child(about)
             .child(actions)
-            .child(members)
+            .when(!direct, |pane| pane.child(members))
     }
 
     /// One member: avatar with presence, name and handle, opening the

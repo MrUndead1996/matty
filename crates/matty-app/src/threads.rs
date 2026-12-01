@@ -718,21 +718,26 @@ fn replies_label(summary: &ReplySummary) -> SharedString {
 /// "5 minutes ago", "yesterday", "last week". Falls back to the reply
 /// footer's time or day when the moment is unknown.
 fn last_reply_ago(summary: &ReplySummary, now: &jiff::Zoned, clock: ClockFormat) -> SharedString {
-    let Ok(at) = jiff::Timestamp::from_millisecond(summary.last_at) else {
-        return summary.last_reply_label(clock);
-    };
-    if summary.last_at <= 0 {
-        return summary.last_reply_label(clock);
+    ago(summary.last_at, now).unwrap_or_else(|| summary.last_reply_label(clock))
+}
+
+/// How long before `now` the moment `millis` (Unix milliseconds) was, as
+/// Mattermost's lists say it: "now", "5 minutes ago", "yesterday", "last
+/// week". `None` when the moment is unknown.
+pub(crate) fn ago(millis: i64, now: &jiff::Zoned) -> Option<SharedString> {
+    if millis <= 0 {
+        return None;
     }
+    let at = jiff::Timestamp::from_millisecond(millis).ok()?;
     let seconds = now.timestamp().as_second() - at.as_second();
     if seconds < 60 {
-        return t!("threads-ago-now");
+        return Some(t!("threads-ago-now"));
     }
     if seconds < 60 * 60 {
-        return t!("threads-ago-minutes", count = seconds / 60);
+        return Some(t!("threads-ago-minutes", count = seconds / 60));
     }
     if seconds < 24 * 60 * 60 {
-        return t!("threads-ago-hours", count = seconds / (60 * 60));
+        return Some(t!("threads-ago-hours", count = seconds / (60 * 60)));
     }
     let then = at.to_zoned(now.time_zone().clone()).date();
     let days = i64::from(
@@ -741,16 +746,15 @@ fn last_reply_ago(summary: &ReplySummary, now: &jiff::Zoned, clock: ClockFormat)
             .map(|span| span.get_days())
             .unwrap_or_default(),
     );
-    if days < 7 {
-        return t!("threads-ago-days", count = days.max(1));
-    }
-    if days < 30 {
-        return t!("threads-ago-weeks", count = days / 7);
-    }
-    if days < 365 {
-        return t!("threads-ago-months", count = (days / 30).max(1));
-    }
-    t!("threads-ago-years", count = days / 365)
+    Some(if days < 7 {
+        t!("threads-ago-days", count = days.max(1))
+    } else if days < 30 {
+        t!("threads-ago-weeks", count = days / 7)
+    } else if days < 365 {
+        t!("threads-ago-months", count = (days / 30).max(1))
+    } else {
+        t!("threads-ago-years", count = days / 365)
+    })
 }
 
 /// The first line of a Markdown body as plain text, for a list row.
