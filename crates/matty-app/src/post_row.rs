@@ -302,7 +302,7 @@ pub(crate) fn post_message<H: PostHost>(
     for marker in post_markers(post, &theme) {
         row = row.header_child(marker);
     }
-    if post.edited {
+    if post.edited && !edited_in_text(post, cx) && parts.editor.is_none() {
         let (history, history_id) = (view.clone(), id.clone());
         row = row.header_child(crate::channel::edited_marker(
             element_id::<H>(&id, "edited"),
@@ -525,9 +525,31 @@ fn body<H: PostHost>(
         },
         Some(link_menu),
         &post.own_mentions,
+        edited_in_text(post, cx).then(|| {
+            let history = view.clone();
+            let history_id = id.clone();
+            crate::links::EditedMark::new(post.mine.then(|| {
+                let open: crate::links::OpenHistory = std::sync::Arc::new(move |_, cx| {
+                    with(&history, cx, |this, cx| {
+                        this.open_edit_history(history_id.clone(), cx)
+                    })
+                });
+                open
+            }))
+        }),
         cx,
     )
     .into_any_element()
+}
+
+/// Whether an edited post says so after its words, as Mattermost does;
+/// else (no words, or Markdown off) the header says it.
+fn edited_in_text(post: &Post, cx: &App) -> bool {
+    post.edited
+        && !post.body.trim().is_empty()
+        && !matches!(post.kind, PostKind::Unsupported(_))
+        && crate::settings::SettingsStore::try_global(cx)
+            .is_none_or(|store| store.read(cx).get().formatting)
 }
 
 /// A post type the client can't draw yet, with a way to see it on the web.

@@ -99,7 +99,8 @@ impl PostReaction {
 }
 
 /// The header markers after a post's time: "Pinned" and "Saved", in that
-/// order, as Mattermost shows them; the row adds "Edited" after them. Pinned and Saved carry their
+/// order, as Mattermost shows them. "Edited" follows a post's words
+/// (`links::EditedMark`), or these markers when it has none. Pinned and Saved carry their
 /// icon so they read at a glance without competing with the author. Each
 /// is its own header child, which centres it on the name and time.
 pub fn post_markers(post: &Post, theme: &UiTheme) -> Vec<gpui_kit::AnyElement> {

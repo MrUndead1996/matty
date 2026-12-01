@@ -205,6 +205,7 @@ impl OwnMentions {
 ///
 /// `body` is a post's stored text: its Markdown source is worked out once
 /// per body and custom emoji list (see [`cached_source`]), not every frame.
+#[allow(clippy::too_many_arguments)]
 pub fn message_body(
     id: impl Into<ElementId>,
     body: &SharedString,
@@ -212,6 +213,7 @@ pub fn message_body(
     on_link: impl Fn(&SharedString, &mut Window, &mut App) + Clone + Send + Sync + 'static,
     on_link_menu: Option<LinkMenu>,
     own: &OwnMentions,
+    edited: Option<EditedMark>,
     cx: &App,
 ) -> ShowMore {
     let id = id.into();
@@ -220,6 +222,11 @@ pub fn message_body(
         source
     } else {
         marked_source(source, &own.marks)
+    };
+    let source = if edited.is_some() {
+        edited_source(source)
+    } else {
+        source
     };
     let emoticons = crate::settings::SettingsStore::try_global(cx)
         .is_none_or(|store| store.read(cx).get().emoticons);
@@ -232,6 +239,9 @@ pub fn message_body(
         own,
         cx,
     );
+    if let Some(edited) = edited {
+        view = view.plugin(edited);
+    }
     // As in Mattermost, a message of nothing but emoji shows them large.
     let custom = cx.try_global::<crate::emoji::CustomEmoji>();
     let body = if emoticons {
@@ -310,9 +320,138 @@ struct SourceCache {
 }
 
 thread_local! {
+    static EDITED: std::cell::RefCell<std::collections::HashMap<SharedString, SharedString>> =
+        std::cell::RefCell::default();
     static SOURCES: std::cell::RefCell<SourceCache> = std::cell::RefCell::default();
     static MARKED: std::cell::RefCell<std::collections::HashMap<(SharedString, u64), SharedString>> =
         std::cell::RefCell::default();
+}
+
+/// Where [`EditedMark`] finds itself in a message's source.
+const EDITED_SCHEME: &str = "matty-edited";
+
+/// Mattermost's "✎ Edited" after a message's words: inline at the end of
+/// its last paragraph, or on a line of its own after a list, code or a
+/// table. On the user's own message a click opens the edit history.
+pub struct EditedMark {
+    on_click: Option<OpenHistory>,
+}
+
+/// What a click on [`EditedMark`] does.
+pub type OpenHistory = Arc<dyn Fn(&mut Window, &mut App) + Send + Sync>;
+
+impl EditedMark {
+    /// The marker; `on_click`, for the user's own message, opens its edit
+    /// history.
+    pub fn new(on_click: Option<OpenHistory>) -> Self {
+        Self { on_click }
+    }
+
+    fn element(&self, cx: &App) -> gpui_kit::AnyElement {
+        use crate::style::TypeStyleExt as _;
+        use gpui_kit::{InteractiveElement as _, StatefulInteractiveElement as _};
+        let theme = UiTheme::read(cx).clone();
+        let muted = theme.colors.muted_foreground;
+        let marker = div()
+            .flex()
+            .items_center()
+            .gap(theme.space(1.))
+            .ml(theme.space(1.))
+            .type_style(crate::style::META, &theme)
+            .text_color(muted)
+            .child(
+                gpui_icons::lucide(gpui_icons::LucideIcon::Pencil)
+                    .size(crate::style::scaled(
+                        &theme,
+                        crate::style::metrics::ICON_TINY,
+                    ))
+                    .text_color(muted),
+            )
+            .child(crate::t!("chan-edited"));
+        let Some(on_click) = self.on_click.clone() else {
+            return marker.into_any_element();
+        };
+        let hover = theme.colors.foreground;
+        crate::style::tipped("edited.mark", crate::t!("chan-edit-history"), marker)
+            .cursor_pointer()
+            .hover(move |this| this.text_color(hover))
+            .on_mouse_down(gpui_kit::MouseButton::Left, |_, _, cx| {
+                cx.stop_propagation()
+            })
+            .on_click(move |_, window, cx| {
+                // The row under it opens the thread on a click.
+                cx.stop_propagation();
+                on_click(window, cx)
+            })
+            .into_any_element()
+    }
+}
+
+impl gpui_kit::component::text::MarkdownPlugin for EditedMark {
+    fn name(&self) -> &str {
+        EDITED_SCHEME
+    }
+
+    fn parse(
+        &self,
+        node: &gpui_kit::component::text::markdown_ast::Node,
+        _cx: &gpui_kit::component::text::MarkdownParseContext<'_>,
+    ) -> Option<gpui_kit::component::text::MarkdownNode> {
+        let gpui_kit::component::text::markdown_ast::Node::Link(link) = node else {
+            return None;
+        };
+        link.url.strip_prefix(EDITED_SCHEME)?.strip_prefix(':')?;
+        // Copying the message leaves the marker out.
+        Some(
+            gpui_kit::component::text::MarkdownNode::new(EDITED_SCHEME, ())
+                .text(String::new())
+                .accessibility_label(crate::t!("chan-edited").to_string()),
+        )
+    }
+
+    fn render(
+        &self,
+        _node: &gpui_kit::component::text::MarkdownNode,
+        _window: &mut Window,
+        cx: &mut App,
+    ) -> impl IntoElement {
+        self.element(cx)
+    }
+
+    fn render_inline(
+        &self,
+        _node: &gpui_kit::component::text::MarkdownNode,
+        _context: &gpui_kit::component::text::InlineRenderContext,
+        _window: &mut Window,
+        cx: &mut App,
+    ) -> Option<gpui_kit::component::text::InlineElement> {
+        Some(gpui_kit::component::text::InlineElement::new(
+            self.element(cx),
+        ))
+    }
+}
+
+/// `source` with the [`EditedMark`] link at its end: inside its last
+/// paragraph, or after its last block when that is no paragraph. Made once
+/// per source.
+fn edited_source(source: SharedString) -> SharedString {
+    EDITED.with_borrow_mut(|cache| {
+        if let Some(edited) = cache.get(&source) {
+            return edited.clone();
+        }
+        if cache.len() >= SOURCE_CACHE_LIMIT {
+            cache.clear();
+        }
+        let in_paragraph = matches!(
+            matty_markdown::parse(&source).blocks.last(),
+            Some(matty_markdown::Block::Paragraph(_))
+        );
+        let gap = if in_paragraph { " " } else { "\n\n" };
+        let edited: SharedString =
+            format!("{}{gap}[edited]({EDITED_SCHEME}:)", source.trim_end()).into();
+        cache.insert(source, edited.clone());
+        edited
+    })
 }
 
 /// A body's Markdown `source` with `marks` highlighted, worked out once per
@@ -719,6 +858,20 @@ mod tests {
 
     use super::*;
 
+    /// Mattermost puts "Edited" at the end of the last paragraph, or on a
+    /// line of its own after a list or code.
+    #[test]
+    fn edited_goes_inside_a_last_paragraph_else_after() {
+        assert_eq!(
+            edited_source("Ship it\n".into()).as_ref(),
+            "Ship it [edited](matty-edited:)"
+        );
+        assert_eq!(
+            edited_source("Plan:\n- one\n- two".into()).as_ref(),
+            "Plan:\n- one\n- two\n\n[edited](matty-edited:)"
+        );
+    }
+
     const SERVER: &str = "https://chat.example.com";
 
     /// Only the viewer's own mentions get the filled chip (as in
@@ -995,6 +1148,7 @@ mod tests {
                 |_, _, _| {},
                 None,
                 &OwnMentions::default(),
+                None,
                 cx,
             ))
         }
