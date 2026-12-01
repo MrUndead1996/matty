@@ -467,6 +467,7 @@ mod tests {
         };
         let (items, _) = places::items(&model, &Elsewhere::default(), "", false);
         assert_eq!(items[0].label.as_ref(), "Ada Lovelace");
+        assert_eq!(items[0].description.as_deref(), Some("@ada"));
         assert_eq!(
             items[0].keywords,
             vec![SharedString::from("unread"), "ada".into()]

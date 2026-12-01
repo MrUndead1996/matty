@@ -438,6 +438,12 @@ fn item(place: &Place, group: SharedString) -> CommandItem {
     // (gpuicn#133).
     if let Some(note) = &place.note {
         item = item.description(note.clone());
+    } else if let (ChannelKind::Direct { .. }, Some(handle)) = (&row.kind, &row.handle)
+        && *handle != row.name
+    {
+        // As the official switcher does, a person shown by full name or
+        // nickname also shows their username.
+        item = item.description(SharedString::from(format!("@{handle}")));
     }
     // `keywords` replaces, so the words go in one call: "unread"; for a
     // direct message, the person's username, which finds the row whatever
@@ -571,6 +577,8 @@ mod tests {
             [
                 ("critique", Some("Design Guild")),
                 ("motion", Some("Design Guild")),
+                // A person shown by name also shows their username.
+                ("dm", Some("@ada")),
                 ("general-design", Some("Design Guild")),
             ]
         );
