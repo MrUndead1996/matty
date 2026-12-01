@@ -764,7 +764,9 @@ fn snippet(body: &str) -> String {
         .map(str::trim)
         .find(|line| !line.is_empty() && !line.starts_with("```"))
         .unwrap_or("");
-    line.replace(['*', '`', '_', '>', '#'], "")
+    // Rendered as the message would be, so entities read as characters and
+    // HTML stays text, as in Mattermost.
+    crate::channel::plain_text(line).trim().to_string()
 }
 
 impl Render for ThreadsView {
@@ -980,5 +982,11 @@ mod tests {
         );
         assert_eq!(snippet("```rust\nlet x = 1;\n```"), "let x = 1;");
         assert_eq!(snippet(""), "");
+        assert_eq!(snippet("> quoted"), "quoted");
+        assert_eq!(
+            snippet("<b>HTML is shown as text</b> & entities &amp; &lt;"),
+            "<b>HTML is shown as text</b> & entities & <"
+        );
+        assert_eq!(snippet("# Heading with a_b"), "Heading with a_b");
     }
 }
