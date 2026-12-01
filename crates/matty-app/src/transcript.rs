@@ -189,6 +189,7 @@ pub fn channel_model(
         header: None,
         members: 0,
         pinned: rows.iter().filter(|post| post.pinned).count(),
+        files: 0,
         favorite: false,
         muted: row.muted,
         purpose: None,

@@ -1142,6 +1142,7 @@ pub fn channel(id: &str) -> Option<ChannelModel> {
         },
         members: 42,
         pinned: 3,
+        files: 0,
         favorite: id == "design",
         muted: id == "random",
         purpose: (id == "release-2026-11").then(|| {
@@ -1613,6 +1614,7 @@ pub fn empty_channel(
         header: None,
         members,
         pinned: 0,
+        files: 0,
         favorite: false,
         muted: false,
         purpose,

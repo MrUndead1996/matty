@@ -774,6 +774,8 @@ pub struct ChannelModel {
     pub header: Option<SharedString>,
     pub members: usize,
     pub pinned: usize,
+    /// How many files the channel holds, from its stats; 0 until they come.
+    pub files: usize,
     pub favorite: bool,
     /// Muted channels fade in the sidebar and skip notifications.
     pub muted: bool,
@@ -2915,6 +2917,7 @@ impl ChannelView {
             model.created = details.created;
             model.members = details.members;
             model.pinned = details.pinned;
+            model.files = details.files;
             let menu_changed = model.rights != details.rights;
             model.rights = details.rights;
             model.delete_others = details.delete_others;
@@ -7591,6 +7594,7 @@ mod tests {
             header: None,
             members: 3,
             pinned: 0,
+            files: 0,
             favorite: false,
             muted: false,
             posts: vec![],
@@ -7667,6 +7671,7 @@ mod tests {
             header: None,
             members: 1,
             pinned: 0,
+            files: 0,
             favorite: false,
             muted: false,
             posts: vec![post("1", "Today"), queued],
@@ -7782,6 +7787,7 @@ mod tests {
             header: None,
             members: 1,
             pinned: 0,
+            files: 0,
             favorite: false,
             muted: false,
             posts: vec![mine],
@@ -7876,6 +7882,7 @@ mod tests {
             header: None,
             members: 1,
             pinned: 0,
+            files: 0,
             favorite: false,
             muted: false,
             posts: vec![
@@ -7958,6 +7965,7 @@ mod tests {
             header: None,
             members: 1,
             pinned: 0,
+            files: 0,
             favorite: false,
             muted: false,
             posts: vec![
@@ -8018,6 +8026,7 @@ mod tests {
             header: None,
             members: 1,
             pinned: 0,
+            files: 0,
             favorite: false,
             muted: false,
             posts: vec![
@@ -8123,6 +8132,7 @@ mod tests {
             header: None,
             members: 1,
             pinned: 0,
+            files: 0,
             favorite: false,
             muted: false,
             posts: vec![post("1", "Today"), system("2")],
@@ -8208,6 +8218,7 @@ mod tests {
             header: None,
             members: 1,
             pinned: 0,
+            files: 0,
             favorite: false,
             muted: false,
             posts: vec![post("3", "Today"), post("4", "Today")],

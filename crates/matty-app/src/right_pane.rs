@@ -4678,7 +4678,15 @@ impl RightPaneView {
                         cx,
                     ),
                 )
-            }));
+            }))
+            // As in Mattermost, for people who script against the API or
+            // report a problem.
+            .child(
+                div()
+                    .type_style(style::META, &theme)
+                    .text_color(muted)
+                    .child(t!("pane-channel-id", id = channel.id.to_string())),
+            );
         let actions = div()
             .flex()
             .flex_wrap()
@@ -4737,8 +4745,17 @@ impl RightPaneView {
                 .on_click(cx.listener(|_, _, _, cx| cx.emit(RightPaneEvent::OpenPinned))),
             )
             .child(
-                chip("info.files", t!("pane-files"), LucideIcon::Paperclip, false)
-                    .on_click(cx.listener(|_, _, _, cx| cx.emit(RightPaneEvent::OpenChannelFiles))),
+                chip(
+                    "info.files",
+                    if channel.files > 0 {
+                        t!("pane-files-count", count = channel.files)
+                    } else {
+                        t!("pane-files")
+                    },
+                    LucideIcon::Paperclip,
+                    false,
+                )
+                .on_click(cx.listener(|_, _, _, cx| cx.emit(RightPaneEvent::OpenChannelFiles))),
             )
             // As in Mattermost's channel info: its notification preferences
             // and its link.

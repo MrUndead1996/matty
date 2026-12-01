@@ -126,6 +126,11 @@ pane-favorited = Favorited
 pane-mute = Mute
 pane-muted = Muted
 pane-pinned-count = { $count } pinned
+pane-files-count = { $count ->
+    [one] 1 file
+   *[other] { $count } files
+}
+pane-channel-id = ID: { $id }
 pane-leave = Leave
 pane-notifications = Notifications
 pane-leave-channel = Leave channel
