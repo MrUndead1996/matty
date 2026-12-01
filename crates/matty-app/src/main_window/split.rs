@@ -875,6 +875,7 @@ impl MainWindow {
                 Some(RightPaneContent::Saved(_)) => Some(Panel::Saved),
                 Some(RightPaneContent::Pinned { .. }) => Some(Panel::Pinned),
                 Some(RightPaneContent::ChannelInfo(_)) => Some(Panel::Info),
+                Some(RightPaneContent::ChannelFiles { .. }) => Some(Panel::Files),
                 _ => None,
             }
         } else {

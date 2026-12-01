@@ -57,6 +57,8 @@ pub enum Panel {
     Pinned,
     /// The channel's info, opened from its header.
     Info,
+    /// The channel's files, opened from its header.
+    Files,
 }
 
 gpui_kit::actions!(

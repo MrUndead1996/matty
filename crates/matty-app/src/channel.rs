@@ -1398,6 +1398,8 @@ pub enum ChannelEvent {
     JumpLatest,
     /// The user asked for the channel's pinned messages.
     OpenPinned,
+    /// The user asked for the channel's files.
+    OpenFiles,
     /// "View edit history" on one of the user's edited posts (#963).
     OpenEditHistory(SharedString),
     /// The user clicked a link or an entity chip in a message (#103).
@@ -5610,6 +5612,23 @@ impl ChannelView {
                             Some(crate::chrome::Panel::Pinned),
                         )
                         .on_click(cx.listener(|_, _, _, cx| cx.emit(ChannelEvent::OpenPinned))),
+                    ))
+                    // Channel files, as Mattermost's header has them.
+                    .child(style::tipped(
+                        "channel.files.tip",
+                        t!("chan-files-tip"),
+                        if open == Some(crate::chrome::Panel::Files) {
+                            pressed_colors(
+                                Button::new("channel.files")
+                                    .variant(ButtonVariant::Ghost)
+                                    .size(ButtonSize::IconSm)
+                                    .aria_label(t!("chan-files-tip")),
+                                LucideIcon::FileText,
+                            )
+                        } else {
+                            action("channel.files", t!("chan-files-tip"), LucideIcon::FileText)
+                        }
+                        .on_click(cx.listener(|_, _, _, cx| cx.emit(ChannelEvent::OpenFiles))),
                     ))
                     .child(style::tipped(
                         "channel.info.tip",

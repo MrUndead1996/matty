@@ -115,6 +115,10 @@ impl MainWindow {
                 self.open_channel(channel, window, cx);
                 self.show_channel_info(cx);
             }
+            Ask::Files(channel) => {
+                self.open_channel(channel, window, cx);
+                self.show_channel_files(cx);
+            }
             Ask::Forward { channel, post } => {
                 self.open_channel(channel, window, cx);
                 let switcher = self.switcher.clone();

@@ -153,6 +153,7 @@ chan-apps = Apps
 chan-members-tip = Members
 chan-members-count = { $count } members
 chan-pinned-tip = Pinned messages
+chan-files-tip = Channel files
 chan-pinned-count = { $count } pinned messages
 chan-info = Channel info
 chan-header = Channel header

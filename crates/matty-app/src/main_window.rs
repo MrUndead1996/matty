@@ -957,6 +957,7 @@ impl MainWindow {
                 }
                 ChannelEvent::OpenThreadWindow(root) => this.pop_out_thread(root.clone(), None, cx),
                 ChannelEvent::OpenPinned => this.show_pinned(cx),
+                ChannelEvent::OpenFiles => this.show_channel_files(cx),
                 ChannelEvent::OpenEditHistory(post) => this.show_edit_history(post, cx),
                 ChannelEvent::OpenInfo => this.show_channel_info(cx),
                 ChannelEvent::SetCustomStatus => this
