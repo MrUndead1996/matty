@@ -739,6 +739,8 @@ pub struct RightPaneView {
     picker_open: bool,
     /// Where a post's reaction picker opened, beside the button that asked;
     /// `None` opens it at the composer's emoji button.
+    /// The picker is open for the edit box, not to react.
+    picker_edits: bool,
     picker_at: Option<gpui_kit::Point<gpui_kit::Pixels>>,
     /// The post and press that last closed the reaction picker from outside.
     picker_closed_by: Option<(SharedString, gpui_kit::Point<gpui_kit::Pixels>)>,
@@ -805,6 +807,17 @@ impl PostHost for RightPaneView {
         }
         self.open_picker(Some(id), cx);
         self.picker_at = at;
+    }
+
+    fn pick_edit_emoji(
+        &mut self,
+        id: SharedString,
+        at: Option<gpui_kit::Point<gpui_kit::Pixels>>,
+        cx: &mut Context<Self>,
+    ) {
+        let edits = !(self.picker_open && self.picker_target.as_ref() == Some(&id));
+        self.pick_reaction(id, at, cx);
+        self.picker_edits = edits && self.picker_open;
     }
 
     fn post_menu_open(&self, cx: &App) -> bool {
@@ -1253,6 +1266,7 @@ impl RightPaneView {
             gifs,
             picker_open: false,
             picker_at: None,
+            picker_edits: false,
             picker_closed_by: None,
             picker_target: None,
             _permalink_task: None,
@@ -2726,6 +2740,7 @@ impl RightPaneView {
         self.picker.update(cx, crate::emoji::prepare_picker);
         self.picker_target = target;
         self.picker_at = None;
+        self.picker_edits = false;
         self.picker_open = true;
         cx.notify();
     }
@@ -2736,8 +2751,11 @@ impl RightPaneView {
             self.picker_open = false;
             self.picker_target = None;
             self.picker_at = None;
-            self.composer
-                .update(cx, |composer, cx| composer.focus(window, cx));
+            let composer = match self.editing.as_ref() {
+                Some(editing) if std::mem::take(&mut self.picker_edits) => &editing.composer,
+                _ => &self.composer,
+            };
+            composer.update(cx, |composer, cx| composer.focus(window, cx));
             cx.notify();
         }
     }
@@ -2768,6 +2786,16 @@ impl RightPaneView {
 
     fn pick_emoji(&mut self, name: SharedString, window: &mut Window, cx: &mut Context<Self>) {
         let glyph = crate::emoji::glyph(&name).unwrap_or_else(|| format!(":{name}:").into());
+        if self.picker_edits {
+            crate::emoji::record_pick(&name, cx);
+            if let Some(editing) = self.editing.as_ref() {
+                editing.composer.update(cx, |composer, cx| {
+                    composer.insert(format!("{glyph} "), window, cx);
+                });
+            }
+            self.close_picker(window, cx);
+            return;
+        }
         match self.picker_target.take() {
             // Reacting counts the pick itself.
             Some(post) => self.toggle_reaction(post, glyph, cx),

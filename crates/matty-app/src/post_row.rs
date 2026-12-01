@@ -48,6 +48,15 @@ pub(crate) trait PostHost: Sized + 'static {
         at: Option<Point<Pixels>>,
         cx: &mut Context<Self>,
     );
+    /// Opens the emoji picker for the post being edited, `id`, beside `at`,
+    /// or closes it when it is already open for it; a pick goes into the
+    /// edit box.
+    fn pick_edit_emoji(
+        &mut self,
+        id: SharedString,
+        at: Option<Point<Pixels>>,
+        cx: &mut Context<Self>,
+    );
     /// Whether the pane's post menu or a post's reaction picker is open,
     /// which hides the toolbar's tooltips so they don't sit over it.
     fn post_menu_open(&self, cx: &App) -> bool;
@@ -309,11 +318,18 @@ fn body<H: PostHost>(
 ) -> AnyElement {
     let id = &post.id;
     if let Some((composer, cap)) = editor {
-        let (cancel, save) = (view.clone(), view.clone());
+        let (cancel, save, emoji) = (view.clone(), view.clone(), view.clone());
+        let emoji_id = id.clone();
         return post_editor(
             &format!("{}.edit", H::PREFIX),
             composer,
             *cap,
+            move |event, _, cx| {
+                let at = pointer(event);
+                with(&emoji, cx, |this, cx| {
+                    this.pick_edit_emoji(emoji_id.clone(), at, cx)
+                })
+            },
             move |window, cx| with(&cancel, cx, |this, cx| this.cancel_post_edit(window, cx)),
             move |text, window, cx| {
                 with(&save, cx, |this, cx| this.save_post_edit(text, window, cx))
