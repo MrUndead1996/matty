@@ -4287,6 +4287,7 @@ impl Live {
                                 row = row.status(status);
                             }
                             row.tag = person.and_then(crate::profile::AuthorTag::of);
+                            row.deactivated = person.is_some_and(|person| person.delete_at != 0);
                         }
                         if let Some(person) = &channel.dm_user {
                             row = row.handle(person.username.clone());

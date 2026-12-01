@@ -109,6 +109,9 @@ pub struct ChannelRow {
     /// A direct message's other person is a bot or a guest: the quick
     /// switcher tags the row, as the official one does.
     pub tag: Option<crate::profile::AuthorTag>,
+    /// A direct message's other person was deactivated: the row shows an
+    /// archive box instead of their picture, as Mattermost's does.
+    pub deactivated: bool,
 }
 
 impl ChannelRow {
@@ -129,6 +132,7 @@ impl ChannelRow {
             status: None,
             favorite: false,
             tag: None,
+            deactivated: false,
         }
     }
 
@@ -1991,6 +1995,12 @@ impl SidebarView {
                     .font_weight(gpui_kit::FontWeight::MEDIUM)
                     .text_color(color)
                     .child(members.to_string())
+                    .into_any_element(),
+            ),
+            ChannelKind::Direct { .. } if row.deactivated => boxed(
+                lucide(LucideIcon::Archive)
+                    .size(icon_size)
+                    .text_color(color)
                     .into_any_element(),
             ),
             ChannelKind::Direct { presence } => {

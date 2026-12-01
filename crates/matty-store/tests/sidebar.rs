@@ -324,6 +324,7 @@ fn a_dm_row_carries_the_partners_names_for_the_name_format() {
     alice.first_name = "Alice".into();
     alice.last_name = "Liddell".into();
     alice.nickname = "Al".into();
+    alice.delete_at = 1_700_000_000_000;
     sidebar::upsert_users(conn, &[alice]).unwrap();
     let sections = sidebar::sidebar_snapshot(conn, "t1", ME, UnreadMode::AllPosts).unwrap();
     let dm = sections[2]
@@ -339,6 +340,8 @@ fn a_dm_row_carries_the_partners_names_for_the_name_format() {
     assert_eq!(person.first_name, "Alice");
     assert_eq!(person.last_name, "Liddell");
     assert_eq!(person.nickname, "Al");
+    // Deactivated: the app shows an archive box and hides the row once read.
+    assert_eq!(person.delete_at, 1_700_000_000_000);
     // Channels other than direct messages carry no person.
     assert!(sections[1].channels.iter().all(|c| c.dm_user.is_none()));
 }
