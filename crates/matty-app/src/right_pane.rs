@@ -1551,6 +1551,7 @@ impl RightPaneView {
         let reply = Post {
             webhook: None,
             tag: None,
+            author_status: None,
             created_ms: 0,
             id: format!("{root}-pending-{seq}").into(),
             author: me.clone(),
@@ -5523,6 +5524,7 @@ mod tests {
         Post {
             webhook: None,
             tag: None,
+            author_status: None,
             created_ms: 0,
             id: id.to_string().into(),
             author: "Ada".into(),

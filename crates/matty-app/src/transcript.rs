@@ -346,6 +346,9 @@ fn display_post(
         _ => post.message.clone().into(),
     };
     Post {
+        author_status: known
+            .filter(|_| !from_system && webhook_name(post).is_none())
+            .and_then(crate::custom_status::StatusLine::of),
         webhook: crate::webhooks::Webhook::of(post),
         tag: if post.kind == "system_auto_responder" {
             Some(crate::profile::AuthorTag::AutoReply)
@@ -451,6 +454,7 @@ fn system_post(
     Post {
         webhook: None,
         tag: None,
+        author_status: None,
         created_ms: 0,
         id: post.id.clone().into(),
         author: SharedString::default(),

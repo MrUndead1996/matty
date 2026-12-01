@@ -5827,6 +5827,7 @@ mod tests {
         Post {
             webhook: None,
             tag: None,
+            author_status: None,
             created_ms: 0,
             id: id.into(),
             author: "a".into(),

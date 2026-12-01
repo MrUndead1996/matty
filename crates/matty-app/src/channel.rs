@@ -614,6 +614,9 @@ pub struct Post {
     /// reply" on the server's out-of-office reply for them
     /// (`system_auto_responder`), "Bot" for a bot or webhook, "Guest".
     pub tag: Option<crate::profile::AuthorTag>,
+    /// The author's custom status, whose emoji follows their name as in
+    /// Mattermost.
+    pub author_status: Option<crate::custom_status::StatusLine>,
 }
 
 /// When "Remind me" brings a post back, as the webapp offers it.
@@ -3597,6 +3600,7 @@ impl ChannelView {
         let post = Post {
             webhook: None,
             tag: None,
+            author_status: None,
             created_ms: 0,
             id: format!("pending-{}", self.pending_seq).into(),
             author: self.me.clone(),
@@ -5459,16 +5463,32 @@ impl ChannelView {
             })
             .child(name.clone());
         let popover = Self::profile_popover(id, "author", name, trigger, profile, card, cx);
-        Some(match tag {
-            Some(tag) => div()
+        if tag.is_none() && post.author_status.is_none() {
+            return Some(popover);
+        }
+        let status = post.author_status.as_ref().map(|status| {
+            let size = scaled(UiTheme::read(cx), 14.0);
+            let tip = if status.text.is_empty() {
+                SharedString::from(format!(":{}:", status.emoji))
+            } else {
+                status.text.clone()
+            };
+            style::tipped(
+                SharedString::from(format!("post.{id}.status")),
+                tip,
+                crate::custom_status::emoji(&status.emoji, size, cx),
+            )
+        });
+        Some(
+            div()
                 .flex()
                 .items_center()
                 .gap(UiTheme::read(cx).space(1.5))
                 .child(popover)
-                .child(crate::profile::author_tag(tag, cx))
+                .children(status)
+                .children(tag.map(|tag| crate::profile::author_tag(tag, cx)))
                 .into_any_element(),
-            None => popover,
-        })
+        )
     }
 
     /// `trigger` wrapped in the author's profile card: resting on it opens
@@ -7408,6 +7428,7 @@ mod tests {
         Post {
             webhook: None,
             tag: None,
+            author_status: None,
             created_ms: 0,
             id: id.into(),
             author: "a".into(),
