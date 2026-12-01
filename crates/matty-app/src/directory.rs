@@ -96,6 +96,8 @@ pub enum DirectoryEvent {
         purpose: Option<SharedString>,
         private: bool,
     },
+    /// "Create channel" in Browse channels: the create dialog instead.
+    OpenCreate,
     /// Ask the server for people matching this name: New message lists
     /// only a first batch, and a big server has more.
     FindPeople(SharedString),
@@ -391,6 +393,7 @@ impl Render for BrowseView {
                     .text_color(theme.colors.foreground)
                     .child(t!("browse-hide-joined")),
             );
+        let create_view = cx.entity().downgrade();
         div()
             .flex()
             .flex_col()
@@ -400,7 +403,30 @@ impl Render for BrowseView {
                     .flex()
                     .flex_col()
                     .gap(theme.space(1.))
-                    .child(dialog_title("browse.title", cx).child(t!("browse-title")))
+                    .child(
+                        // As in Mattermost: making a channel is one step from
+                        // looking for one.
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap(theme.space(2.))
+                            .child(dialog_title("browse.title", cx).child(t!("browse-title")))
+                            .child(
+                                Button::new("browse.create")
+                                    .variant(ButtonVariant::Outline)
+                                    .size(ButtonSize::Sm)
+                                    .label(t!("create-channel-title"))
+                                    .on_click(move |_, window, cx| {
+                                        create_view
+                                            .update(cx, |this, cx| {
+                                                this.handle.close(window, cx);
+                                                cx.emit(DirectoryEvent::OpenCreate);
+                                            })
+                                            .ok();
+                                    }),
+                            ),
+                    )
                     .child(
                         dialog_description("browse.description", cx).child(match kind {
                             BrowseKind::Archived => t!(

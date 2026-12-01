@@ -302,6 +302,8 @@ pub(crate) fn post_editor(
         .flex_col()
         .gap(theme.space(2.))
         .pt(theme.space(1.))
+        // The composer's formatting row, as Mattermost's edit box has.
+        .children(format_bar::format_row(composer, cx))
         .child(
             Composer::new(composer)
                 .max_height(cap)
@@ -5879,8 +5881,9 @@ impl ChannelView {
                     .text_color(theme.colors.muted_foreground)
                     .child(t!(
                         "chan-last-reply",
-                        when = summary
-                            .last_reply_label(ClockFormat::current(cx))
+                        // "Last reply last week", as Mattermost says it.
+                        when = crate::threads::ago(summary.last_at, &crate::clock::now())
+                            .unwrap_or_else(|| summary.last_reply_label(ClockFormat::current(cx)))
                             .to_string()
                     )),
             )

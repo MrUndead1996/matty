@@ -3332,6 +3332,7 @@ impl MainWindow {
         match event {
             DirectoryEvent::Join(id) => self.join_channel(id.clone(), window, cx),
             DirectoryEvent::Open(id) => self.open_channel(id.clone(), window, cx),
+            DirectoryEvent::OpenCreate => self.open_create_channel(window, cx),
             DirectoryEvent::Message(profile) => self.message(profile, window, cx),
             DirectoryEvent::MessageGroup(people) => self.message_group(people, window, cx),
             DirectoryEvent::Create {
