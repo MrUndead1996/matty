@@ -249,6 +249,48 @@ pub(crate) fn waiting_items(
     ]
 }
 
+/// The picture beside an `@` suggestion, from the channel's people; `~`
+/// and `/` rows and the group mentions keep their icon.
+fn suggestion_leading(
+    people: gpui_kit::WeakEntity<ChannelView>,
+) -> impl Fn(&ComposerSuggestion, &mut Window, &mut App) -> Option<gpui_kit::AnyElement> + 'static {
+    move |suggestion, _, cx| {
+        // Groups and @here, @channel and @all show their icon.
+        if suggestion.icon.is_some() {
+            None
+        } else if let Some(username) = suggestion.value.strip_prefix('@') {
+            let initial: String = suggestion.label.chars().take(1).collect();
+            let user_id = people
+                .upgrade()
+                .and_then(|view| {
+                    view.read(cx)
+                        .model
+                        .iter()
+                        .flat_map(|model| model.profiles.iter())
+                        .find(|profile| profile.username.as_ref() == username)
+                        .map(|profile| profile.user_id.clone())
+                })
+                .unwrap_or_default();
+            Some(
+                crate::avatars::with_picture(
+                    Avatar::new(gpui_kit::ElementId::Name(
+                        format!("suggest.{username}").into(),
+                    ))
+                    .size(AvatarSize::Sm)
+                    .fallback(initial),
+                    &user_id,
+                    cx,
+                )
+                .into_any_element(),
+            )
+        } else if suggestion.value.starts_with(['~', '/']) {
+            None
+        } else {
+            Some(div().child(suggestion.value.clone()).into_any_element())
+        }
+    }
+}
+
 /// A composer holding `body` to edit a post in place: the format
 /// shortcuts apply and Escape runs `cancel`.
 pub(crate) fn edit_composer(
@@ -1904,41 +1946,7 @@ impl ChannelView {
             });
             // People get their avatar, emoji their glyph; channels keep the
             // suggestion's icon.
-            state.set_suggestion_leading(move |suggestion, _, cx| {
-                // Groups and @here, @channel and @all show their icon.
-                if suggestion.icon.is_some() {
-                    None
-                } else if let Some(username) = suggestion.value.strip_prefix('@') {
-                    let initial: String = suggestion.label.chars().take(1).collect();
-                    let user_id = people
-                        .upgrade()
-                        .and_then(|view| {
-                            view.read(cx)
-                                .model
-                                .iter()
-                                .flat_map(|model| model.profiles.iter())
-                                .find(|profile| profile.username.as_ref() == username)
-                                .map(|profile| profile.user_id.clone())
-                        })
-                        .unwrap_or_default();
-                    Some(
-                        crate::avatars::with_picture(
-                            Avatar::new(gpui_kit::ElementId::Name(
-                                format!("suggest.{username}").into(),
-                            ))
-                            .size(AvatarSize::Sm)
-                            .fallback(initial),
-                            &user_id,
-                            cx,
-                        )
-                        .into_any_element(),
-                    )
-                } else if suggestion.value.starts_with(['~', '/']) {
-                    None
-                } else {
-                    Some(div().child(suggestion.value.clone()).into_any_element())
-                }
-            });
+            state.set_suggestion_leading(suggestion_leading(people));
             state
         });
         crate::updater::watch_composer(&composer, cx);
@@ -3692,13 +3700,22 @@ impl ChannelView {
             window,
             cx,
         );
+        let people = cx.weak_entity();
+        composer.update(cx, |state, _| {
+            state.set_suggestion_leading(suggestion_leading(people))
+        });
         let subscription = cx.subscribe_in(
             &composer,
             window,
-            |this, _, event: &ComposerEvent, window, cx| {
-                if let ComposerEvent::Submit(text) = event {
-                    this.save_edit(text.clone(), window, cx);
+            |this, composer, event: &ComposerEvent, window, cx| match event {
+                ComposerEvent::Submit(text) => this.save_edit(text.clone(), window, cx),
+                // `@`, `~` and `:` complete here as in the message box, from
+                // what the channel already knows.
+                ComposerEvent::Autocomplete { trigger, query } if *trigger != '/' => {
+                    let suggestions = this.suggestions(*trigger, query, cx);
+                    composer.update(cx, |composer, cx| composer.set_suggestions(suggestions, cx));
                 }
+                _ => {}
             },
         );
         let row = self.rows.iter().position(|row| match row {

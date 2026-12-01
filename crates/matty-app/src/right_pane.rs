@@ -1949,10 +1949,14 @@ impl RightPaneView {
         let subscription = cx.subscribe_in(
             &composer,
             window,
-            |this, _, event: &ComposerEvent, window, cx| {
-                if let ComposerEvent::Submit(text) = event {
-                    this.save_edit(text.clone(), window, cx);
+            |this, composer, event: &ComposerEvent, window, cx| match event {
+                ComposerEvent::Submit(text) => this.save_edit(text.clone(), window, cx),
+                // `@`, `~` and `:` complete here as in the reply box.
+                ComposerEvent::Autocomplete { trigger, query } if *trigger != '/' => {
+                    let suggestions = this.reply_suggestions(*trigger, query, cx);
+                    composer.update(cx, |composer, cx| composer.set_suggestions(suggestions, cx));
                 }
+                _ => {}
             },
         );
         self.editing = Some(ReplyEdit {
