@@ -73,6 +73,7 @@ gpui_kit::actions!(
 
 /// Toggle sidebar, Back and Forward, for a header that starts the top row.
 pub fn leading(chrome: PaneChrome, window: &Window, cx: &App) -> Option<AnyElement> {
+    use gpui_kit::prelude::FluentBuilder as _;
     if !chrome.leading {
         return None;
     }
@@ -90,7 +91,11 @@ pub fn leading(chrome: PaneChrome, window: &Window, cx: &App) -> Option<AnyEleme
             .items_center()
             .gap(px(2.))
             .pl(inset)
-            .child(toggle(chrome, cx))
+            // Docked, the sidebar's own header carries the toggle, so the
+            // button that pins a peeked sidebar stays under the pointer.
+            .when(chrome.sidebar_hidden, |group| {
+                group.child(toggle(chrome, cx))
+            })
             .child(nav_button(
                 "chrome.back",
                 "Back",
@@ -223,6 +228,12 @@ where
     } else {
         header
     }
+}
+
+/// Toggle sidebar for the docked sidebar's own header, at the spot where
+/// the hidden sidebar's toggle leads the pane header.
+pub fn docked_toggle(cx: &App) -> impl IntoElement {
+    toggle(PaneChrome::default(), cx)
 }
 
 /// Toggle sidebar; while the sidebar is hidden it carries what waits there

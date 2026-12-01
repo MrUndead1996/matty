@@ -151,9 +151,19 @@ fn the_button_that_hides_the_sidebar_brings_it_back(cx: &mut TestAppContext) {
 
     // The click it was always meant to take.
     click_at(&mut cx, toggle);
-    hover(&mut cx, AWAY);
     assert!(pinned(&mut cx), "a click on the button pins the sidebar");
     assert!(listed(&mut cx));
+
+    // Pinned, the button is still under the pointer (#906): a second click
+    // hides the sidebar again instead of opening the server menu.
+    let docked = find(&mut cx, "Toggle sidebar").unwrap();
+    assert!(
+        docked.bounds().contains(&toggle),
+        "the docked sidebar's toggle is where the pointer pinned it"
+    );
+    click_at(&mut cx, toggle);
+    hover(&mut cx, AWAY);
+    assert!(!pinned(&mut cx), "the second click hides the sidebar");
 }
 
 /// A peek ends when the pointer leaves, and a row clicked in it opens.

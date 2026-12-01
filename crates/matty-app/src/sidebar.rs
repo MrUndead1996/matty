@@ -1378,7 +1378,11 @@ impl SidebarView {
 
     /// The server button (docs/specs/sidebar-places-and-switching.md §6),
     /// then the team tabs when the server has more than one team (§7).
-    fn header(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn header(
+        &self,
+        toggle: Option<gpui_kit::AnyElement>,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let theme = UiTheme::read(cx).clone();
         let width = crate::settings::SettingsStore::try_global(cx)
             .map_or(260., |store| store.read(cx).get().sidebar_width);
@@ -1404,6 +1408,8 @@ impl SidebarView {
                     .px(theme.space(2.))
                     .flex()
                     .items_center()
+                    .gap(theme.space(1.))
+                    .children(toggle)
                     .child(div().flex_1().min_w_0().flex().child(server)),
             )
             .children(tabs.map(|tabs| div().pb(theme.space(2.5)).child(tabs)))
@@ -2593,15 +2599,28 @@ impl Render for SidebarView {
         // at, the sidebar floats under the pane headers and needs no strip.
         let lights =
             !self.floating && f32::from(crate::ui::title_bar::traffic_light_inset(window)) > 0.;
+        // Docked, Toggle sidebar sits where it leads the pane header while
+        // the sidebar is hidden: beside the traffic lights on macOS, else at
+        // the start of the header row (#906).
+        let inset = crate::ui::title_bar::traffic_light_inset(window);
         let strip = lights.then(|| {
             crate::ui::title_bar::window_drag_area(
                 "sidebar.lights.drag",
-                div().id("sidebar.lights").h(scaled(&theme, 28.)).w_full(),
+                div()
+                    .id("sidebar.lights")
+                    .h(scaled(&theme, 28.))
+                    .w_full()
+                    .flex()
+                    .items_center()
+                    .pl(inset)
+                    .child(crate::chrome::docked_toggle(cx)),
                 window,
                 cx,
             )
         });
-        let header = self.header(cx);
+        let toggle = (!self.floating && !lights)
+            .then(|| crate::chrome::docked_toggle(cx).into_any_element());
+        let header = self.header(toggle, cx);
         let header = crate::ui::title_bar::window_drag_area(
             "sidebar.header.drag",
             div().id("sidebar.header").child(header),
