@@ -352,6 +352,10 @@ pub struct Settings {
     pub zoom: f32,
     pub launch_at_login: bool,
     pub close_to_tray: bool,
+    /// A notification while Matty is in the background also bounces its
+    /// Dock icon (macOS) or flashes its taskbar button (Windows), as the
+    /// Mattermost desktop app does.
+    pub get_attention: bool,
     pub cache_size_mb: u32,
     pub download_folder: Option<PathBuf>,
     pub update_channel: UpdateChannel,
@@ -486,6 +490,7 @@ impl Default for Settings {
             zoom: 1.,
             launch_at_login: false,
             close_to_tray: false,
+            get_attention: true,
             cache_size_mb: 500,
             download_folder: None,
             update_channel: UpdateChannel::for_this_build(),

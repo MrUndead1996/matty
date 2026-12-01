@@ -2281,6 +2281,34 @@ impl MainWindow {
                     .row(self.keyword_row(matty_notify::KeywordList::Highlight, &props, cx)),
             );
         }
+        // GPUI asks for attention on macOS and Windows only.
+        if cfg!(any(target_os = "macos", target_os = "windows")) {
+            let (label, detail) = if cfg!(target_os = "macos") {
+                (
+                    t!("prefs-attention-dock"),
+                    t!("prefs-attention-dock-detail"),
+                )
+            } else {
+                (
+                    t!("prefs-attention-taskbar"),
+                    t!("prefs-attention-taskbar-detail"),
+                )
+            };
+            groups.push(
+                Group::new("preferences.attention", t!("prefs-attention"))
+                    .note(t!("prefs-this-computer"))
+                    .row(
+                        Row::new("preferences.attention", label.clone())
+                            .description(detail)
+                            .control(self.local_switch(
+                                "preferences.attention.switch",
+                                label,
+                                self.settings.read(cx).get().get_attention,
+                                |s, v| s.get_attention = v,
+                            )),
+                    ),
+            );
+        }
         groups.push(self.test_notification_group(cx));
         groups
     }

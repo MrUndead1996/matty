@@ -5338,6 +5338,9 @@ impl MainWindow {
         if let Some(mut notification) = arrival.decide(app) {
             notification.image = crate::avatars::notification_file(&arrival.event.author_id, cx);
             self.notifier.show(&notification);
+            if !window.is_window_active() && self.settings.read(cx).get().get_attention {
+                window.request_attention();
+            }
             self.repeat_if_persistent(arrival, notification, window, cx);
         }
     }
