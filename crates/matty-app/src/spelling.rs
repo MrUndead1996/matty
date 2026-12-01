@@ -11,6 +11,7 @@ use std::{cell::RefCell, rc::Rc, time::Duration};
 use gpui_kit::{App, Entity, SharedString, Task, WeakEntity};
 use matty_spell::Speller;
 
+use crate::settings::SettingsStore;
 use crate::t;
 use crate::ui::composer::ComposerState;
 use crate::ui::input::InputEvent;
@@ -61,6 +62,18 @@ pub(crate) fn check(composer: &Entity<ComposerState>, cx: &mut App) {
     if !cx.has_global::<IgnoreRegistered>() {
         cx.set_global(IgnoreRegistered);
         cx.on_action(|action: &IgnoreSpelling, cx| ignore(&action.word, cx));
+        // Turning checking off clears the underlines; on, checks again.
+        if let Some(store) = SettingsStore::try_global(cx) {
+            let mut was = enabled(cx);
+            cx.observe(&store, move |_, cx| {
+                let now = enabled(cx);
+                if now != was {
+                    was = now;
+                    underline_all(cx);
+                }
+            })
+            .detach();
+        }
     }
 
     composer.update(cx, |state, cx| {
@@ -108,8 +121,17 @@ struct IgnoreRegistered;
 
 impl gpui_kit::Global for IgnoreRegistered {}
 
-/// Underlines the draft's misspelled words.
+/// Whether Settings has spell checking on.
+fn enabled(cx: &App) -> bool {
+    SettingsStore::try_global(cx).is_none_or(|store| store.read(cx).get().check_spelling)
+}
+
+/// Underlines the draft's misspelled words, or none with checking off.
 fn underline(composer: &Entity<ComposerState>, cx: &mut App) {
+    if !enabled(cx) {
+        composer.update(cx, |state, cx| state.set_misspellings(Vec::new(), cx));
+        return;
+    }
     let Some(speller) = speller(cx) else {
         return;
     };
@@ -118,12 +140,8 @@ fn underline(composer: &Entity<ComposerState>, cx: &mut App) {
     composer.update(cx, |state, cx| state.set_misspellings(ranges, cx));
 }
 
-/// Ignores `word` and checks every draft again without it.
-fn ignore(word: &str, cx: &mut App) {
-    let Some(speller) = speller(cx) else {
-        return;
-    };
-    speller.borrow_mut().ignore(word);
+/// Checks every open draft again.
+fn underline_all(cx: &mut App) {
     let composers: Vec<_> = cx
         .default_global::<Spelling>()
         .composers
@@ -133,6 +151,15 @@ fn ignore(word: &str, cx: &mut App) {
     for composer in composers {
         underline(&composer, cx);
     }
+}
+
+/// Ignores `word` and checks every draft again without it.
+fn ignore(word: &str, cx: &mut App) {
+    let Some(speller) = speller(cx) else {
+        return;
+    };
+    speller.borrow_mut().ignore(word);
+    underline_all(cx);
 }
 
 #[cfg(test)]
@@ -198,5 +225,25 @@ mod tests {
             underlined(cx).is_empty(),
             "ignored words are not underlined"
         );
+
+        cx.simulate_input(" wrold");
+        cx.executor().advance_clock(PAUSE);
+        cx.run_until_parked();
+        assert_eq!(underlined(cx), ["wrold"]);
+        let set_checking = |on: bool, cx: &mut gpui_kit::VisualTestContext| {
+            cx.update(|_, cx| {
+                SettingsStore::global(cx)
+                    .update(cx, |store, cx| store.update(cx, |s| s.check_spelling = on));
+            });
+            cx.run_until_parked();
+        };
+        set_checking(false, cx);
+        assert!(underlined(cx).is_empty(), "turning it off clears them");
+        cx.simulate_input(" agian");
+        cx.executor().advance_clock(PAUSE);
+        cx.run_until_parked();
+        assert!(underlined(cx).is_empty(), "nothing is checked while off");
+        set_checking(true, cx);
+        assert_eq!(underlined(cx), ["wrold", "agian"]);
     }
 }

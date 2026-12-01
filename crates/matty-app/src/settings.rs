@@ -367,6 +367,9 @@ pub struct Settings {
     /// The composer shows its formatting row: strikethrough, link,
     /// heading, quote and lists (#219).
     pub format_bar: bool,
+    /// Misspelled words in drafts get a wavy underline, as the desktop
+    /// app's "Check spelling" does.
+    pub check_spelling: bool,
     pub display: MessageDisplay,
     /// How people's names read in messages, threads and profiles.
     pub name_format: NameFormat,
@@ -499,6 +502,7 @@ impl Default for Settings {
             clock: ClockFormat::TwentyFourHour,
             send_on: SendKey::Enter,
             format_bar: false,
+            check_spelling: true,
             display: MessageDisplay::Standard,
             name_format: NameFormat::NicknameFullName,
             reduce_motion: false,

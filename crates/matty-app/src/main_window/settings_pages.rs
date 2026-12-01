@@ -1836,6 +1836,21 @@ impl MainWindow {
                     .description(t!("prefs-skin-tone-detail"))
                     .control(skin_tones(settings.skin_tone, &theme)),
             );
+        // The web has no dictionary to check with.
+        let writing = if cfg!(target_arch = "wasm32") {
+            writing
+        } else {
+            writing.row(
+                Row::new("preferences.check-spelling", t!("prefs-check-spelling"))
+                    .description(t!("prefs-check-spelling-detail"))
+                    .control(self.local_switch(
+                        "preferences.check-spelling.switch",
+                        t!("prefs-check-spelling"),
+                        settings.check_spelling,
+                        |s, v| s.check_spelling = v,
+                    )),
+            )
+        };
         let images = selects.get(
             "preferences.remote-images",
             &[
