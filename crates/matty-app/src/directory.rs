@@ -85,7 +85,7 @@ pub enum DirectoryEvent {
     /// Open a channel the user is already in.
     Open(SharedString),
     /// Start or open a direct message with this person.
-    Message(UserProfile),
+    Message(Box<UserProfile>),
     /// Start or open the group message with these people (2 to
     /// [`GROUP_MAX_OTHERS`], the user left out).
     MessageGroup(Vec<UserProfile>),
@@ -631,7 +631,7 @@ impl NewMessageView {
 
     fn message(&mut self, profile: UserProfile, window: &mut Window, cx: &mut Context<Self>) {
         self.handle.close(window, cx);
-        cx.emit(DirectoryEvent::Message(profile));
+        cx.emit(DirectoryEvent::Message(Box::new(profile)));
     }
 
     /// Opens the conversation with everyone ticked: one person is a direct

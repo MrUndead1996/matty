@@ -36,6 +36,7 @@ dnd-1h = 1 hour
 dnd-2h = 2 hours
 dnd-tomorrow = Tomorrow
 dnd-custom = Custom…
+dnd-disables-notifications = Disables all notifications
 dnd-custom-title = Do not disturb until
 dnd-custom-hint = Notifications stay quiet until then. Your status goes back afterwards.
 dnd-custom-end = Ends

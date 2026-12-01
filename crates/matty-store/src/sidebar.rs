@@ -63,8 +63,11 @@ pub fn delete_team(conn: &Connection, team_id: &str) -> Result<()> {
     Ok(())
 }
 
-/// Inserts or replaces channels.
-pub fn upsert_channels(conn: &Connection, channels: &[Channel]) -> Result<()> {
+/// Inserts or replaces channels. True when one was a direct or group
+/// message and now has a team, as a group message made a channel: every
+/// team's sidebar listed it.
+pub fn upsert_channels(conn: &Connection, channels: &[Channel]) -> Result<bool> {
+    let mut left_messages = false;
     let mut statement = conn.prepare_cached(
         "INSERT INTO channels (id, team_id, kind, name, display_name, last_post_at,
              last_root_post_at, total_msg_count, total_msg_count_root, update_at, delete_at, data)
@@ -78,6 +81,11 @@ pub fn upsert_channels(conn: &Connection, channels: &[Channel]) -> Result<()> {
              update_at = excluded.update_at, delete_at = excluded.delete_at, data = excluded.data",
     )?;
     for channel in channels {
+        if !channel.team_id.is_empty() {
+            left_messages |= conn
+                .prepare_cached("SELECT 1 FROM channels WHERE id = ?1 AND team_id = ''")?
+                .exists([&channel.id])?;
+        }
         statement.execute(params![
             channel.id,
             channel.team_id,
@@ -92,8 +100,19 @@ pub fn upsert_channels(conn: &Connection, channels: &[Channel]) -> Result<()> {
             channel.delete_at,
             json(channel)
         ])?;
+        // A team's channel sits only in that team's categories, and never
+        // under messages, where every team listed a group message made a
+        // channel; the server says where it goes instead.
+        if !channel.team_id.is_empty() {
+            conn.prepare_cached(
+                "DELETE FROM category_channels WHERE channel_id = ?1 AND category_id IN
+                     (SELECT id FROM categories
+                      WHERE team_id != ?2 OR kind = 'direct_messages')",
+            )?
+            .execute(params![channel.id, channel.team_id])?;
+        }
     }
-    Ok(())
+    Ok(left_messages)
 }
 
 /// Removes a channel the user left, and their membership.

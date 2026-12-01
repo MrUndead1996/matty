@@ -7,7 +7,9 @@ use serde_json::{Value, json};
 
 use crate::{
     ApiError, Client,
-    models::{Channel, ChannelMember, PostList, Reaction, SearchResults, User, UserAutocomplete},
+    models::{
+        Channel, ChannelMember, PostList, Reaction, SearchResults, Team, User, UserAutocomplete,
+    },
 };
 
 /// A channel to create, as `POST channels` takes it.
@@ -294,6 +296,35 @@ impl Client {
         self.post(
             &format!("channels/{channel_id}/restore"),
             &serde_json::json!({}),
+        )
+        .await
+    }
+
+    /// `GET channels/{channel_id}/common_teams`: the teams everyone in a
+    /// group message is in, where it may become a channel.
+    pub async fn common_teams(&self, channel_id: &str) -> Result<Vec<Team>, ApiError> {
+        self.get(&format!("channels/{channel_id}/common_teams"))
+            .await
+    }
+
+    /// `POST channels/{channel_id}/convert_to_channel`: turns a group
+    /// message into a private channel in `team_id`, named `name` (the URL
+    /// handle) and `display_name`. Everyone in it stays, with its history.
+    pub async fn convert_group_to_channel(
+        &self,
+        channel_id: &str,
+        team_id: &str,
+        name: &str,
+        display_name: &str,
+    ) -> Result<Channel, ApiError> {
+        self.post(
+            &format!("channels/{channel_id}/convert_to_channel?team_id={team_id}"),
+            &json!({
+                "channel_id": channel_id,
+                "team_id": team_id,
+                "name": name,
+                "display_name": display_name,
+            }),
         )
         .await
     }

@@ -1143,6 +1143,7 @@ pub fn channel(id: &str) -> Option<ChannelModel> {
         purpose: (id == "release-2026-11").then(|| {
             "Everything about shipping the November release: checklist, blockers, go/no-go.".into()
         }),
+        created: None,
         person: row.person.as_ref().and_then(|person| {
             profiles()
                 .into_iter()
@@ -1610,6 +1611,7 @@ pub fn empty_channel(
         favorite: false,
         muted: false,
         purpose,
+        created: None,
         person: None,
         loading: false,
         posts: vec![],
@@ -1813,6 +1815,7 @@ pub fn profiles() -> Vec<UserProfile> {
         tag: None,
         email: Some(format!("{username}@example.com").into()),
         last_active: None,
+        full_name: Some(display_name.into()),
     };
     vec![
         profile(

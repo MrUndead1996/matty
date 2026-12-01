@@ -132,6 +132,12 @@ pub(crate) enum Write {
         channel_id: String,
         private: bool,
     },
+    ConvertGroup {
+        channel_id: String,
+        team_id: String,
+        name: String,
+        display_name: String,
+    },
     ChannelAdmin {
         channel_id: String,
         user_id: String,
@@ -157,6 +163,9 @@ pub(crate) enum Write {
     },
     NonMembers {
         team_id: String,
+        channel_id: String,
+    },
+    CommonTeams {
         channel_id: String,
     },
     Roles {
@@ -373,11 +382,13 @@ impl Write {
             Self::Unarchive { .. } => "unarchive channel",
             Self::RemoveMember { .. } => "remove member",
             Self::Privacy { .. } => "change channel privacy",
+            Self::ConvertGroup { .. } => "convert the group message",
             Self::Browse { .. } => "browse channels",
             Self::People { .. } => "find people",
             Self::ChannelMembers { .. } => "load channel members",
             Self::ChannelFiles { .. } => "load channel files",
             Self::NonMembers { .. } => "find people to add",
+            Self::CommonTeams { .. } => "find teams for the group message",
             Self::Roles { .. } => "load roles",
             Self::TeamRoles => "load team roles",
             Self::ChannelAdmin { admin: true, .. } => "make channel admin",
@@ -549,7 +560,9 @@ impl Write {
             | Self::ChannelMembers { channel_id }
             | Self::ChannelFiles { channel_id, .. }
             | Self::NonMembers { channel_id, .. }
+            | Self::CommonTeams { channel_id }
             | Self::Privacy { channel_id, .. }
+            | Self::ConvertGroup { channel_id, .. }
             | Self::Patch { channel_id, .. }
             | Self::Notify { channel_id, .. }
             | Self::AddMembers { channel_id, .. } => channel_id.clone(),
@@ -988,6 +1001,22 @@ pub(crate) async fn run(
                     member: None,
                 })
             }
+            Write::ConvertGroup {
+                channel_id,
+                team_id,
+                name,
+                display_name,
+            } => {
+                let channel = client
+                    .convert_group_to_channel(&channel_id, &team_id, &name, &display_name)
+                    .await?;
+                let member = client.my_channel_member(&channel_id).await?;
+                // Ready opens it, in its new team.
+                Some(Loaded::Ready {
+                    channel: Box::new(channel),
+                    member: Box::new(member),
+                })
+            }
             Write::Browse { team_id } => {
                 let mut channels = Vec::new();
                 for page in 0..BROWSE_PAGES {
@@ -1102,6 +1131,18 @@ pub(crate) async fn run(
                     }
                 }
                 Some(Loaded::NonMembers { channel_id, users })
+            }
+            Write::CommonTeams { channel_id } => {
+                let team_ids = client
+                    .common_teams(&channel_id)
+                    .await?
+                    .into_iter()
+                    .map(|team| team.id)
+                    .collect();
+                Some(Loaded::CommonTeams {
+                    channel_id,
+                    team_ids,
+                })
             }
             Write::ChannelMembers { channel_id } => {
                 Some(channel_members(&client, channel_id).await?)

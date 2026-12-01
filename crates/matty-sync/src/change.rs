@@ -445,6 +445,14 @@ pub enum ChangeSet {
         /// The people.
         users: Arc<[User]>,
     },
+    /// The teams everyone in a group message is in: the answer to
+    /// [`Command::CommonTeams`](crate::Command::CommonTeams).
+    CommonTeams {
+        /// The group message.
+        channel_id: String,
+        /// The teams' ids.
+        team_ids: Arc<[String]>,
+    },
     /// A channel's files, newest first: the answer to
     /// [`Command::ChannelFiles`](crate::Command::ChannelFiles).
     ChannelFiles {

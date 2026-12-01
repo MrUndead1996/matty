@@ -42,6 +42,9 @@ pub struct UserProfile {
     /// they are not online and share it; the card says "Last online …"
     /// when the server has `EnableLastActiveTime` on (#1052).
     pub last_active: Option<std::num::NonZeroI64>,
+    /// First and last name, when set: the card's title whatever the
+    /// name display setting, as in Mattermost.
+    pub full_name: Option<SharedString>,
 }
 
 /// The kind of account a name belongs to, when it is not a member's.
@@ -292,7 +295,12 @@ fn identity(
                         .type_style(style::TITLE, &theme)
                         .text_color(foreground)
                         .truncate()
-                        .child(profile.display_name.clone()),
+                        .child(
+                            profile
+                                .full_name
+                                .clone()
+                                .unwrap_or_else(|| profile.display_name.clone()),
+                        ),
                 )
                 .child(
                     div()

@@ -499,6 +499,16 @@ pub(crate) fn has_my_reaction(post: &Post, emoji: &str) -> bool {
         .any(|reaction| reaction.emoji == emoji && reaction.mine)
 }
 
+/// A sidebar category as the channel name menu's Move to sees it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MoveTarget {
+    pub id: SharedString,
+    pub name: SharedString,
+    pub kind: crate::sidebar::CategoryKind,
+    /// The ids of the channels in it.
+    pub channels: Vec<SharedString>,
+}
+
 /// One post, already formatted for display: sync does the time zone and
 /// Markdown rewriting, the view only draws.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -672,7 +682,8 @@ pub struct ChannelRights {
     pub edit: bool,
     /// Archive it: `delete_public_channel` or `delete_private_channel`.
     pub archive: bool,
-    /// Make a public channel private: `convert_public_channel_to_private`.
+    /// Make a public channel private (`convert_public_channel_to_private`)
+    /// or a private one public (`convert_private_channel_to_public`).
     pub convert: bool,
     /// Unarchive it: `manage_team`, as the server asks (#965).
     pub unarchive: bool,
@@ -718,6 +729,8 @@ pub struct ChannelModel {
     pub muted: bool,
     /// The channel purpose, shown in the empty state.
     pub purpose: Option<SharedString>,
+    /// Who made a channel and when, for the top of its history (#1147).
+    pub created: Option<SharedString>,
     /// A direct message's other person: the header shows their custom
     /// status and local time (#221).
     pub person: Option<Box<crate::profile::UserProfile>>,
@@ -1245,6 +1258,10 @@ pub enum ChannelEvent {
     SetMuted(bool),
     /// Copy the channel's link from its name's menu (#1020).
     CopyChannelLink,
+    /// Move the channel to another sidebar category from its name's menu.
+    MoveToCategory(SharedString),
+    /// Move the channel to a new sidebar category, named in a dialog.
+    NewCategory,
     /// The user chose View profile on someone's profile card (#212).
     ViewProfile(UserProfile),
     /// "Add to channel" on someone's profile card (#212).
@@ -1316,6 +1333,20 @@ pub enum ChannelEvent {
     Unarchive,
     /// "Convert to private channel" was confirmed (#208).
     ConvertToPrivate,
+    /// "Convert to public channel" was confirmed.
+    ConvertToPublic,
+    /// The user named the private channel this group message becomes,
+    /// in `team_id`.
+    ConvertGroup {
+        name: SharedString,
+        team_id: SharedString,
+    },
+    /// Convert to private channel opened; it wants the teams everyone in
+    /// the group message is in.
+    FindCommonTeams,
+    /// "Close direct/group message" from the header menu; the sidebar
+    /// row's Close conversation does the same.
+    Close,
     /// The user saved the channel's notification preferences; `muted`
     /// is the mute switch from the same dialog.
     SetNotifications {
@@ -1447,6 +1478,9 @@ pub struct ChannelView {
     menu: Entity<MenuState>,
     /// The channel name's menu: rename, header, purpose, leave.
     header_menu: Entity<MenuState>,
+    /// The sidebar's categories, for the name menu's Move to: each one's
+    /// id, name, kind and channels.
+    categories: Vec<MoveTarget>,
     edit: Entity<ChannelEditView>,
     notifications: Entity<NotificationsView>,
     add_members: Entity<AddMembersView>,
@@ -1937,7 +1971,16 @@ impl ChannelView {
                 },
             ),
             cx.subscribe(&edit, |this, _, event: &ChannelEditEvent, cx| {
-                let ChannelEditEvent::Save { field, value } = event;
+                let ChannelEditEvent::Save { field, value, team } = event;
+                if *field == ChannelField::ConvertGroup {
+                    if let Some(team_id) = team.clone() {
+                        cx.emit(ChannelEvent::ConvertGroup {
+                            name: value.clone(),
+                            team_id,
+                        });
+                    }
+                    return;
+                }
                 this.apply_edit(*field, value.clone(), cx);
             }),
             cx.subscribe(&add_members, |this, _, event: &AddMembersEvent, cx| {
@@ -2046,6 +2089,7 @@ impl ChannelView {
             composer,
             menu,
             header_menu,
+            categories: Vec::new(),
             edit,
             notifications,
             add_members,
@@ -2608,6 +2652,22 @@ impl ChannelView {
                 .child(label)
         };
         let mut actions = Vec::new();
+        let favorite = channel.favorite;
+        actions.push(
+            action(
+                "channel.intro.favorite",
+                LucideIcon::Star,
+                if favorite {
+                    t!("chan-remove-favorite")
+                } else {
+                    t!("chan-add-favorite")
+                },
+            )
+            .on_click(cx.listener(move |_, _, _, cx| {
+                cx.emit(ChannelEvent::ToggleFavorite(!favorite));
+            }))
+            .into_any_element(),
+        );
         if group || (!direct && channel.rights.members) {
             actions.push(
                 action(
@@ -2662,6 +2722,17 @@ impl ChannelView {
                             .text_color(theme.colors.muted_foreground),
                     )
                     .child(channel.name.clone()),
+            )
+            .when_some(
+                channel.created.clone().filter(|_| !direct),
+                |intro, created| {
+                    intro.child(
+                        div()
+                            .type_style(style::META, &theme)
+                            .text_color(theme.colors.muted_foreground)
+                            .child(created),
+                    )
+                },
             )
             .child(
                 div()
@@ -2820,6 +2891,7 @@ impl ChannelView {
         if let Some(model) = self.model.as_mut().map(Rc::make_mut) {
             model.header = details.header;
             model.purpose = details.purpose;
+            model.created = details.created;
             model.members = details.members;
             model.pinned = details.pinned;
             let menu_changed = model.rights != details.rights;
@@ -4375,6 +4447,54 @@ impl ChannelView {
 
     /// Rebuilds the channel name's menu for `model`: conversations with
     /// people cannot be renamed or left.
+    /// Takes the sidebar's categories for the name menu's Move to.
+    pub fn set_categories(&mut self, categories: Vec<MoveTarget>, cx: &mut Context<Self>) {
+        if self.categories != categories {
+            self.categories = categories;
+            self.rebuild_header_menu(cx);
+        }
+    }
+
+    /// Move to: the categories the channel may join, then a new one, as
+    /// the sidebar row's menu offers them.
+    fn move_to_menu(&self, model: &ChannelModel, cx: &mut Context<Self>) -> Option<MenuItem> {
+        let view = cx.weak_entity();
+        let emit = |id: String, label: SharedString, event: ChannelEvent| {
+            let view = view.clone();
+            MenuItem::new(SharedString::from(id), label).on_click(move |_, _, cx| {
+                view.update(cx, |_, cx| cx.emit(event.clone())).ok();
+            })
+        };
+        if self.categories.is_empty() {
+            return None;
+        }
+        let mut items: Vec<MenuItem> = self
+            .categories
+            .iter()
+            .filter(|target| target.kind.takes(&model.kind) && !target.channels.contains(&model.id))
+            .map(|target| {
+                emit(
+                    format!("channel.menu.move.{}", target.id),
+                    target.name.clone(),
+                    ChannelEvent::MoveToCategory(target.id.clone()),
+                )
+            })
+            .collect();
+        if !items.is_empty() {
+            items.push(MenuItem::separator());
+        }
+        items.push(emit(
+            "channel.menu.move.new".into(),
+            t!("sidebar-new-category"),
+            ChannelEvent::NewCategory,
+        ));
+        Some(MenuItem::submenu(
+            "channel.menu.move",
+            t!("sidebar-move-to"),
+            items,
+        ))
+    }
+
     fn refresh_header_menu(&mut self, model: Option<&ChannelModel>, cx: &mut Context<Self>) {
         let view = cx.weak_entity();
         let edit = |id: &'static str, label: SharedString, field: ChannelField| {
@@ -4423,6 +4543,10 @@ impl ChannelView {
                 t!("chan-copy-link"),
                 ChannelEvent::CopyChannelLink,
             ),
+        ];
+        // As in Mattermost, right after the first block.
+        items.extend(model.and_then(|model| self.move_to_menu(model, cx)));
+        items.extend([
             MenuItem::separator(),
             MenuItem::new("channel.menu.notifications", t!("chan-menu-notifications")).on_click(
                 move |_, window, cx| {
@@ -4432,7 +4556,7 @@ impl ChannelView {
                 },
             ),
             MenuItem::separator(),
-        ];
+        ]);
         // Anyone in a conversation may set its header.
         if !is_channel || rights.edit {
             items.push(edit(
@@ -4452,6 +4576,27 @@ impl ChannelView {
                     },
                 ),
             );
+        }
+        if model.is_some_and(|m| matches!(m.kind, ChannelKind::Group { .. })) {
+            items.push(MenuItem::separator());
+            items.push(edit(
+                "channel.menu.convert-group",
+                t!("chan-menu-convert-group"),
+                ChannelField::ConvertGroup,
+            ));
+        }
+        if let Some(model) = model.filter(|_| !is_channel) {
+            let group = matches!(model.kind, ChannelKind::Group { .. });
+            items.push(MenuItem::separator());
+            items.push(emit(
+                "channel.menu.close",
+                if group {
+                    t!("chan-menu-close-group")
+                } else {
+                    t!("chan-menu-close-direct")
+                },
+                ChannelEvent::Close,
+            ));
         }
         if is_channel {
             if rights.edit {
@@ -4483,14 +4628,22 @@ impl ChannelView {
                 MenuItem::new("channel.menu.leave", t!("chan-menu-leave"))
                     .on_click(move |_, window, cx| leave.open(window, cx)),
             );
-            let convert = rights.convert && model.is_some_and(|m| m.kind == ChannelKind::Public);
-            if convert || rights.archive {
+            let convert = rights
+                .convert
+                .then(|| model.map(|m| m.kind.clone()))
+                .flatten();
+            if convert.is_some() || rights.archive {
                 items.push(MenuItem::separator());
             }
-            if convert {
+            if let Some(kind) = convert {
                 let convert = self.convert.clone();
+                let label = if kind == ChannelKind::Private {
+                    t!("chan-menu-convert-public")
+                } else {
+                    t!("chan-menu-convert")
+                };
                 items.push(
-                    MenuItem::new("channel.menu.convert", t!("chan-menu-convert"))
+                    MenuItem::new("channel.menu.convert", label)
                         .on_click(move |_, window, cx| convert.open(window, cx)),
                 );
             }
@@ -4519,9 +4672,13 @@ impl ChannelView {
             ChannelField::Name => model.name.to_string(),
             ChannelField::Header => model.header.clone().unwrap_or_default().to_string(),
             ChannelField::Purpose => model.purpose.clone().unwrap_or_default().to_string(),
+            ChannelField::ConvertGroup => String::new(),
         };
         self.edit
             .update(cx, |edit, cx| edit.open(field, &current, window, cx));
+        if field == ChannelField::ConvertGroup {
+            cx.emit(ChannelEvent::FindCommonTeams);
+        }
     }
 
     /// Opens Add members. Connected, it lists who the server says is not
@@ -4556,6 +4713,17 @@ impl ChannelView {
         if asks {
             cx.emit(ChannelEvent::FindNonMembers);
         }
+    }
+
+    /// The teams Convert to private channel offers, as (id, name).
+    pub fn set_convert_teams(
+        &mut self,
+        teams: Vec<(SharedString, SharedString)>,
+        current: Option<&str>,
+        cx: &mut Context<Self>,
+    ) {
+        self.edit
+            .update(cx, |edit, cx| edit.set_teams(teams, current, cx));
     }
 
     /// Who Add members offers, as the server found them (#208).
@@ -4633,6 +4801,7 @@ impl ChannelView {
                 model.purpose = optional;
                 ChannelEvent::SetPurpose(value)
             }
+            ChannelField::ConvertGroup => return,
         };
         cx.notify();
         cx.emit(event);
@@ -4751,14 +4920,33 @@ impl ChannelView {
     }
 
     fn convert_dialog(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let name = self.channel_label();
+        let name = self.channel_label().to_string();
+        let to_public = self
+            .model
+            .as_ref()
+            .is_some_and(|model| model.kind == ChannelKind::Private);
+        let (title, description, confirm, event) = if to_public {
+            (
+                t!("chan-convert-public-title", name = name),
+                t!("chan-convert-public-description"),
+                t!("chan-convert-public"),
+                ChannelEvent::ConvertToPublic,
+            )
+        } else {
+            (
+                t!("chan-convert-title", name = name),
+                t!("chan-convert-description"),
+                t!("chan-convert"),
+                ChannelEvent::ConvertToPrivate,
+            )
+        };
         self.confirm_dialog(
             "channel.convert",
             &self.convert.clone(),
-            t!("chan-convert-title", name = name.to_string()),
-            t!("chan-convert-description"),
-            t!("chan-convert"),
-            ChannelEvent::ConvertToPrivate,
+            title,
+            description,
+            confirm,
+            event,
             window,
             cx,
         )
@@ -4973,6 +5161,49 @@ impl ChannelView {
                             .header
                             .clone()
                             .map(|text| self.header_text(&channel.id, text, muted, cx)),
+                    )
+                    // As in Mattermost: an empty header invites one, for
+                    // people who may set it.
+                    .when(
+                        channel.header.is_none()
+                            && !channel.archived
+                            && matches!(channel.kind, ChannelKind::Public | ChannelKind::Private)
+                            && channel.rights.edit,
+                        |row| {
+                            row.child(
+                                Button::new("channel.add-header")
+                                    .variant(ButtonVariant::Ghost)
+                                    .size(ButtonSize::Sm)
+                                    .min_w_0()
+                                    .flex_shrink(1.)
+                                    .overflow_hidden()
+                                    .aria_label(t!("chan-add-header"))
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.edit_channel(ChannelField::Header, window, cx)
+                                    }))
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap(theme.space(1.))
+                                            .min_w_0()
+                                            .type_style(style::UI, &theme)
+                                            .text_color(muted)
+                                            .child(
+                                                div()
+                                                    .min_w_0()
+                                                    .truncate()
+                                                    .child(t!("chan-add-header")),
+                                            )
+                                            .child(
+                                                lucide(LucideIcon::Pencil)
+                                                    .flex_shrink_0()
+                                                    .size(scaled(&theme, metrics::ICON_SMALL))
+                                                    .text_color(muted),
+                                            ),
+                                    ),
+                            )
+                        },
                     ),
             )
             .child(
@@ -7043,6 +7274,7 @@ mod tests {
             tag: None,
             email: None,
             last_active: None,
+            full_name: None,
         };
         let shown = |format, query: &str| {
             people_suggestions(std::iter::once(&profile(format)), query, 8)
@@ -7203,9 +7435,11 @@ mod tests {
             tag: None,
             email: None,
             last_active: None,
+            full_name: None,
         };
         let model = ChannelModel {
             purpose: None,
+            created: None,
             person: None,
             offline: false,
             archived: false,
@@ -7281,6 +7515,7 @@ mod tests {
         };
         let model = ChannelModel {
             purpose: None,
+            created: None,
             person: None,
             offline: true,
             archived: false,
@@ -7395,6 +7630,7 @@ mod tests {
         };
         let model = ChannelModel {
             purpose: None,
+            created: None,
             person: None,
             offline: false,
             archived: false,
@@ -7488,6 +7724,7 @@ mod tests {
         });
         let model = ChannelModel {
             purpose: None,
+            created: None,
             person: None,
             offline: false,
             archived: false,
@@ -7566,6 +7803,7 @@ mod tests {
             archived: false,
             deactivated: false,
             purpose: None,
+            created: None,
             person: None,
             loading: false,
             max_post_size: DEFAULT_MAX_POST_SIZE,
@@ -7622,6 +7860,7 @@ mod tests {
     fn removing_a_post_changes_only_its_rows() {
         let mut channel = ChannelModel {
             purpose: None,
+            created: None,
             person: None,
             offline: false,
             archived: false,
@@ -7732,6 +7971,7 @@ mod tests {
         };
         let channel = ChannelModel {
             purpose: None,
+            created: None,
             person: None,
             offline: false,
             archived: false,
@@ -7813,6 +8053,7 @@ mod tests {
             archived: false,
             deactivated: false,
             purpose: None,
+            created: None,
             person: None,
             loading: false,
             max_post_size: DEFAULT_MAX_POST_SIZE,

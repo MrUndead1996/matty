@@ -8,6 +8,8 @@ use gpui_kit::{
     prelude::FluentBuilder as _, px,
 };
 
+use gpui_icons::{LucideIcon, lucide};
+
 use crate::actions::{AddServer, OpenSettings};
 use crate::custom_status::{self, Duration, StatusLine};
 use crate::dnd::{self, DURATIONS, DndDuration};
@@ -76,6 +78,27 @@ const PRESENCES: [(Presence, &str); 4] = [
     (Presence::Dnd, "dnd"),
     (Presence::Offline, "offline"),
 ];
+
+/// The status menu's mark for `presence`, colored like the dot on the
+/// user's picture, as in Mattermost's menu.
+fn with_presence_mark(item: MenuItem, presence: Presence) -> MenuItem {
+    item.leading(move |_, cx| {
+        let theme = UiTheme::read(cx);
+        let palette = Palette::read(cx);
+        let (glyph, color) = match presence {
+            Presence::Online => (LucideIcon::CircleCheck, palette.sidebar_online),
+            Presence::Away => (LucideIcon::Clock, palette.sidebar_away),
+            Presence::Dnd => (LucideIcon::CircleMinus, palette.sidebar_dnd),
+            Presence::Offline | Presence::OutOfOffice => {
+                (LucideIcon::Circle, theme.colors.muted_foreground)
+            }
+        };
+        lucide(glyph)
+            .size(scaled(theme, metrics::ICON_SMALL))
+            .text_color(color)
+            .into_any_element()
+    })
+}
 
 pub fn presence_label(presence: Presence) -> SharedString {
     match presence {
@@ -390,18 +413,23 @@ impl AccountView {
             let label = presence_label(presence);
             let id = gpui_kit::ElementId::Name(format!("account.presence.{name}").into());
             if presence == Presence::Dnd {
-                items.push(self.dnd_submenu(id, &label, cx));
+                items.push(with_presence_mark(
+                    self.dnd_submenu(id, &label, cx)
+                        .description(t!("dnd-disables-notifications")),
+                    presence,
+                ));
                 continue;
             }
             let view = view.clone();
-            items.push(
+            items.push(with_presence_mark(
                 MenuItem::new(id, label)
                     .radio(account.presence == presence)
                     .on_click(move |_, _, cx| {
                         view.update(cx, |this, cx| this.set_presence(presence, None, cx))
                             .ok();
                     }),
-            );
+                presence,
+            ));
         }
         items.push(MenuItem::separator());
         if !crate::priority::Features::read(cx).no_custom_status {

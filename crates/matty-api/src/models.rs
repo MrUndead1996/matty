@@ -234,6 +234,8 @@ pub struct Channel {
     /// Milliseconds since the epoch the channel was made; the sidebar's
     /// recency sort counts a channel with no posts from then.
     pub create_at: i64,
+    /// Who made the channel, which its intro names.
+    pub creator_id: String,
 }
 
 /// A role and the permissions it grants (`POST roles/names`).

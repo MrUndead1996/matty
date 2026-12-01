@@ -33,7 +33,7 @@ pub struct TeamPerson {
 /// What the dialog asked for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TeamMembersEvent {
-    Message(UserProfile),
+    Message(Box<UserProfile>),
     SetAdmin {
         team_id: SharedString,
         user_id: SharedString,
@@ -188,7 +188,7 @@ impl TeamMembersView {
 
     fn message(&mut self, profile: UserProfile, window: &mut Window, cx: &mut Context<Self>) {
         self.handle.close(window, cx);
-        cx.emit(TeamMembersEvent::Message(profile));
+        cx.emit(TeamMembersEvent::Message(Box::new(profile)));
     }
 
     fn row(&self, person: &TeamPerson, cx: &mut Context<Self>) -> impl IntoElement + use<> {

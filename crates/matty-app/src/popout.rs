@@ -935,7 +935,7 @@ impl PopOutView {
     ) {
         view.update(cx, |view, cx| {
             match update.channel.take() {
-                Some(ChannelUpdate::Replace(model)) => view.set_model(Some(model), window, cx),
+                Some(ChannelUpdate::Replace(model)) => view.set_model(Some(*model), window, cx),
                 Some(ChannelUpdate::Patch {
                     removed,
                     prepended,
@@ -973,6 +973,9 @@ impl PopOutView {
             }
             if let Some(profiles) = update.profiles.take() {
                 view.set_profiles(profiles, cx);
+            }
+            if let Some(teams) = update.convert_teams.take() {
+                view.set_convert_teams(teams, None, cx);
             }
             if let Some(names) = update.typing.clone() {
                 view.set_typing(names, cx);
@@ -1515,6 +1518,15 @@ impl PopOutView {
                 user_ids: people.iter().map(|p| p.user_id.to_string()).collect(),
             },
             ChannelEvent::ConvertToPrivate => matty_sync::Command::ConvertToPrivate { channel_id },
+            ChannelEvent::ConvertToPublic => matty_sync::Command::ConvertToPublic { channel_id },
+            ChannelEvent::ConvertGroup { name, team_id } => matty_sync::Command::ConvertGroup {
+                channel_id,
+                team_id: team_id.to_string(),
+                name: crate::directory::channel_handle(name),
+                display_name: name.to_string(),
+            },
+            ChannelEvent::Close => matty_sync::Command::CloseDirect { channel_id },
+            ChannelEvent::FindCommonTeams => matty_sync::Command::CommonTeams { channel_id },
             _ => return,
         };
         live.send(command);
@@ -1623,6 +1635,11 @@ impl PopOutView {
                     ..Default::default()
                 }))
             }
+            RightPaneEvent::SuggestAuthors(term) => matty_sync::Command::SuggestPeople {
+                term: term.to_string(),
+                team_id: live.team().map(str::to_string),
+                channel_id: None,
+            },
             RightPaneEvent::SuggestPeople(term) => matty_sync::Command::SuggestPeople {
                 term: term.to_string(),
                 team_id: live.team().map(str::to_string),
@@ -1899,7 +1916,7 @@ mod tests {
             let update = main.apply(&change);
             main_window
                 .update(cx, |view, window, cx| match update.channel {
-                    Some(ChannelUpdate::Replace(model)) => view.set_model(Some(model), window, cx),
+                    Some(ChannelUpdate::Replace(model)) => view.set_model(Some(*model), window, cx),
                     Some(ChannelUpdate::Patch { appended, .. }) => view.append_posts(appended, cx),
                     None => {}
                 })

@@ -161,7 +161,9 @@ pub(crate) fn apply(
                     .max(cached.total_msg_count_root);
                 channel.last_post_at = channel.last_post_at.max(cached.last_post_at);
             }
-            sidebar::upsert_channels(conn, std::slice::from_ref(&channel))?;
+            if sidebar::upsert_channels(conn, std::slice::from_ref(&channel))? {
+                dirty.all_teams = true;
+            }
             touch_channel(conn, &channel.id, dirty)?;
         }
         WsEvent::ChannelDeleted {

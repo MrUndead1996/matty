@@ -18,6 +18,18 @@ channel-edit-too-long = At most { $max } characters.
 channel-edit-enter-hint = Enter to save
 channel-settings-cancel = Cancel
 channel-settings-save = Save
+# Turning a group message into a private channel (Mattermost's "Convert to
+# Private Channel"); it cannot be undone.
+channel-convert-group-title = Convert to private channel
+channel-convert-group-description = Everyone here and the whole history move to a new private channel. It can't be turned back into a group message.
+channel-convert-group-team = Team
+channel-convert-group-one-team = It moves to { $team }, the only team everyone here is in.
+channel-convert-group-no-team = No team has everyone here in it, so this conversation can't become a channel.
+channel-convert-group-finding-teams = Finding the teams everyone here is in…
+channel-convert-group-label = Channel name
+channel-convert-group-placeholder = Name the channel
+channel-convert-group-save = Convert
+channel-convert-group-enter-hint = Enter to convert
 
 channel-notifications-title = Notification preferences
 channel-notifications-description = For #{ $channel } only; Preferences sets the defaults.

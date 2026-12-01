@@ -220,11 +220,12 @@ pub struct SearchModel {
     pub all_teams: Option<bool>,
 }
 
-/// What search's `in:` and `from:` suggest: (handle, shown name) pairs.
+/// What search's `in:` and `from:` suggest: channels as (handle, shown
+/// name) pairs, people as (handle, shown name, user id) for their picture.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SearchHints {
     pub channels: Vec<(SharedString, SharedString)>,
-    pub people: Vec<(SharedString, SharedString)>,
+    pub people: Vec<(SharedString, SharedString, SharedString)>,
     /// Today in the user's time zone, for the dates `on:`, `before:` and
     /// `after:` suggest (#207).
     pub today: Option<jiff::civil::Date>,
@@ -237,6 +238,8 @@ struct Suggestion {
     insert: SharedString,
     label: SharedString,
     detail: SharedString,
+    /// The person a `from:` suggestion names, for their picture.
+    user_id: Option<SharedString>,
 }
 
 /// Where the highlight lands after one arrow press among `count` rows:
@@ -293,6 +296,7 @@ fn date_suggestions(prefix: &str, typed: &str, today: jiff::civil::Date) -> Vec<
                     insert: format!("{prefix}{iso}").into(),
                     label: label.into(),
                     detail: date.strftime("%B %-d").to_string().into(),
+                    user_id: None,
                 }
             })
         })
@@ -315,26 +319,42 @@ fn suggestions(query: &str, hints: &SearchHints) -> Vec<Suggestion> {
     {
         return date_suggestions(prefix, typed, today);
     }
-    let (prefix, typed, options) = if let Some(typed) = word.strip_prefix("from:") {
-        ("from:", typed.trim_start_matches('@'), &hints.people)
+    let (prefix, typed, options): (_, _, Vec<_>) = if let Some(typed) = word.strip_prefix("from:") {
+        (
+            "from:",
+            typed.trim_start_matches('@'),
+            hints
+                .people
+                .iter()
+                .map(|(handle, shown, id)| (handle, shown, Some(id)))
+                .collect(),
+        )
     } else if let Some(typed) = word.strip_prefix("in:") {
-        ("in:", typed.trim_start_matches('~'), &hints.channels)
+        (
+            "in:",
+            typed.trim_start_matches('~'),
+            hints
+                .channels
+                .iter()
+                .map(|(handle, shown)| (handle, shown, None))
+                .collect(),
+        )
     } else {
         return Vec::new();
     };
     let typed = typed.to_lowercase();
     options
-        .iter()
-        .filter(|(handle, shown)| {
+        .into_iter()
+        .filter(|(handle, shown, _)| {
             handle.to_lowercase().starts_with(&typed)
                 || shown
                     .to_lowercase()
                     .split_whitespace()
                     .any(|part| part.starts_with(&typed))
         })
-        .filter(|(handle, _)| handle.as_ref() != typed)
+        .filter(|(handle, _, _)| handle.as_ref() != typed)
         .take(SUGGESTIONS)
-        .map(|(handle, shown)| Suggestion {
+        .map(|(handle, shown, user_id)| Suggestion {
             insert: format!("{prefix}{handle}").into(),
             label: shown.clone(),
             detail: if prefix == "from:" {
@@ -342,8 +362,19 @@ fn suggestions(query: &str, hints: &SearchHints) -> Vec<Suggestion> {
             } else {
                 format!("~{handle}").into()
             },
+            user_id: user_id.cloned(),
         })
         .collect()
+}
+
+/// The name typed after `from:` in `query`'s last word, which the server
+/// can suggest more people for than Matty has seen.
+fn typed_author(query: &str) -> Option<&str> {
+    if query.ends_with(char::is_whitespace) {
+        return None;
+    }
+    let word = query.rsplit(char::is_whitespace).next()?;
+    Some(word.strip_prefix("from:")?.trim_start_matches('@'))
 }
 
 /// What the pane shows.
@@ -412,6 +443,9 @@ pub enum RightPaneEvent {
     /// The reply composer typed `@` and this much of a name; sync asks
     /// the server and [`RightPaneView::set_suggested`] takes the answer.
     SuggestPeople(SharedString),
+    /// Asks the server for people on the team whose name starts with this,
+    /// for search's `from:`.
+    SuggestAuthors(SharedString),
     /// Message menu actions on a thread post, as in the channel (#213).
     CopyLink(SharedString),
     SetSaved {
@@ -604,6 +638,8 @@ pub struct RightPaneView {
     profiles: Vec<UserProfile>,
     /// What the server said about names typed after `@` in a reply.
     people: crate::channel::PeopleAsk,
+    /// The server's people for the name typed after search's `from:`.
+    authors: crate::channel::PeopleAsk,
     /// The channels `~` can complete in a reply.
     directory: std::sync::Arc<[crate::sidebar::ChannelRow]>,
     /// Who is typing a reply in the thread (#137).
@@ -1137,6 +1173,11 @@ impl RightPaneView {
                     }
                     InputEvent::Change => {
                         let query = input.read(cx).value().to_string();
+                        let term =
+                            typed_author(&query).and_then(|typed| this.authors.ask('@', typed));
+                        if let Some(term) = term {
+                            cx.emit(RightPaneEvent::SuggestAuthors(term.into()));
+                        }
                         this.suggestions = suggestions(&query, &this.hints);
                         this.suggestion_at = None;
                         cx.notify();
@@ -1160,6 +1201,7 @@ impl RightPaneView {
             me: me.into(),
             profiles: Vec::new(),
             people: crate::channel::PeopleAsk::default(),
+            authors: crate::channel::PeopleAsk::default(),
             directory: std::sync::Arc::default(),
             typing: Vec::new(),
             draft_len: 0,
@@ -3133,6 +3175,27 @@ impl RightPaneView {
         people: Vec<UserProfile>,
         cx: &mut Context<Self>,
     ) {
+        if self.authors.answer(&term, people.clone()) {
+            for person in &people {
+                if !self
+                    .hints
+                    .people
+                    .iter()
+                    .any(|(handle, ..)| *handle == person.username)
+                {
+                    self.hints.people.push((
+                        person.username.clone(),
+                        person.display_name.clone(),
+                        person.user_id.clone(),
+                    ));
+                }
+            }
+            self.hints.people.sort();
+            let query = self.search.read(cx).value().to_string();
+            self.suggestions = suggestions(&query, &self.hints);
+            self.suggestion_at = None;
+            cx.notify();
+        }
         if self.people.answer(&term, people) {
             let suggestions = self.reply_suggestions('@', &term, cx);
             self.composer
@@ -4358,6 +4421,21 @@ impl RightPaneView {
                                 .items_center()
                                 .gap(theme.space(2.))
                                 .min_w_0()
+                                .when_some(suggestion.user_id.clone(), |row, user_id| {
+                                    let initial: String =
+                                        suggestion.label.chars().take(1).collect();
+                                    row.child(crate::avatars::with_picture(
+                                        Avatar::new(gpui_kit::ElementId::Name(
+                                            format!("right-pane.search.suggestion.{index}.avatar")
+                                                .into(),
+                                        ))
+                                        .size(AvatarSize::Sm)
+                                        .fallback(initial)
+                                        .aria_label(suggestion.label.clone()),
+                                        &user_id,
+                                        cx,
+                                    ))
+                                })
                                 .child(div().truncate().child(suggestion.label.clone()))
                                 .child(
                                     div()
@@ -5197,8 +5275,8 @@ mod tests {
                 ("random".into(), "Random".into()),
             ],
             people: vec![
-                ("ada".into(), "Ada Lovelace".into()),
-                ("alan".into(), "Alan Turing".into()),
+                ("ada".into(), "Ada Lovelace".into(), "u1".into()),
+                ("alan".into(), "Alan Turing".into(), "u2".into()),
             ],
             today: None,
         };
@@ -5216,6 +5294,9 @@ mod tests {
         assert!(inserts("from:ada ").is_empty());
         assert!(inserts("lunch").is_empty());
         assert!(inserts("in:random").is_empty());
+        assert_eq!(typed_author("deploy from:@ad"), Some("ad"));
+        assert_eq!(typed_author("from:ada "), None);
+        assert_eq!(typed_author("in:ra"), None);
     }
 
     #[test]
@@ -5355,6 +5436,7 @@ mod tests {
                         tag: None,
                         email: None,
                         last_active: None,
+                        full_name: None,
                     }],
                     cx,
                 );

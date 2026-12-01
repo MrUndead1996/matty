@@ -1,5 +1,6 @@
 //! Editing a channel from its header menu (PLAN §3 M1 channel management):
-//! rename, header and purpose share one small dialog.
+//! rename, header and purpose share one small dialog, as does naming the
+//! private channel a group message becomes.
 
 use gpui_kit::{
     App, AppContext as _, Context, Entity, EventEmitter, Focusable as _, IntoElement,
@@ -25,6 +26,8 @@ pub enum ChannelField {
     Name,
     Header,
     Purpose,
+    /// Names the private channel a group message becomes.
+    ConvertGroup,
 }
 
 impl ChannelField {
@@ -33,6 +36,18 @@ impl ChannelField {
             Self::Name => t!("channel-edit-name-title"),
             Self::Header => t!("channel-edit-header-title"),
             Self::Purpose => t!("channel-edit-purpose-title"),
+            Self::ConvertGroup => t!("channel-convert-group-title"),
+        }
+    }
+
+    fn needs_text(self) -> bool {
+        matches!(self, Self::Name | Self::ConvertGroup)
+    }
+
+    fn save_label(self) -> SharedString {
+        match self {
+            Self::ConvertGroup => t!("channel-convert-group-save"),
+            _ => t!("channel-settings-save"),
         }
     }
 
@@ -41,6 +56,7 @@ impl ChannelField {
             Self::Name => t!("channel-edit-name-description"),
             Self::Header => t!("channel-edit-header-description"),
             Self::Purpose => t!("channel-edit-purpose-description"),
+            Self::ConvertGroup => t!("channel-convert-group-description"),
         }
     }
 
@@ -49,13 +65,14 @@ impl ChannelField {
             Self::Name => t!("channel-edit-name-label"),
             Self::Header => t!("channel-edit-header-label"),
             Self::Purpose => t!("channel-edit-purpose-label"),
+            Self::ConvertGroup => t!("channel-convert-group-label"),
         }
     }
 
     /// Mattermost's limits.
     pub fn max_len(self) -> usize {
         match self {
-            Self::Name => 64,
+            Self::Name | Self::ConvertGroup => 64,
             Self::Header => 1024,
             Self::Purpose => 250,
         }
@@ -66,6 +83,7 @@ impl ChannelField {
             Self::Name => t!("channel-edit-name-placeholder"),
             Self::Header => t!("channel-edit-header-placeholder"),
             Self::Purpose => t!("channel-edit-purpose-placeholder"),
+            Self::ConvertGroup => t!("channel-convert-group-placeholder"),
         }
     }
 }
@@ -76,6 +94,8 @@ pub enum ChannelEditEvent {
     Save {
         field: ChannelField,
         value: SharedString,
+        /// For [`ChannelField::ConvertGroup`], the team it moves to.
+        team: Option<SharedString>,
     },
 }
 
@@ -85,6 +105,10 @@ pub struct ChannelEditView {
     input: Entity<InputState>,
     handle: DialogHandle,
     focus_input: bool,
+    /// For [`ChannelField::ConvertGroup`]: the teams everyone is in as
+    /// (id, name), `None` until the server says.
+    teams: Option<Vec<(SharedString, SharedString)>>,
+    team: Option<SharedString>,
     _subscription: gpui_kit::Subscription,
 }
 
@@ -106,6 +130,8 @@ impl ChannelEditView {
             input,
             handle: DialogHandle::new(false),
             focus_input: false,
+            teams: None,
+            team: None,
             _subscription: subscription,
         }
     }
@@ -128,6 +154,8 @@ impl ChannelEditView {
         cx: &mut Context<Self>,
     ) {
         self.field = field;
+        self.teams = None;
+        self.team = None;
         self.input.update(cx, |input, cx| {
             input.set_value(current, window, cx);
             input.set_placeholder(field.placeholder(), window, cx);
@@ -141,10 +169,96 @@ impl ChannelEditView {
         self.input.read(cx).value().trim().to_string()
     }
 
+    /// The teams a group message may move to, `current` picked when it
+    /// is one of them.
+    pub fn set_teams(
+        &mut self,
+        teams: Vec<(SharedString, SharedString)>,
+        current: Option<&str>,
+        cx: &mut Context<Self>,
+    ) {
+        self.team = teams
+            .iter()
+            .find(|(id, _)| Some(id.as_ref()) == current)
+            .or(teams.first())
+            .map(|(id, _)| id.clone());
+        self.teams = Some(teams);
+        cx.notify();
+    }
+
     fn can_save(&self, cx: &App) -> bool {
         let value = self.value(cx);
         let len = value.chars().count();
-        len <= self.field.max_len() && (self.field != ChannelField::Name || len >= 2)
+        len <= self.field.max_len()
+            && (!self.field.needs_text() || len >= 2)
+            && (self.field != ChannelField::ConvertGroup || self.team.is_some())
+    }
+
+    fn team_choice(&self, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+        use gpui_kit::IntoElement as _;
+        if self.field != ChannelField::ConvertGroup {
+            return None;
+        }
+        let theme = UiTheme::read(cx).clone();
+        let note = |text: SharedString| {
+            div()
+                .type_style(style::META, &theme)
+                .text_color(theme.colors.muted_foreground)
+                .child(text)
+                .into_any_element()
+        };
+        let Some(teams) = self.teams.as_ref() else {
+            return Some(note(t!("channel-convert-group-finding-teams")));
+        };
+        match teams.as_slice() {
+            [] => Some(
+                div()
+                    .type_style(style::META, &theme)
+                    .text_color(theme.colors.destructive)
+                    .child(t!("channel-convert-group-no-team"))
+                    .into_any_element(),
+            ),
+            [(_, name)] => Some(note(t!(
+                "channel-convert-group-one-team",
+                team = name.to_string()
+            ))),
+            teams => {
+                let label = t!("channel-convert-group-team");
+                let mut group = RadioGroup::new("channel.convert.team")
+                    .aria_label(label.clone())
+                    .value(self.team.clone().unwrap_or_default());
+                for (id, name) in teams {
+                    group = group.item(
+                        RadioItem::new(
+                            gpui_kit::ElementId::Name(format!("channel.convert.team.{id}").into()),
+                            id.clone(),
+                        )
+                        .label(name.clone()),
+                    );
+                }
+                let view = cx.weak_entity();
+                Some(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(theme.space(2.))
+                        .child(
+                            div()
+                                .type_style(style::UI_STRONG, &theme)
+                                .text_color(theme.colors.foreground)
+                                .child(label),
+                        )
+                        .child(group.on_change(move |next, _, cx| {
+                            view.update(cx, |this, cx| {
+                                this.team = Some(next.clone());
+                                cx.notify();
+                            })
+                            .ok();
+                        }))
+                        .into_any_element(),
+                )
+            }
+        }
     }
 
     fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -156,6 +270,7 @@ impl ChannelEditView {
         cx.emit(ChannelEditEvent::Save {
             field: self.field,
             value,
+            team: self.team.clone(),
         });
     }
 }
@@ -194,6 +309,7 @@ impl Render for ChannelEditView {
                     ),
             )
             .child(input)
+            .children(self.team_choice(cx))
             .child(
                 div()
                     .flex()
@@ -204,7 +320,11 @@ impl Render for ChannelEditView {
                         div()
                             .type_style(style::META, &theme)
                             .text_color(theme.colors.muted_foreground)
-                            .child(t!("channel-edit-enter-hint")),
+                            .child(if field == ChannelField::ConvertGroup {
+                                t!("channel-convert-group-enter-hint")
+                            } else {
+                                t!("channel-edit-enter-hint")
+                            }),
                     )
                     .child(
                         div()
@@ -222,7 +342,7 @@ impl Render for ChannelEditView {
                                 Button::new("channel.edit.save")
                                     .variant(ButtonVariant::Default)
                                     .disabled(!self.can_save(cx))
-                                    .label(t!("channel-settings-save"))
+                                    .label(field.save_label())
                                     .on_click(
                                         cx.listener(|this, _, window, cx| this.save(window, cx)),
                                     ),

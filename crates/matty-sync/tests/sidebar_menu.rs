@@ -205,12 +205,13 @@ async fn categories_are_created_renamed_moved_into_and_deleted_on_the_server() {
     let mut sent = Vec::new();
     for _ in 0..100 {
         sent = category_requests(&server).await;
-        if sent.len() == 4 {
+        if sent.len() == 5 {
             break;
         }
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
-    assert_eq!(sent.len(), 4, "{sent:?}");
+    // Moving c1 also writes Channels, the category it leaves, without it.
+    assert_eq!(sent.len(), 5, "{sent:?}");
     let find = |verb: &'static str| sent.iter().filter(move |(m, _, _)| m == verb);
     let created = &find("POST").next().unwrap().2;
     assert_eq!(created["display_name"], "Projects");
@@ -228,6 +229,12 @@ async fn categories_are_created_renamed_moved_into_and_deleted_on_the_server() {
         updates
             .iter()
             .any(|c| c["channel_ids"] == json!(["c1", "c2"])),
+        "{updates:?}"
+    );
+    assert!(
+        updates
+            .iter()
+            .any(|c| c["id"] == "cat" && c["channel_ids"] == json!([])),
         "{updates:?}"
     );
     assert_eq!(

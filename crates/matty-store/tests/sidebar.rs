@@ -632,3 +632,39 @@ fn custom_emoji_lists_the_live_ones_by_name() {
         ]
     );
 }
+
+#[test]
+fn a_group_message_made_a_channel_leaves_the_messages_sections() {
+    let store = Store::open_in_memory().unwrap();
+    let conn = store.conn();
+    let gm = channel("gm", "", "G");
+    assert!(!sidebar::upsert_channels(conn, std::slice::from_ref(&gm)).unwrap());
+    sidebar::upsert_channel_members(conn, &[member("gm")]).unwrap();
+    for team_id in ["t1", "t2"] {
+        let mut dms = category(&format!("dms-{team_id}"), "direct_messages", &["gm"]);
+        dms.team_id = team_id.into();
+        sidebar::replace_categories(
+            conn,
+            team_id,
+            &SidebarCategories {
+                order: vec![dms.id.clone()],
+                categories: vec![dms],
+            },
+        )
+        .unwrap();
+    }
+    assert!(sidebar::upsert_channels(conn, &[channel("gm", "t2", "P")]).unwrap());
+    let shown = |team_id| {
+        sidebar::sidebar_snapshot(conn, team_id, ME, UnreadMode::AllPosts)
+            .unwrap()
+            .iter()
+            .flat_map(|section| section.channels.iter().map(|c| c.id.clone()))
+            .collect::<Vec<_>>()
+    };
+    assert!(shown("t1").is_empty());
+    // Its own team's categories come from the server.
+    assert!(shown("t2").is_empty());
+    assert_eq!(count(conn, "category_channels"), 0);
+    // A later write of the same channel moves nothing.
+    assert!(!sidebar::upsert_channels(conn, &[channel("gm", "t2", "P")]).unwrap());
+}

@@ -281,6 +281,10 @@ pub(crate) enum Loaded {
         channel_id: String,
         users: Vec<User>,
     },
+    CommonTeams {
+        channel_id: String,
+        team_ids: Vec<String>,
+    },
     /// A channel's files, newest first.
     ChannelFiles {
         channel_id: String,

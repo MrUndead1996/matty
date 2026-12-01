@@ -967,6 +967,19 @@ impl MainWindow {
                         this.copy_channel_link(&id, cx);
                     }
                 }
+                ChannelEvent::MoveToCategory(category_id) => {
+                    if let (Some(id), Some(live)) = (this.selected_channel.clone(), &this.live) {
+                        live.send(matty_sync::Command::MoveToCategory {
+                            channel_id: id.to_string(),
+                            category_id: category_id.to_string(),
+                        });
+                    }
+                }
+                ChannelEvent::NewCategory => {
+                    let channel_id = this.selected_channel.clone();
+                    this.categories
+                        .update(cx, |dialogs, cx| dialogs.create(channel_id, window, cx));
+                }
                 ChannelEvent::SwapPanes => this.swap_panes(window, cx),
                 ChannelEvent::ClosePane => this.close_main_pane(window, cx),
                 ChannelEvent::OpenDirect { user_id, .. } => {
@@ -1203,6 +1216,35 @@ impl MainWindow {
                         live.send(matty_sync::Command::ConvertToPrivate {
                             channel_id: id.to_string(),
                         });
+                    }
+                }
+                ChannelEvent::FindCommonTeams => {
+                    if let (Some(live), Some(id)) = (&this.live, &this.selected_channel) {
+                        live.send(matty_sync::Command::CommonTeams {
+                            channel_id: id.to_string(),
+                        });
+                    }
+                }
+                ChannelEvent::ConvertToPublic => {
+                    if let (Some(live), Some(id)) = (&this.live, &this.selected_channel) {
+                        live.send(matty_sync::Command::ConvertToPublic {
+                            channel_id: id.to_string(),
+                        });
+                    }
+                }
+                ChannelEvent::ConvertGroup { name, team_id } => {
+                    if let (Some(live), Some(id)) = (&this.live, &this.selected_channel) {
+                        live.send(matty_sync::Command::ConvertGroup {
+                            channel_id: id.to_string(),
+                            team_id: team_id.to_string(),
+                            name: crate::directory::channel_handle(name),
+                            display_name: name.to_string(),
+                        });
+                    }
+                }
+                ChannelEvent::Close => {
+                    if let Some(id) = this.selected_channel.clone() {
+                        this.close_direct(id, window, cx);
                     }
                 }
                 // Sync picks these up in later changes; the view already
@@ -2503,6 +2545,15 @@ impl MainWindow {
             self.right_pane
                 .update(cx, |pane, cx| pane.set_suggested(term, people, cx));
         }
+        if let Some(teams) = update.convert_teams {
+            let current = self
+                .live
+                .as_ref()
+                .and_then(|live| live.team().map(str::to_owned));
+            self.channel.update(cx, |view, cx| {
+                view.set_convert_teams(teams, current.as_deref(), cx)
+            });
+        }
         if let Some(people) = update.addable {
             self.channel
                 .update(cx, |view, cx| view.set_addable(people, cx));
@@ -2574,6 +2625,18 @@ impl MainWindow {
             // An unchanged sidebar leaves the switcher and the `~` lists as
             // they are: presence and unread events repeat a lot (#787).
             if changed {
+                let targets = model
+                    .categories
+                    .iter()
+                    .map(|category| crate::channel::MoveTarget {
+                        id: category.id.clone(),
+                        name: category.name.clone(),
+                        kind: category.kind,
+                        channels: category.rows.iter().map(|row| row.id.clone()).collect(),
+                    })
+                    .collect();
+                self.channel
+                    .update(cx, |channel, cx| channel.set_categories(targets, cx));
                 self.switcher
                     .update(cx, |switcher, cx| switcher.set_model(&model, cx));
                 // `~` completes from the sidebar's channels in both composers.
@@ -2605,7 +2668,7 @@ impl MainWindow {
         match update.channel {
             Some(ChannelUpdate::Replace(model)) => self
                 .channel
-                .update(cx, |view, cx| view.set_model(Some(model), window, cx)),
+                .update(cx, |view, cx| view.set_model(Some(*model), window, cx)),
             Some(ChannelUpdate::Patch {
                 removed,
                 prepended,
@@ -3807,6 +3870,15 @@ impl MainWindow {
             RightPaneEvent::MarkUnread(post) => self.mark_unread(post, cx),
             RightPaneEvent::Acknowledge { post, acknowledged } => {
                 self.acknowledge(post, *acknowledged, cx)
+            }
+            RightPaneEvent::SuggestAuthors(term) => {
+                if let Some(live) = &self.live {
+                    live.send(matty_sync::Command::SuggestPeople {
+                        term: term.to_string(),
+                        team_id: live.team().map(str::to_string),
+                        channel_id: None,
+                    });
+                }
             }
             RightPaneEvent::SuggestPeople(term) => {
                 if let Some(live) = &self.live {
