@@ -553,6 +553,10 @@ pub enum RightPaneEvent {
     },
     /// "Files" in the channel info (#208).
     OpenChannelFiles,
+    /// "Copy link" in the channel info: the channel's address.
+    CopyChannelLink(SharedString),
+    /// "Notifications" in the channel info: the channel's preferences.
+    OpenChannelNotifications,
     /// "Add members" in the channel info (#208).
     AddMembers,
     /// The user clicked a link or an entity chip in a message (#103).
@@ -4599,10 +4603,23 @@ impl RightPaneView {
                     .child(text)
             }))
             .children(channel.header.clone().map(|text| {
-                div()
-                    .type_style(style::UI, &theme)
-                    .text_color(muted)
-                    .child(text)
+                // Rendered, as Mattermost shows it, not its Markdown source.
+                let link_view = cx.weak_entity();
+                div().type_style(style::UI, &theme).text_color(muted).child(
+                    crate::links::markdown_body(
+                        "info.header.body",
+                        &text,
+                        &[],
+                        move |url, _, cx| {
+                            let url = url.clone();
+                            link_view
+                                .update(cx, |this, cx| this.open_post_link(url, cx))
+                                .ok();
+                        },
+                        None,
+                        cx,
+                    ),
+                )
             }));
         let actions = div()
             .flex()
@@ -4664,7 +4681,32 @@ impl RightPaneView {
             .child(
                 chip("info.files", t!("pane-files"), LucideIcon::Paperclip, false)
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(RightPaneEvent::OpenChannelFiles))),
-            );
+            )
+            // As in Mattermost's channel info: its notification preferences
+            // and its link.
+            .child(
+                chip(
+                    "info.notifications",
+                    t!("pane-notifications"),
+                    LucideIcon::BellRing,
+                    false,
+                )
+                .on_click(
+                    cx.listener(|_, _, _, cx| cx.emit(RightPaneEvent::OpenChannelNotifications)),
+                ),
+            )
+            .child({
+                let channel_id = channel_id.clone();
+                chip(
+                    "info.copy-link",
+                    t!("pane-copy-link"),
+                    LucideIcon::Link,
+                    false,
+                )
+                .on_click(cx.listener(move |_, _, _, cx| {
+                    cx.emit(RightPaneEvent::CopyChannelLink(channel_id.clone()))
+                }))
+            });
         // Leaving sits on its own line, away from the toggles.
         let actions = div()
             .flex()

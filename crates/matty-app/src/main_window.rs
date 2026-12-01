@@ -1375,6 +1375,22 @@ impl MainWindow {
                     SidebarEvent::BrowseChannels => return this.browse_channels(window, cx),
                     SidebarEvent::NewMessage => return this.new_message(window, cx),
                     SidebarEvent::CreateChannel => return this.open_create_channel(window, cx),
+                    SidebarEvent::InvitePeople => {
+                        let team = this.current_team(cx).and_then(|id| {
+                            let teams = this.teams_model.read(cx);
+                            let name = teams
+                                .teams()
+                                .iter()
+                                .find(|team| team.id == id)?
+                                .name
+                                .clone();
+                            Some((id, name))
+                        });
+                        if let Some((id, name)) = team {
+                            this.invite_to_team(id, name, window, cx);
+                        }
+                        return;
+                    }
                     SidebarEvent::Peek(id) => {
                         if crate::preview::enabled() {
                             let posts = crate::preview::channel(id)
@@ -3921,6 +3937,10 @@ impl MainWindow {
             }
             RightPaneEvent::AddToChannel(profile) => self.pick_channel_for(profile, window),
             RightPaneEvent::OpenChannelFiles => self.show_channel_files(cx),
+            RightPaneEvent::CopyChannelLink(id) => self.copy_channel_link(id, cx),
+            RightPaneEvent::OpenChannelNotifications => self
+                .channel
+                .update(cx, |view, cx| view.open_notifications(window, cx)),
             RightPaneEvent::AddMembers => self
                 .channel
                 .update(cx, |view, cx| view.open_add_members(window, cx)),

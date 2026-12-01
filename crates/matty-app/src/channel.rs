@@ -4755,7 +4755,7 @@ impl ChannelView {
         dialog("channel.add-members", &handle, popup, window, cx)
     }
 
-    fn open_notifications(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn open_notifications(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(model) = self.model.as_ref() else {
             return;
         };
@@ -6734,6 +6734,7 @@ fn person_details(person: &crate::profile::UserProfile, cx: &App) -> Option<gpui
     Some(
         div()
             .min_w_0()
+            .overflow_hidden()
             .flex()
             .items_center()
             .gap(theme.space(3.))
@@ -6769,7 +6770,9 @@ fn person_details(person: &crate::profile::UserProfile, cx: &App) -> Option<gpui
                     .child(t!("chan-local-time", time = time.to_string()))
             }))
             .children(
-                last_online.map(|label| div().flex_shrink_0().whitespace_nowrap().child(label)),
+                // Gives way first when the bar is narrow, rather than
+                // running under the buttons on the right.
+                last_online.map(|label| div().min_w_0().truncate().child(label)),
             ),
     )
 }
