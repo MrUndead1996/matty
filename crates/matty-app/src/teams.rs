@@ -100,6 +100,9 @@ pub struct Team {
     pub manage: bool,
     /// The user may manage the team's webhooks or slash commands (#1071).
     pub integrations: bool,
+    /// The server's System Console, for a system admin: the web app's
+    /// product menu links it, and Matty opens it in the browser.
+    pub console: Option<SharedString>,
 }
 
 impl Team {
@@ -112,7 +115,14 @@ impl Team {
             icon: 0,
             manage: false,
             integrations: false,
+            console: None,
         }
+    }
+
+    /// The System Console's address, for a system admin.
+    pub fn console(mut self, console: Option<SharedString>) -> Self {
+        self.console = console;
+        self
     }
 
     /// The user may manage the team's integrations.
@@ -525,6 +535,23 @@ impl TeamsModel {
                         .on_click(emit(TeamsEvent::Integrations {
                             id: team.id.clone(),
                         })),
+                );
+            }
+            if let Some(console) = team.console.clone() {
+                items.push(
+                    MenuItem::new("teams.console", t!("teams-console"))
+                        .icon(LucideIcon::ShieldCheck)
+                        .trailing(|_, cx| {
+                            let theme = UiTheme::read(cx);
+                            gpui_icons::lucide(LucideIcon::ExternalLink)
+                                .size(crate::style::scaled(
+                                    theme,
+                                    crate::style::metrics::ICON_SMALL,
+                                ))
+                                .text_color(theme.colors.muted_foreground)
+                                .into_any_element()
+                        })
+                        .on_click(move |_, _, cx| cx.open_url(&console)),
                 );
             }
         }

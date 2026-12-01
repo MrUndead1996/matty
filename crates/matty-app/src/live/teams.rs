@@ -186,7 +186,8 @@ impl Live {
                     .icon(team.icon)
                     .mentions(usize::try_from(team.mentions).unwrap_or_default())
                     .manage(self.may_manage_team(&team.id))
-                    .integrations(self.may_manage_integrations(&team.id));
+                    .integrations(self.may_manage_integrations(&team.id))
+                    .console(self.system_console());
                 if team.has_unreads {
                     rail.unread()
                 } else {

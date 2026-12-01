@@ -160,6 +160,7 @@ add-members-group-finding = Finding its people…
 
 ## Integrations (#1071)
 teams-integrations = Integrations…
+teams-console = System Console
 integrations-title = Integrations
 integrations-description-text = Incoming webhooks post to a channel from other apps. Outgoing webhooks and slash commands send posts to another app. Bot accounts are users that integrations sign in as.
 integrations-hooks = Incoming webhooks

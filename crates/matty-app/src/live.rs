@@ -1663,6 +1663,12 @@ impl Live {
 
     /// Whether the user may manage incoming webhooks or slash commands in
     /// the team (#1071), as the webapp's Integrations entry asks.
+    /// The System Console's address, when the user is a system admin.
+    pub(super) fn system_console(&self) -> Option<SharedString> {
+        self.is_system_admin()
+            .then(|| format!("{}/admin_console", self.server.trim_end_matches('/')).into())
+    }
+
     pub(super) fn may_manage_integrations(&self, team_id: &str) -> bool {
         self.may_in_team(
             team_id,
