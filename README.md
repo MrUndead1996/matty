@@ -185,6 +185,12 @@ chmod +x Matty-<version>-x86_64.AppImage && ./Matty-<version>-x86_64.AppImage
 
 There is a plain tarball too. To update, install the newer package.
 
+**Arch Linux.** [`matty-bin`](https://aur.archlinux.org/packages/matty-bin) in
+the AUR repackages the release tarball, checks it against `SHA256SUMS`, and
+follows new betas within a day (`paru -S matty-bin` or `yay -S matty-bin`).
+It is maintained by the community at
+[adriadam10/matty-bin](https://github.com/adriadam10/matty-bin).
+
 **Nix and NixOS.** `nix run github:karyalabs/matty` runs the latest
 release; [docs/nix.md](docs/nix.md) covers installing it with
 `nix profile` or a NixOS or Home Manager flake, and how updates work there.
