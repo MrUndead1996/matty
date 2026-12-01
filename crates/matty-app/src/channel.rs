@@ -5170,8 +5170,12 @@ impl ChannelView {
                     .when(
                         channel.header.is_none()
                             && !channel.archived
-                            && matches!(channel.kind, ChannelKind::Public | ChannelKind::Private)
-                            && channel.rights.edit,
+                            && match channel.kind {
+                                ChannelKind::Public | ChannelKind::Private => channel.rights.edit,
+                                // Anyone in a group message may set its header.
+                                ChannelKind::Group { .. } => true,
+                                ChannelKind::Direct { .. } => false,
+                            },
                         |row| {
                             row.child(
                                 Button::new("channel.add-header")

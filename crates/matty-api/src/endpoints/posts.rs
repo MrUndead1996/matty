@@ -421,6 +421,14 @@ impl Client {
         .map(|_| ())
     }
 
+    /// `POST notifications/test`: the system bot sends the user a direct
+    /// message that notifies on every device they are signed in on.
+    pub async fn send_test_notification(&self) -> Result<(), ApiError> {
+        self.post::<_, Value>("notifications/test", &json!({}))
+            .await
+            .map(|_| ())
+    }
+
     /// `POST posts/{post_id}/actions/{action_id}`: presses an interactive
     /// message's button, or picks `selected_option` from its menu. The
     /// server passes the choice on to the integration. `cookie` is the

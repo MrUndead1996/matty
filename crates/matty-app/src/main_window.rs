@@ -269,6 +269,8 @@ pub struct MainWindow {
     notify_props: Option<std::collections::HashMap<String, String>>,
     /// The server was told this device's time zone this session (#1016).
     zone_checked: bool,
+    /// A test notification was asked for this session.
+    test_notification_sent: bool,
     /// Whether the user may choose collapsed reply threads, and whether
     /// they are on (#157).
     collapsed_threads: Option<(bool, bool)>,
@@ -1604,6 +1606,7 @@ impl MainWindow {
             badge: matty_notify::Badge::Clear,
             notify_props: preview_props,
             zone_checked: false,
+            test_notification_sent: false,
             collapsed_threads: crate::preview::enabled().then_some((true, true)),
             account_chose_names: false,
             browse,

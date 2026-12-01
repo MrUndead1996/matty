@@ -1171,6 +1171,9 @@ pub enum Command {
         /// When, in Unix seconds.
         target_time: i64,
     },
+    /// Has the server send the user a test notification, as a direct
+    /// message from its system bot; only a failure answers.
+    SendTestNotification,
     /// Loads a listing; [`ChangeSet::Listing`](crate::ChangeSet::Listing)
     /// answers.
     LoadListing(crate::Listing),
@@ -1766,6 +1769,7 @@ impl std::fmt::Debug for Command {
                 .field("post_id", post_id)
                 .field("target_time", target_time)
                 .finish(),
+            Self::SendTestNotification => f.write_str("SendTestNotification"),
             Self::LoadListing(listing) => f.debug_tuple("LoadListing").field(listing).finish(),
             Self::SetSaved { post_id, saved } => f
                 .debug_struct("SetSaved")
@@ -3157,6 +3161,9 @@ impl Engine {
                     post_id,
                     target_time,
                 }),
+                Message::Command(Command::SendTestNotification) => {
+                    writes.push(Write::TestNotification);
+                }
                 Message::Command(Command::LoadListing(listing)) => {
                     if connected(self.session.as_ref()) {
                         writes.push(Write::Listing(listing));

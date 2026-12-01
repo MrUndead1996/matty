@@ -2281,7 +2281,39 @@ impl MainWindow {
                     .row(self.keyword_row(matty_notify::KeywordList::Highlight, &props, cx)),
             );
         }
+        groups.push(self.test_notification_group(cx));
         groups
+    }
+
+    /// Mattermost's "Troubleshooting notifications": the server's system
+    /// bot sends the user a direct message that notifies on every device.
+    fn test_notification_group(&self, cx: &mut Context<Self>) -> Group {
+        let sent = self.test_notification_sent;
+        Group::new("preferences.test-notification", t!("prefs-troubleshoot")).row(
+            Row::new(
+                "preferences.test-notification",
+                t!("prefs-test-notification"),
+            )
+            .description(if sent {
+                t!("prefs-test-notification-sent")
+            } else {
+                t!("prefs-test-notification-detail")
+            })
+            .control(
+                Button::new("preferences.test-notification.button")
+                    .variant(ButtonVariant::Outline)
+                    .size(ButtonSize::Sm)
+                    .disabled(sent)
+                    .label(t!("prefs-test-notification-send"))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if let Some(live) = &this.live {
+                            live.send(matty_sync::Command::SendTestNotification);
+                            this.test_notification_sent = true;
+                            cx.notify();
+                        }
+                    })),
+            ),
+        )
     }
 
     /// Do not disturb as the status menu set it, with a switch (#158). On

@@ -183,6 +183,7 @@ pub(crate) enum Write {
         post_id: String,
         target_time: i64,
     },
+    TestNotification,
     /// A slash command's suggestions (#210).
     SuggestCommands {
         team_id: String,
@@ -403,6 +404,7 @@ impl Write {
             Self::Pin { pinned: false, .. } => "unpin message",
             Self::DeletePreferences(_) => "delete preferences",
             Self::Reminder { .. } => "set reminder",
+            Self::TestNotification => "send a test notification",
             Self::PostAction { .. } => "run action",
             Self::SubmitDialog(_) => "submit dialog",
             Self::SuggestCommands { .. } => "suggest commands",
@@ -566,9 +568,8 @@ impl Write {
             | Self::Patch { channel_id, .. }
             | Self::Notify { channel_id, .. }
             | Self::AddMembers { channel_id, .. } => channel_id.clone(),
-            Self::Listing(crate::Listing::Saved | crate::Listing::Unreads { .. }) => {
-                user_id.to_owned()
-            }
+            Self::Listing(crate::Listing::Saved | crate::Listing::Unreads { .. })
+            | Self::TestNotification => user_id.to_owned(),
             Self::Listing(crate::Listing::Pinned { channel_id }) => channel_id.clone(),
             Self::Listing(crate::Listing::EditHistory { post_id }) => post_id.clone(),
             Self::Listing(crate::Listing::Mentions { team_id, .. })
@@ -1243,6 +1244,10 @@ pub(crate) async fn run(
             }
             Write::DeletePreferences(preferences) => {
                 client.delete_preferences(&user_id, &preferences).await?;
+                None
+            }
+            Write::TestNotification => {
+                client.send_test_notification().await?;
                 None
             }
             Write::Reminder {

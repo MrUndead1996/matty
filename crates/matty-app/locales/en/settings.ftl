@@ -272,6 +272,12 @@ prefs-collapsed-threads-detail = Replies stay in their thread instead of the cha
 
 ## Notifications
 
+prefs-troubleshoot = Troubleshooting
+prefs-test-notification = Send a test notification
+prefs-test-notification-detail = Not getting notifications? Your server's system bot sends you one on every device you're signed in on.
+prefs-test-notification-sent = Sent. It arrives as a direct message from the system bot; if no notification shows, check this computer's notification settings for Matty.
+prefs-test-notification-send = Send
+prefs-test-notification-failed = Couldn't send a test notification: { $error }
 prefs-notifications-offline = Notification settings show once Matty is connected to your server.
 prefs-status = Status
 prefs-dnd = Do not disturb
