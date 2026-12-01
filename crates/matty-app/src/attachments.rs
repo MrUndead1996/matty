@@ -680,7 +680,7 @@ impl FileDownload {
 
     /// The card's icon: a check once saved, an alert on failure, and the
     /// file's own icon while it arrives.
-    fn icon(&self, name: &str) -> LucideIcon {
+    pub fn icon(&self, name: &str) -> LucideIcon {
         match self {
             Self::Downloading { .. } => icon_for(name),
             Self::Saved(_) => LucideIcon::CircleCheck,
@@ -704,6 +704,54 @@ impl Downloads {
     /// Records where `file_id`'s download is.
     pub fn set(cx: &mut App, file_id: SharedString, state: FileDownload) {
         cx.default_global::<Self>().0.insert(file_id, state);
+    }
+}
+
+/// How many downloads the header's list keeps.
+const RECENT_DOWNLOADS: usize = 50;
+
+/// The files downloaded this run, newest first, as (file id, name): the
+/// header's Downloads list, as the Mattermost desktop app's.
+#[derive(Default)]
+pub struct RecentDownloads(pub Vec<(SharedString, SharedString)>);
+
+impl gpui_kit::Global for RecentDownloads {}
+
+impl RecentDownloads {
+    /// `file_id` started downloading: it goes to the top of the list.
+    pub fn started(cx: &mut App, file_id: SharedString, name: SharedString) {
+        let list = &mut cx.default_global::<Self>().0;
+        list.retain(|(id, _)| *id != file_id);
+        list.insert(0, (file_id, name));
+        list.truncate(RECENT_DOWNLOADS);
+    }
+
+    /// The list with where each download is.
+    pub fn list(cx: &App) -> Vec<(SharedString, SharedString, FileDownload)> {
+        let Some(recent) = cx.try_global::<Self>() else {
+            return Vec::new();
+        };
+        recent
+            .0
+            .iter()
+            .filter_map(|(id, name)| {
+                let state = Downloads::get(cx, id)?.clone();
+                Some((id.clone(), name.clone(), state))
+            })
+            .collect()
+    }
+
+    /// Clear all: forgets the finished and failed ones; those still
+    /// arriving stay.
+    pub fn clear(cx: &mut App) {
+        let arriving: std::collections::HashSet<SharedString> = Self::list(cx)
+            .into_iter()
+            .filter(|(_, _, state)| matches!(state, FileDownload::Downloading { .. }))
+            .map(|(id, _, _)| id)
+            .collect();
+        cx.default_global::<Self>()
+            .0
+            .retain(|(id, _)| arriving.contains(id));
     }
 }
 

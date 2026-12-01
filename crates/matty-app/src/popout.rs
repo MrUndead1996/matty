@@ -1177,6 +1177,7 @@ impl PopOutView {
                 .download_folder
                 .clone(),
         );
+        crate::attachments::RecentDownloads::started(cx, file_id.clone(), name.clone().into());
         live.send(matty_sync::Command::Download {
             file_id: file_id.to_string(),
             folder,

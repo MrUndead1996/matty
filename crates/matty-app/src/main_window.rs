@@ -2022,6 +2022,11 @@ impl MainWindow {
             if let Some(name) = crate::preview::file_name(file_id) {
                 // Preview has no server: show the card and toast a finished
                 // download would.
+                crate::attachments::RecentDownloads::started(
+                    cx,
+                    file_id.clone(),
+                    name.clone().into(),
+                );
                 let path = download_folder(None).join(name);
                 self.set_download(file_id.clone(), FileDownload::Saved(path.clone()), cx);
                 self.push_download_toast(&path, cx);
@@ -2033,6 +2038,7 @@ impl MainWindow {
             return;
         };
         let folder = download_folder(self.settings.read(cx).get().download_folder.clone());
+        crate::attachments::RecentDownloads::started(cx, file_id.clone(), name.clone().into());
         live.send(matty_sync::Command::Download {
             file_id: file_id.to_string(),
             folder,
@@ -6274,7 +6280,7 @@ pub(crate) fn download_folder(chosen: Option<std::path::PathBuf>) -> std::path::
 /// Opens a saved file in its app when it is a kind that only shows
 /// content; anything else, such as a program or a script, is shown in its
 /// folder for the user to decide (PLAN §4.6 Files).
-fn open_download(path: &std::path::Path, cx: &mut gpui_kit::App) {
+pub(crate) fn open_download(path: &std::path::Path, cx: &mut gpui_kit::App) {
     if opens_safely(path) {
         cx.open_with_system(path);
     } else {

@@ -21,3 +21,13 @@ attachments-queued-offline = Queued: files upload when you're back online. You c
 # The drop overlay: a channel by its handle, or a conversation by its name.
 attachments-drop-channel = Drop to upload to #{ $channel }
 attachments-drop-conversation = Drop to upload to { $channel }
+
+## The header's Downloads list (chrome.rs)
+
+chrome-downloads = Downloads
+chrome-downloads-clear = Clear all
+chrome-downloads-saved = In { $folder }
+chrome-downloads-failed = Download failed
+# The folder button's accessible name on one download.
+chrome-downloads-show = Show { $name } in its folder
+chrome-downloads-show-tip = Show in folder

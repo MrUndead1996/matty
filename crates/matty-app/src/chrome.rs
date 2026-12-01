@@ -193,8 +193,196 @@ pub fn panels(chrome: PaneChrome, separated: bool, cx: &App) -> Option<AnyElemen
                 Panel::Saved,
                 Box::new(actions::SavedMessages),
             ))
+            .children(downloads(cx))
             .into_any_element(),
     )
+}
+
+/// Downloads, after the first file this run: the files downloaded, newest
+/// first, as the Mattermost desktop app lists them in its top bar. A saved
+/// one opens on a click, and its folder button shows it in its folder.
+/// The browser keeps its own list, so Matty on the web has none.
+fn downloads(cx: &App) -> Option<AnyElement> {
+    use crate::attachments::{FileDownload, RecentDownloads};
+    use crate::style::TypeStyleExt as _;
+    use gpui_kit::prelude::FluentBuilder as _;
+    use gpui_kit::{InteractiveElement as _, StatefulInteractiveElement as _};
+    if cfg!(target_family = "wasm") {
+        return None;
+    }
+    let list = RecentDownloads::list(cx);
+    if list.is_empty() {
+        return None;
+    }
+    let theme = UiTheme::read(cx).clone();
+    let arriving = list
+        .iter()
+        .any(|(_, _, state)| matches!(state, FileDownload::Downloading { .. }));
+    let label = crate::t!("chrome-downloads");
+    let tip = label.clone();
+    let trigger_theme = theme.clone();
+    let popover = crate::ui::popover::popover("chrome.downloads")
+        .anchor(gpui_kit::Anchor::TopRight)
+        .offset(px(6.))
+        .trigger_with(move |open, _, _| {
+            let theme = trigger_theme;
+            let button = div()
+                .id("chrome.downloads.button")
+                .flex()
+                .items_center()
+                .justify_center()
+                .w(scaled(&theme, 28.))
+                .h(scaled(&theme, 28.))
+                .rounded(theme.radius.md)
+                .cursor_pointer()
+                .when(open, |button| button.bg(theme.colors.accent))
+                .hover(|button| button.bg(theme.colors.accent))
+                .child(
+                    lucide(if arriving {
+                        LucideIcon::LoaderCircle
+                    } else {
+                        LucideIcon::Download
+                    })
+                    .size(scaled(&theme, metrics::ICON))
+                    .text_color(theme.colors.muted_foreground),
+                );
+            style::tipped("chrome.downloads.tooltip", tip.clone(), button).into_any_element()
+        })
+        .content(move |_, _, cx| {
+            let theme = UiTheme::read(cx).clone();
+            let rows = list.into_iter().map(|(id, name, state)| {
+                let meta = match &state {
+                    FileDownload::Downloading { received, total } => match total {
+                        Some(total) if *total > 0 => crate::t!(
+                            "attachments-downloading-percent",
+                            percent = (received.saturating_mul(100) / total).min(100)
+                        ),
+                        _ => crate::t!(
+                            "attachments-downloading-size",
+                            size = crate::attachments::format_size(*received)
+                        ),
+                    },
+                    FileDownload::Saved(path) => path
+                        .parent()
+                        .map(|folder| {
+                            let shown = dirs::home_dir()
+                                .and_then(|home| folder.strip_prefix(home).ok())
+                                .map(|rest| format!("~/{}", rest.display()))
+                                .unwrap_or_else(|| folder.display().to_string());
+                            crate::t!("chrome-downloads-saved", folder = shown)
+                        })
+                        .unwrap_or_default(),
+                    FileDownload::Failed => crate::t!("chrome-downloads-failed"),
+                };
+                let saved = match &state {
+                    FileDownload::Saved(path) => Some(path.clone()),
+                    _ => None,
+                };
+                let open_path = saved.clone();
+                div()
+                    .id(gpui_kit::ElementId::Name(
+                        format!("chrome.downloads.{id}").into(),
+                    ))
+                    .flex()
+                    .items_center()
+                    .gap(theme.space(2.5))
+                    .px(theme.space(2.))
+                    .py(theme.space(1.5))
+                    .rounded(theme.radius.md)
+                    .when(saved.is_some(), |row| {
+                        row.cursor_pointer()
+                            .hover(|row| row.bg(theme.colors.accent))
+                            .on_click(move |_, _, cx| {
+                                if let Some(path) = &open_path {
+                                    crate::main_window::open_download(path, cx);
+                                }
+                            })
+                    })
+                    .child(
+                        lucide(state.icon(&name))
+                            .size(scaled(&theme, metrics::ICON))
+                            .flex_shrink_0()
+                            .text_color(match state {
+                                FileDownload::Failed => theme.colors.destructive,
+                                _ => theme.colors.muted_foreground,
+                            }),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .child(
+                                div()
+                                    .truncate()
+                                    .type_style(style::UI_STRONG, &theme)
+                                    .text_color(theme.colors.popover_foreground)
+                                    .child(name.clone()),
+                            )
+                            .child(
+                                div()
+                                    .truncate()
+                                    .type_style(style::META, &theme)
+                                    .text_color(theme.colors.muted_foreground)
+                                    .child(meta),
+                            ),
+                    )
+                    .children(saved.map(|path| {
+                        let label = crate::t!("chrome-downloads-show", name = name.to_string());
+                        style::tipped(
+                            SharedString::from(format!("chrome.downloads.{id}.show.tip")),
+                            crate::t!("chrome-downloads-show-tip"),
+                            Button::new(gpui_kit::ElementId::Name(
+                                format!("chrome.downloads.{id}.show").into(),
+                            ))
+                            .variant(ButtonVariant::Ghost)
+                            .size(ButtonSize::IconSm)
+                            .aria_label(label)
+                            .on_click(move |_, _, cx| {
+                                cx.stop_propagation();
+                                cx.reveal_path(&path);
+                            })
+                            .child(
+                                lucide(LucideIcon::FolderOpen)
+                                    .size(scaled(&theme, metrics::ICON_SMALL))
+                                    .text_color(theme.colors.muted_foreground),
+                            ),
+                        )
+                    }))
+            });
+            crate::ui::popover::popover_popup("chrome.downloads.popup", label.clone(), cx)
+                .w(scaled(&theme, 320.))
+                .gap(theme.space(1.))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .px(theme.space(2.))
+                        .child(crate::ui::popover::popover_title(cx).child(label.clone()))
+                        .child(
+                            Button::new("chrome.downloads.clear")
+                                .variant(ButtonVariant::Link)
+                                .size(ButtonSize::Sm)
+                                .label(crate::t!("chrome-downloads-clear"))
+                                .on_click(|_, window, cx| {
+                                    RecentDownloads::clear(cx);
+                                    window.refresh();
+                                }),
+                        ),
+                )
+                .child(
+                    div()
+                        .id("chrome.downloads.list")
+                        .max_h(scaled(&theme, 360.))
+                        .overflow_y_scroll()
+                        .flex()
+                        .flex_col()
+                        .children(rows),
+                )
+        });
+    Some(popover.into_any_element())
 }
 
 /// The window controls, for a header that ends the top row; `None` where
