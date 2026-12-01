@@ -2820,10 +2820,19 @@ impl ChannelView {
         let theme = UiTheme::read(cx).clone();
         let group = matches!(channel.kind, ChannelKind::Group { .. });
         let direct = group || matches!(channel.kind, ChannelKind::Direct { .. });
+        // A direct message opens on the person, as in Mattermost.
+        let person = match channel.kind {
+            ChannelKind::Direct { .. } => channel.person.clone(),
+            _ => None,
+        };
         let (glyph, start) = if direct {
             (
                 LucideIcon::MessageSquare,
-                t!("chan-start-direct", name = channel.name.to_string()),
+                if group {
+                    t!("chan-intro-group", name = channel.name.to_string())
+                } else {
+                    t!("chan-intro-direct", name = channel.name.to_string())
+                },
             )
         } else {
             (
@@ -2905,6 +2914,18 @@ impl ChannelView {
             .flex()
             .flex_col()
             .gap(theme.space(2.))
+            .when_some(person.clone(), |intro, person| {
+                intro.child(crate::avatars::with_picture(
+                    Avatar::new("channel.intro.avatar")
+                        .size(AvatarSize::Lg)
+                        .w(scaled(&theme, 72.))
+                        .h(scaled(&theme, 72.))
+                        .fallback(person.display_name.chars().take(1).collect::<String>())
+                        .aria_label(person.display_name.clone()),
+                    &person.user_id,
+                    cx,
+                ))
+            })
             .child(
                 div()
                     .flex()
@@ -2912,12 +2933,20 @@ impl ChannelView {
                     .gap(theme.space(2.))
                     .type_style(style::TITLE, &theme)
                     .text_color(theme.colors.foreground)
-                    .child(
-                        lucide(glyph)
-                            .size(scaled(&theme, metrics::ICON))
-                            .text_color(theme.colors.muted_foreground),
-                    )
-                    .child(channel.name.clone()),
+                    .when(person.is_none(), |title| {
+                        title.child(
+                            lucide(glyph)
+                                .size(scaled(&theme, metrics::ICON))
+                                .text_color(theme.colors.muted_foreground),
+                        )
+                    })
+                    .child(channel.name.clone())
+                    .children(
+                        person
+                            .as_ref()
+                            .and_then(|person| person.tag)
+                            .map(|tag| crate::profile::author_tag(tag, cx)),
+                    ),
             )
             .when_some(
                 channel.created.clone().filter(|_| !direct),
@@ -5349,6 +5378,12 @@ impl ChannelView {
             )),
             _ => None,
         };
+        let person_tag = match (&channel.kind, &channel.person) {
+            (ChannelKind::Direct { .. }, Some(person)) => {
+                person.tag.map(|tag| crate::profile::author_tag(tag, cx))
+            }
+            _ => None,
+        };
         // A button whose pane is open shows pressed, as in Mattermost.
         let open = self.chrome.panel;
         let pressed_colors = |button: Button, glyph: LucideIcon| {
@@ -5411,6 +5446,7 @@ impl ChannelView {
                                             .text_color(muted)
                                     }))
                                     .child(channel.name.clone())
+                                    .children(person_tag)
                                     .child(
                                         lucide(LucideIcon::ChevronDown)
                                             .size(scaled(&theme, metrics::ICON_SMALL))

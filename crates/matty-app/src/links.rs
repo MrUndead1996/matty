@@ -16,7 +16,7 @@ use crate::ui::{
     dialog::{DialogHandle, dialog_description, dialog_popup, dialog_title},
     markdown::{
         CustomEmoji as CustomEmojiImages, EntityLinks, MarkdownBlocks, MarkdownImages,
-        MarkdownView, markdown, markdown_with,
+        MarkdownView, markdown_with,
     },
     theme::UiTheme,
 };
@@ -608,16 +608,20 @@ fn markdown_from_source(
         let on_link = on_link.clone();
         let on_link_menu = on_link_menu.clone();
         let own = own.clone();
-        MarkdownBlocks::new().inline(move |id, source, _, cx| {
-            with_message_plugins(
-                markdown(id, source, cx),
-                &image_sizes,
-                on_link.clone(),
-                on_link_menu.clone(),
-                &own,
-            )
-        })
+        MarkdownBlocks::new()
+            .html_as_text()
+            .inline(move |id, source, _, cx| {
+                with_message_plugins(
+                    markdown_with(id, source, MarkdownBlocks::new().html_as_text(), cx),
+                    &image_sizes,
+                    on_link.clone(),
+                    on_link_menu.clone(),
+                    &own,
+                )
+            })
     };
+    // Mattermost does not render HTML in a message: `<b>` shows as the
+    // text it is written as.
     with_message_plugins(
         markdown_with(id, source, blocks, cx),
         image_sizes,

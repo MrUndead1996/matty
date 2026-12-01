@@ -727,6 +727,67 @@ fn loading_image() -> ImageSource {
     ImageSource::Custom(Arc::new(|_, _| None))
 }
 
+/// A file's card: its name, kind and size or where its download is.
+fn file_card(id: ElementId, file: &PostFile, missing: bool, cx: &App) -> Attachment {
+    let download = Downloads::get(cx, &file.id);
+    Attachment::new(id, file.name.clone())
+        .meta(download.map_or_else(
+            || {
+                if missing {
+                    t!(
+                        "attachments-image-unavailable",
+                        meta = file.meta().to_string()
+                    )
+                } else {
+                    file.meta()
+                }
+            },
+            |state| state.meta(file),
+        ))
+        .icon(download.map_or_else(
+            || {
+                if missing {
+                    LucideIcon::ImageOff
+                } else {
+                    icon_for(&file.name)
+                }
+            },
+            |state| state.icon(&file.name),
+        ))
+}
+
+/// A file in a list of files, as the web app's channel files and file
+/// search show them: a card, with an image's thumbnail in place of its
+/// icon. `on_open` runs on a click: the lightbox for a loaded image, else
+/// open or download.
+pub fn listed_file(
+    id: ElementId,
+    file: &PostFile,
+    on_image: impl Fn(&mut Window, &mut App) + 'static,
+    on_file: impl Fn(SharedString, &mut Window, &mut App) + 'static,
+    cx: &App,
+) -> Attachment {
+    match file.shown_as() {
+        Shown::Image(image) => {
+            file_card(id, file, false, cx)
+                .thumbnail(image)
+                .on_click(move |_, window, cx| {
+                    cx.stop_propagation();
+                    on_image(window, cx)
+                })
+        }
+        shown => {
+            let file_id = file.id.clone();
+            file_card(id, file, matches!(shown, Shown::Missing), cx).on_click(
+                move |_, window, cx| {
+                    cx.stop_propagation();
+                    on_file(file_id.clone(), window, cx)
+                },
+            )
+        }
+    }
+}
+
 type ImageHandler = dyn Fn(usize, &mut Window, &mut App);
 type FileHandler = dyn Fn(SharedString, &mut Window, &mut App);
 
@@ -796,39 +857,15 @@ pub fn post_files_with_menu(
                 ));
             }
             shown @ (Shown::Card | Shown::Missing) => {
-                let missing = matches!(shown, Shown::Missing);
                 let file_id = file.id.clone();
                 let open = on_file.clone();
-                let download = Downloads::get(cx, &file.id);
                 cards.push(with_menu(
-                    Attachment::new(id, file.name.clone())
-                        .meta(download.map_or_else(
-                            || {
-                                if missing {
-                                    t!(
-                                        "attachments-image-unavailable",
-                                        meta = file.meta().to_string()
-                                    )
-                                } else {
-                                    file.meta()
-                                }
-                            },
-                            |state| state.meta(file),
-                        ))
-                        .icon(download.map_or_else(
-                            || {
-                                if missing {
-                                    LucideIcon::ImageOff
-                                } else {
-                                    icon_for(&file.name)
-                                }
-                            },
-                            |state| state.icon(&file.name),
-                        ))
-                        .on_click(move |_, window, cx| {
+                    file_card(id, file, matches!(shown, Shown::Missing), cx).on_click(
+                        move |_, window, cx| {
                             cx.stop_propagation();
                             open(file_id.clone(), window, cx)
-                        }),
+                        },
+                    ),
                     &file.id,
                 ));
             }

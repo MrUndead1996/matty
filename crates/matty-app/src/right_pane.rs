@@ -16,9 +16,7 @@ use gpui_kit::{
 };
 
 use crate::actions::{self, CloseRightPane, UploadFiles};
-use crate::attachments::{
-    AttachmentStatus, PostFile, SendGate, UploadSource, UploadTray, post_files,
-};
+use crate::attachments::{AttachmentStatus, PostFile, SendGate, UploadSource, UploadTray};
 use crate::channel::{
     ChannelModel, Post, PostKind, PostStatus, delete_popup, edit_composer, plain_text,
     waiting_items, waiting_to_send,
@@ -4075,8 +4073,7 @@ impl RightPaneView {
                 };
                 let (jump_channel, jump_post) = (found.channel_id.clone(), found.post_id.clone());
                 let (jump_view, image_view, file_view) = (view.clone(), view.clone(), view.clone());
-                let shown = vec![found.file.clone()];
-                let image_files = shown.clone();
+                let image_files = vec![found.file.clone()];
                 let caption: SharedString = format!("{} · {}", found.author, found.day).into();
                 div()
                     .pb(theme.space(2.))
@@ -4120,24 +4117,30 @@ impl RightPaneView {
                                 }),
                             ),
                     )
-                    .child(div().px(theme.space(4.)).child(post_files(
-                        "right-pane.search.files",
-                        &shown,
-                        move |_, window, cx| {
-                            let (files, caption) = (image_files.clone(), caption.clone());
-                            image_view
-                                .update(cx, |this, cx| {
-                                    this.open_images(&files, caption, 0, window, cx)
-                                })
-                                .ok();
-                        },
-                        move |file, _, cx| {
-                            file_view
-                                .update(cx, |_, cx| cx.emit(RightPaneEvent::OpenFile(file)))
-                                .ok();
-                        },
-                        cx,
-                    )))
+                    .child(
+                        div()
+                            .px(theme.space(4.))
+                            .child(crate::attachments::listed_file(
+                                gpui_kit::ElementId::Name(
+                                    format!("right-pane.search.files.{}", found.file.id).into(),
+                                ),
+                                &found.file,
+                                move |window, cx| {
+                                    let (files, caption) = (image_files.clone(), caption.clone());
+                                    image_view
+                                        .update(cx, |this, cx| {
+                                            this.open_images(&files, caption, 0, window, cx)
+                                        })
+                                        .ok();
+                                },
+                                move |file, _, cx| {
+                                    file_view
+                                        .update(cx, |_, cx| cx.emit(RightPaneEvent::OpenFile(file)))
+                                        .ok();
+                                },
+                                cx,
+                            )),
+                    )
             }))
     }
 
