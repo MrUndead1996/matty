@@ -261,6 +261,52 @@ impl ChannelEditView {
         }
     }
 
+    /// The header as the channel will show it, under the box, as
+    /// Mattermost's Preview shows it: headers are Markdown.
+    fn header_preview(&self, theme: &UiTheme, cx: &App) -> Option<gpui_kit::AnyElement> {
+        use gpui_kit::IntoElement as _;
+        if self.field != ChannelField::Header {
+            return None;
+        }
+        let value = self.value(cx);
+        if value.is_empty() {
+            return None;
+        }
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .gap(theme.space(1.))
+                .child(
+                    div()
+                        .type_style(style::META, theme)
+                        .text_color(theme.colors.muted_foreground)
+                        .child(t!("channel-edit-preview")),
+                )
+                .child(
+                    div()
+                        .max_h(theme.space(24.))
+                        .overflow_hidden()
+                        .rounded(theme.radius.md)
+                        .border_1()
+                        .border_color(theme.colors.border)
+                        .px(theme.space(3.))
+                        .py(theme.space(2.))
+                        .type_style(style::UI, theme)
+                        .text_color(theme.colors.foreground)
+                        .child(crate::links::markdown_body(
+                            "channel.edit.preview.body",
+                            &value,
+                            &[],
+                            |url, _, cx| cx.open_url(url),
+                            None,
+                            cx,
+                        )),
+                )
+                .into_any_element(),
+        )
+    }
+
     fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.can_save(cx) {
             return;
@@ -309,6 +355,7 @@ impl Render for ChannelEditView {
                     ),
             )
             .child(input)
+            .children(self.header_preview(&theme, cx))
             .children(self.team_choice(cx))
             .child(
                 div()

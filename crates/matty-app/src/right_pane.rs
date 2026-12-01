@@ -2239,6 +2239,12 @@ impl RightPaneView {
         cx.emit(RightPaneEvent::Search(query));
     }
 
+    /// Puts channel `id`'s members list in manage mode.
+    pub fn manage_members(&mut self, id: SharedString, cx: &mut Context<Self>) {
+        self.managing_members = Some(id);
+        cx.notify();
+    }
+
     pub fn set_content(&mut self, content: Option<RightPaneContent>, cx: &mut Context<Self>) {
         self.loading = false;
         // Back stays while the thread opened from a listing loads and
@@ -2964,15 +2970,15 @@ impl RightPaneView {
         if own_sent {
             let (delete_view, delete_id) = (view.clone(), post.id.clone());
             items.push(
-                MenuItem::new("thread.context.delete", t!("pane-delete")).on_click(
-                    move |_, window, cx| {
+                MenuItem::new("thread.context.delete", t!("pane-delete"))
+                    .destructive()
+                    .on_click(move |_, window, cx| {
                         delete_view
                             .update(cx, |this, cx| {
                                 this.ask_discard(delete_id.clone(), window, cx)
                             })
                             .ok();
-                    },
-                ),
+                    }),
             );
         }
         let (edit_view, edit_id) = (view.clone(), post.id.clone());
@@ -4976,14 +4982,14 @@ impl RightPaneView {
         }
         if removable {
             items.push(
-                MenuItem::new("info.member.remove", t!("pane-remove-member")).on_click(
-                    move |_, _, cx| {
+                MenuItem::new("info.member.remove", t!("pane-remove-member"))
+                    .destructive()
+                    .on_click(move |_, _, cx| {
                         let event = RightPaneEvent::RemoveMember {
                             user_id: user_id.clone(),
                         };
                         view.update(cx, |_, cx| cx.emit(event)).ok();
-                    },
-                ),
+                    }),
             );
         }
         items

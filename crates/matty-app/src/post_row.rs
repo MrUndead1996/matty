@@ -174,13 +174,15 @@ pub(crate) fn post_message<H: PostHost>(
             // Where the host draws no name of its own (the thread pane and
             // listings), a bot, guest or out-of-office reply still carries
             // its tag.
-            post.tag.map(|tag| {
+            let status = author_status(H::PREFIX, post, cx);
+            (post.tag.is_some() || status.is_some()).then(|| {
                 gpui_kit::div()
                     .flex()
                     .items_center()
                     .gap(theme.space(1.5))
                     .child(post.author.clone())
-                    .child(crate::profile::author_tag(tag, cx))
+                    .children(status)
+                    .children(post.tag.map(|tag| crate::profile::author_tag(tag, cx)))
                     .into_any_element()
             })
         }),
@@ -426,6 +428,26 @@ fn embeds<H: PostHost>(
         cx,
     )
     .into_any_element()
+}
+
+/// The author's custom status emoji, which follows their name as in
+/// Mattermost; resting on it shows the status text.
+pub(crate) fn author_status(prefix: &str, post: &Post, cx: &App) -> Option<AnyElement> {
+    let status = post.author_status.as_ref()?;
+    let theme = UiTheme::read(cx);
+    let tip = if status.text.is_empty() {
+        SharedString::from(format!(":{}:", status.emoji))
+    } else {
+        status.text.clone()
+    };
+    Some(
+        crate::style::tipped(
+            SharedString::from(format!("{prefix}.{}.status", post.id)),
+            tip,
+            crate::custom_status::emoji(&status.emoji, crate::style::scaled(theme, 14.0), cx),
+        )
+        .into_any_element(),
+    )
 }
 
 /// A post's hover toolbar: Dismiss for an ephemeral post; for a sent one

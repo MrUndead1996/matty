@@ -394,6 +394,7 @@ impl TeamsModel {
             );
         }
         items.extend([MenuItem::new("teams.team.leave", t!("teams-leave"))
+            .destructive()
             .icon(LucideIcon::LogOut)
             .on_click(move |_, _, cx| {
                 view.update(cx, |_, cx| cx.emit(event.clone())).ok();

@@ -1302,6 +1302,11 @@ pub enum ChannelEvent {
     /// The user asked for the channel info pane (header info button or the
     /// members count).
     OpenInfo,
+    /// The user picked "Manage members": the info pane opens with its
+    /// members list in manage mode, as Mattermost's does.
+    ManageMembers,
+    /// The user picked "Update your status" on one of their posts.
+    SetCustomStatus,
     /// The user starred or unstarred the channel; the header shows it.
     ToggleFavorite(bool),
     /// Mute or unmute the channel from its name's menu (#1020).
@@ -4336,11 +4341,16 @@ impl ChannelView {
         items.extend(copy_items);
         if deletable(post, away, delete_others) {
             let delete_id = id.clone();
-            items.push(act(
-                "delete",
-                t!("chan-delete-menu"),
-                Box::new(move |this, window, cx| this.ask_delete(delete_id.clone(), window, cx)),
-            ));
+            items.push(
+                act(
+                    "delete",
+                    t!("chan-delete-menu"),
+                    Box::new(move |this, window, cx| {
+                        this.ask_delete(delete_id.clone(), window, cx)
+                    }),
+                )
+                .destructive(),
+            );
         }
         items
     }
@@ -4649,9 +4659,17 @@ impl ChannelView {
                         }),
                 );
             }
+            if rights.members || rights.roles {
+                items.push(emit(
+                    "channel.menu.manage-members",
+                    t!("chan-menu-manage-members"),
+                    ChannelEvent::ManageMembers,
+                ));
+            }
             let leave = self.leave.clone();
             items.push(
                 MenuItem::new("channel.menu.leave", t!("chan-menu-leave"))
+                    .destructive()
                     .on_click(move |_, window, cx| leave.open(window, cx)),
             );
             let convert = rights
@@ -4677,6 +4695,7 @@ impl ChannelView {
                 let archive = self.archive.clone();
                 items.push(
                     MenuItem::new("channel.menu.archive", t!("chan-menu-archive"))
+                        .destructive()
                         .on_click(move |_, window, cx| archive.open(window, cx)),
                 );
             }
@@ -5463,22 +5482,10 @@ impl ChannelView {
             })
             .child(name.clone());
         let popover = Self::profile_popover(id, "author", name, trigger, profile, card, cx);
-        if tag.is_none() && post.author_status.is_none() {
+        let status = post_row::author_status("post", post, cx);
+        if tag.is_none() && status.is_none() {
             return Some(popover);
         }
-        let status = post.author_status.as_ref().map(|status| {
-            let size = scaled(UiTheme::read(cx), 14.0);
-            let tip = if status.text.is_empty() {
-                SharedString::from(format!(":{}:", status.emoji))
-            } else {
-                status.text.clone()
-            };
-            style::tipped(
-                SharedString::from(format!("post.{id}.status")),
-                tip,
-                crate::custom_status::emoji(&status.emoji, size, cx),
-            )
-        });
         Some(
             div()
                 .flex()
@@ -5489,6 +5496,43 @@ impl ChannelView {
                 .children(tag.map(|tag| crate::profile::author_tag(tag, cx)))
                 .into_any_element(),
         )
+    }
+
+    /// "Update your status" beside your own name, which the row shows
+    /// while hovered when you have no custom status, as Mattermost does.
+    fn update_status_button(
+        id: &SharedString,
+        view: gpui_kit::WeakEntity<Self>,
+        cx: &App,
+    ) -> gpui_kit::AnyElement {
+        let theme = UiTheme::read(cx).clone();
+        let label = t!("chan-update-status");
+        Button::new(gpui_kit::ElementId::Name(
+            format!("post.{id}.update-status").into(),
+        ))
+        .variant(ButtonVariant::Secondary)
+        .size(ButtonSize::Xs)
+        .flex_shrink_0()
+        .aria_label(label.clone())
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(theme.space(1.))
+                .type_style(style::META, &theme)
+                .child(
+                    lucide(LucideIcon::FaceSlightlySmilingPlus)
+                        .size(scaled(&theme, metrics::ICON_SMALL))
+                        .text_color(theme.colors.muted_foreground),
+                )
+                .child(label),
+        )
+        .on_click(move |_, _, cx| {
+            cx.stop_propagation();
+            view.update(cx, |_, cx| cx.emit(ChannelEvent::SetCustomStatus))
+                .ok();
+        })
+        .into_any_element()
     }
 
     /// `trigger` wrapped in the author's profile card: resting on it opens
@@ -5625,6 +5669,13 @@ impl ChannelView {
                 reactable: true,
             },
             cx,
+        )
+        .when(
+            post.mine && post.author_status.is_none() && post.webhook.is_none(),
+            |row| {
+                let (view, id) = (view.clone(), id.clone());
+                row.author_hover_with(move |_, cx| Self::update_status_button(&id, view, cx))
+            },
         )
         .on_gutter_click({
             let (view, id) = (view.clone(), id.clone());

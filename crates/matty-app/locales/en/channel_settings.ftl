@@ -14,6 +14,7 @@ channel-edit-header-placeholder = What is going on this week
 channel-edit-purpose-placeholder = What this channel is for
 # Characters typed and the limit, under the field.
 channel-edit-count = { $len } / { $max }
+channel-edit-preview = Preview
 channel-edit-too-long = At most { $max } characters.
 channel-edit-enter-hint = Enter to save
 channel-settings-cancel = Cancel

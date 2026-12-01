@@ -3599,6 +3599,7 @@ impl MainWindow {
         let chosen = (team.id.clone(), team.name.clone());
         let items = vec![
             MenuItem::new("preferences.team.leave", t!("teams-leave"))
+                .destructive()
                 .icon(LucideIcon::LogOut)
                 .on_click(move |_, window, cx| {
                     action.replace(Some(chosen.clone()));

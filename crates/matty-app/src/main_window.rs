@@ -959,6 +959,16 @@ impl MainWindow {
                 ChannelEvent::OpenPinned => this.show_pinned(cx),
                 ChannelEvent::OpenEditHistory(post) => this.show_edit_history(post, cx),
                 ChannelEvent::OpenInfo => this.show_channel_info(cx),
+                ChannelEvent::SetCustomStatus => this
+                    .account
+                    .update(cx, |account, cx| account.open_status(window, cx)),
+                ChannelEvent::ManageMembers => {
+                    this.show_channel_info(cx);
+                    if let Some(id) = this.selected_channel.clone() {
+                        this.right_pane
+                            .update(cx, |pane, cx| pane.manage_members(id, cx));
+                    }
+                }
                 ChannelEvent::SetMuted(muted) => {
                     if let Some(id) = this.selected_channel.clone() {
                         this.set_muted(id, *muted, cx);

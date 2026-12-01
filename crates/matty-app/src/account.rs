@@ -321,7 +321,7 @@ impl AccountView {
         cx.notify();
     }
 
-    fn open_status(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn open_status(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (emoji, text, duration) = match &self.account.status {
             Some(status) => (status.emoji.clone(), status.text.clone(), status.duration),
             None => (

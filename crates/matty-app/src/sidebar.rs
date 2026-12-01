@@ -985,6 +985,7 @@ impl SidebarView {
                 t!("sidebar-leave-channel"),
                 SidebarEvent::Leave(row.id.clone()),
             )
+            .destructive()
         });
         items
     }
@@ -1208,11 +1209,14 @@ impl SidebarView {
         );
         if custom {
             items.push(MenuItem::separator());
-            items.push(emit(
-                "sidebar.category.delete",
-                t!("sidebar-delete-category"),
-                SidebarEvent::DeleteCategory { id, name },
-            ));
+            items.push(
+                emit(
+                    "sidebar.category.delete",
+                    t!("sidebar-delete-category"),
+                    SidebarEvent::DeleteCategory { id, name },
+                )
+                .destructive(),
+            );
         }
         self.row_menu.update(cx, |menu, cx| {
             menu.set_items(items, cx);
