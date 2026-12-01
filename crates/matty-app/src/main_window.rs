@@ -1092,12 +1092,14 @@ impl MainWindow {
                     post,
                     text,
                     file_ids,
+                    uploads,
                 } => {
-                    if let Some(live) = &this.live {
+                    if let Some(live) = &mut this.live {
+                        let file_ids = live.edit_files(file_ids.clone(), uploads);
                         live.send(matty_sync::Command::EditPost {
                             post_id: post.to_string(),
                             message: text.to_string(),
-                            file_ids: file_ids.clone(),
+                            file_ids,
                         });
                     }
                 }
@@ -4107,12 +4109,14 @@ impl MainWindow {
                 post,
                 text,
                 file_ids,
+                uploads,
             } => {
-                if let Some(live) = &self.live {
+                if let Some(live) = &mut self.live {
+                    let file_ids = live.edit_files(file_ids.clone(), uploads);
                     live.send(matty_sync::Command::EditPost {
                         post_id: post.to_string(),
                         message: text.to_string(),
-                        file_ids: file_ids.clone(),
+                        file_ids,
                     });
                 }
             }

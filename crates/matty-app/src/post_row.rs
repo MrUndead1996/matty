@@ -132,14 +132,23 @@ pub(crate) trait PostHost: Sized + 'static {
     /// Saves the inline editor's text.
     fn save_post_edit(&mut self, text: SharedString, window: &mut Window, cx: &mut Context<Self>);
     /// Takes `file` off the post being edited; it goes when the edit is
-    /// saved, as in Mattermost's edit box.
+    /// saved, as in Mattermost's edit box. A file the edit added is
+    /// dropped and stops uploading.
     fn remove_edit_file(&mut self, file: SharedString, cx: &mut Context<Self>);
+    /// Opens the file picker to add files to the post being edited.
+    fn attach_edit_files(&mut self, window: &mut Window, cx: &mut Context<Self>);
+    /// Uploads a file added to the edit box again after it failed.
+    fn retry_edit_upload(&mut self, file: SharedString, cx: &mut Context<Self>);
 }
 
-/// The ids of the files an edit keeps, when it removed any; None leaves
-/// the post's files alone.
-pub(crate) fn kept_files(files: &[PostFile], removed: &[SharedString]) -> Option<Vec<String>> {
-    (!removed.is_empty()).then(|| {
+/// The ids of the post's files an edit keeps, when it removed or added
+/// any; None leaves the post's files alone.
+pub(crate) fn kept_files(
+    files: &[PostFile],
+    removed: &[SharedString],
+    adding: bool,
+) -> Option<Vec<String>> {
+    (adding || !removed.is_empty()).then(|| {
         files
             .iter()
             .filter(|file| !removed.contains(&file.id))
@@ -156,12 +165,13 @@ pub(crate) fn left_after(files: &[PostFile], removed: &[SharedString]) -> usize 
         .count()
 }
 
-/// A row's inline editor: its composer, the composer's height cap and the
-/// files the edit has taken off the post so far.
+/// A row's inline editor: its composer, the composer's height cap, the
+/// files the edit has taken off the post so far and the ones it adds.
 pub(crate) struct EditBox {
     pub composer: Entity<ComposerState>,
     pub cap: Pixels,
     pub removed: Vec<SharedString>,
+    pub added: Vec<crate::attachments::Upload>,
 }
 
 /// What differs between rows, beyond the post itself.
@@ -342,6 +352,131 @@ pub(crate) fn post_message<H: PostHost>(
     row
 }
 
+/// The inline editor for `post`: its text, its files and the ones being
+/// added, each removable, and the emoji and attach buttons, as in
+/// Mattermost's edit box.
+fn edit_box<H: PostHost>(
+    view: &WeakEntity<H>,
+    post: &Post,
+    editor: &EditBox,
+    cx: &App,
+) -> AnyElement {
+    let theme = UiTheme::read(cx).clone();
+    let features = crate::priority::Features::read(cx);
+    let (cancel, save) = (view.clone(), view.clone());
+    let prefix = format!("{}.edit", H::PREFIX);
+    // Only a sent post's files can change: a waiting one is sent as queued.
+    let sent = post.status == PostStatus::Sent;
+    let mut files: Vec<Attachment> = post
+        .files
+        .iter()
+        .filter(|file| !editor.removed.contains(&file.id))
+        .map(|file| {
+            let remove = view.clone();
+            let file_id = file.id.clone();
+            let mut chip = Attachment::new(
+                gpui_kit::ElementId::Name(format!("{prefix}.file.{}", file.id).into()),
+                file.name.clone(),
+            )
+            .meta(file.meta())
+            .icon(crate::attachments::icon_for(&file.name))
+            .status(AttachmentStatus::Ready);
+            if sent {
+                chip = chip.on_remove(move |_, _, cx| {
+                    with(&remove, cx, |this, cx| {
+                        this.remove_edit_file(file_id.clone(), cx)
+                    })
+                });
+            }
+            if let Some(image) = file.image() {
+                chip = chip.image(image);
+            }
+            chip
+        })
+        .collect();
+    files.extend(editor.added.iter().map(|upload| {
+        let (remove, retry) = (view.clone(), view.clone());
+        let (remove_id, retry_id) = (upload.id.clone(), upload.id.clone());
+        upload.chip(
+            &prefix,
+            move |_, _, cx| {
+                with(&remove, cx, |this, cx| {
+                    this.remove_edit_file(remove_id.clone(), cx)
+                })
+            },
+            move |_, _, cx| {
+                with(&retry, cx, |this, cx| {
+                    this.retry_edit_upload(retry_id.clone(), cx)
+                })
+            },
+        )
+    }));
+    let mut tools = Vec::new();
+    if sent && !features.no_attachments {
+        let attach = view.clone();
+        tools.push(edit_tool(
+            &prefix,
+            "attach",
+            t!("chan-attach"),
+            LucideIcon::Paperclip,
+            move |_, window, cx| with(&attach, cx, |this, cx| this.attach_edit_files(window, cx)),
+            &theme,
+        ));
+    }
+    if !features.no_emoji_picker {
+        let (emoji, emoji_id) = (view.clone(), post.id.clone());
+        tools.push(edit_tool(
+            &prefix,
+            "emoji",
+            t!("chan-emoji"),
+            LucideIcon::FaceSlightlySmiling,
+            move |event, _, cx| {
+                let at = pointer(event);
+                with(&emoji, cx, |this, cx| {
+                    this.pick_edit_emoji(emoji_id.clone(), at, cx)
+                })
+            },
+            &theme,
+        ));
+    }
+    post_editor(
+        &prefix,
+        editor,
+        files,
+        tools,
+        move |window, cx| with(&cancel, cx, |this, cx| this.cancel_post_edit(window, cx)),
+        move |text, window, cx| with(&save, cx, |this, cx| this.save_post_edit(text, window, cx)),
+        cx,
+    )
+    .into_any_element()
+}
+
+/// An icon button above the edit box, with its tooltip.
+fn edit_tool(
+    prefix: &str,
+    name: &str,
+    label: SharedString,
+    icon: LucideIcon,
+    on_click: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut App) + 'static,
+    theme: &UiTheme,
+) -> AnyElement {
+    style::tipped(
+        gpui_kit::ElementId::Name(format!("{prefix}.{name}.tip").into()),
+        label.clone(),
+        Button::new(gpui_kit::ElementId::Name(format!("{prefix}.{name}").into()))
+            .variant(ButtonVariant::Ghost)
+            .size(ButtonSize::IconSm)
+            .aria_label(label)
+            .child(
+                gpui_icons::lucide(icon)
+                    .size(style::scaled(theme, style::metrics::ICON))
+                    .text_color(theme.colors.muted_foreground),
+            )
+            .on_click(on_click),
+    )
+    .into_any_element()
+}
+
 /// The post's text, its inline editor, or a card for a type the client
 /// can't draw.
 fn body<H: PostHost>(
@@ -352,55 +487,7 @@ fn body<H: PostHost>(
 ) -> AnyElement {
     let id = &post.id;
     if let Some(editor) = editor {
-        let (cancel, save, emoji) = (view.clone(), view.clone(), view.clone());
-        let emoji_id = id.clone();
-        let prefix = format!("{}.edit", H::PREFIX);
-        // Only a sent post's files can go: a waiting one is sent as queued.
-        let removable = post.status == PostStatus::Sent;
-        let files = post
-            .files
-            .iter()
-            .filter(|file| !editor.removed.contains(&file.id))
-            .map(|file| {
-                let remove = view.clone();
-                let file_id = file.id.clone();
-                let mut chip = Attachment::new(
-                    gpui_kit::ElementId::Name(format!("{prefix}.file.{}", file.id).into()),
-                    file.name.clone(),
-                )
-                .meta(file.meta())
-                .icon(crate::attachments::icon_for(&file.name))
-                .status(AttachmentStatus::Ready);
-                if removable {
-                    chip = chip.on_remove(move |_, _, cx| {
-                        with(&remove, cx, |this, cx| {
-                            this.remove_edit_file(file_id.clone(), cx)
-                        })
-                    });
-                }
-                if let Some(image) = file.image() {
-                    chip = chip.image(image);
-                }
-                chip
-            })
-            .collect();
-        return post_editor(
-            &prefix,
-            editor,
-            files,
-            move |event, _, cx| {
-                let at = pointer(event);
-                with(&emoji, cx, |this, cx| {
-                    this.pick_edit_emoji(emoji_id.clone(), at, cx)
-                })
-            },
-            move |window, cx| with(&cancel, cx, |this, cx| this.cancel_post_edit(window, cx)),
-            move |text, window, cx| {
-                with(&save, cx, |this, cx| this.save_post_edit(text, window, cx))
-            },
-            cx,
-        )
-        .into_any_element();
+        return edit_box(view, post, editor, cx);
     }
     if let PostKind::Unsupported(_) = &post.kind {
         return unsupported_card(view, id, cx).into_any_element();

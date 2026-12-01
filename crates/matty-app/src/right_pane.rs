@@ -51,6 +51,9 @@ use crate::ui::{
 /// The reply tray's upload ids start with this, so the window can tell
 /// them from the channel tray's.
 pub const UPLOAD_PREFIX: &str = "thread-upload";
+/// Where the edit box's added files' upload ids start; under
+/// [`UPLOAD_PREFIX`], so their progress comes to the pane.
+const EDIT_UPLOAD_PREFIX: &str = "thread-upload-edit";
 
 /// A thread: its root post and the replies loaded for it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -507,8 +510,11 @@ pub enum RightPaneEvent {
     SaveEdit {
         post: SharedString,
         text: SharedString,
-        /// The files it keeps, when the edit removed some.
+        /// The ids of the post's files it keeps, when the edit removed or
+        /// added some.
         file_ids: Option<Vec<String>>,
+        /// The upload ids of the files it adds.
+        uploads: Vec<SharedString>,
     },
     /// The user discarded a reply the server never got; the row is
     /// already gone and sync drops it from the outbox (#195).
@@ -757,6 +763,8 @@ struct ReplyEdit {
     composer: Entity<ComposerState>,
     /// Files taken off the reply, which go when the edit is saved.
     removed: Vec<SharedString>,
+    /// Files added to the reply, uploading until the edit is saved.
+    added: UploadTray,
     _subscription: gpui_kit::Subscription,
 }
 
@@ -981,9 +989,42 @@ impl PostHost for RightPaneView {
     }
 
     fn remove_edit_file(&mut self, file: SharedString, cx: &mut Context<Self>) {
-        if let Some(editing) = self.editing.as_mut() {
+        let Some(editing) = self.editing.as_mut() else {
+            return;
+        };
+        if editing
+            .added
+            .uploads()
+            .iter()
+            .any(|upload| upload.id == file)
+        {
+            editing.added.remove(&file);
+            cx.emit(RightPaneEvent::CancelUpload(file));
+        } else {
             editing.removed.push(file);
-            self.list.update(cx, |list, cx| list.remeasure(cx));
+        }
+        self.list.update(cx, |list, cx| list.remeasure(cx));
+        cx.notify();
+    }
+
+    fn attach_edit_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        crate::attachments::pick_files(window, cx, |this: &mut Self, files, cx| {
+            this.add_edit_sources(files, cx)
+        });
+    }
+
+    fn retry_edit_upload(&mut self, file: SharedString, cx: &mut Context<Self>) {
+        if let Some(editing) = self.editing.as_mut()
+            && editing
+                .added
+                .uploads()
+                .iter()
+                .any(|upload| upload.id == file)
+        {
+            editing
+                .added
+                .set_status(&file, AttachmentStatus::Uploading(0.));
+            cx.emit(RightPaneEvent::RetryUpload(file));
             cx.notify();
         }
     }
@@ -1722,6 +1763,15 @@ impl RightPaneView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let Some(editing) = self
+            .editing
+            .as_mut()
+            .filter(|editing| editing.added.uploads().iter().any(|upload| upload.id == id))
+        {
+            editing.added.set_status(id, status);
+            cx.notify();
+            return;
+        }
         if !self.tray.uploads().iter().any(|upload| upload.id == id) {
             // A file in another thread's draft.
             if let Some(save) = crate::composer_draft::DraftBook::set_upload_status(id, status, cx)
@@ -1753,6 +1803,26 @@ impl RightPaneView {
         if due {
             self.send_queued(window, cx);
         }
+        cx.notify();
+    }
+
+    /// Adds what passes the size and count checks to the edit box and
+    /// asks sync to upload it.
+    fn add_edit_sources(&mut self, sources: Vec<UploadSource>, cx: &mut Context<Self>) {
+        let Some(editing) = self.editing.as_mut() else {
+            return;
+        };
+        if crate::priority::Features::read(cx).no_attachments {
+            return;
+        }
+        for upload in editing.added.add(sources) {
+            cx.emit(RightPaneEvent::Upload {
+                id: upload.id,
+                name: upload.name,
+                source: upload.source,
+            });
+        }
+        self.list.update(cx, |list, cx| list.remeasure(cx));
         cx.notify();
     }
 
@@ -2001,6 +2071,7 @@ impl RightPaneView {
             post: id,
             composer,
             removed: Vec::new(),
+            added: UploadTray::new(EDIT_UPLOAD_PREFIX),
             _subscription: subscription,
         });
         self.list.update(cx, |list, cx| list.remeasure(cx));
@@ -2008,7 +2079,10 @@ impl RightPaneView {
     }
 
     fn cancel_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.editing.take().is_some() {
+        if let Some(editing) = self.editing.take() {
+            for upload in editing.added.uploads() {
+                cx.emit(RightPaneEvent::CancelUpload(upload.id.clone()));
+            }
             self.composer
                 .update(cx, |composer, cx| composer.focus(window, cx));
             self.list.update(cx, |list, cx| list.remeasure(cx));
@@ -2024,12 +2098,20 @@ impl RightPaneView {
         };
         let id = editing.post.clone();
         let removed = editing.removed.clone();
+        let added = editing.added.uploads().to_vec();
+        if added.iter().any(|upload| !upload.is_ready()) {
+            // Files are still uploading: the editor stays open until they
+            // are up, or are removed.
+            return;
+        }
         let body: SharedString = text.trim().to_string().into();
         let stored = self.reply_post(&id);
-        let unchanged = stored.is_none_or(|post| post.body == body) && removed.is_empty();
+        let unchanged =
+            stored.is_none_or(|post| post.body == body) && removed.is_empty() && added.is_empty();
         let files = stored.map_or(&[][..], |post| post.files.as_slice());
-        let file_ids = crate::post_row::kept_files(files, &removed);
-        if body.is_empty() && crate::post_row::left_after(files, &removed) == 0 {
+        let file_ids = crate::post_row::kept_files(files, &removed, !added.is_empty());
+        if body.is_empty() && crate::post_row::left_after(files, &removed) == 0 && added.is_empty()
+        {
             // Emptying a message, files and all, asks to delete it, as the
             // webapp does.
             self.cancel_edit(window, cx);
@@ -2048,11 +2130,21 @@ impl RightPaneView {
             return;
         }
         // A waiting send just goes with the new text, without "(edited)".
+        let uploads = added.iter().map(|upload| upload.id.clone()).collect();
+        // They go with the edit, so closing the editor doesn't stop them.
+        if let Some(editing) = self.editing.as_mut() {
+            editing.added.take();
+        }
         self.mutate_reply(
             &id,
             |post| {
                 post.body = body.clone();
                 post.files.retain(|file| !removed.contains(&file.id));
+                post.files.extend(
+                    added
+                        .into_iter()
+                        .map(crate::attachments::PostFile::from_upload),
+                );
                 post.edited = post.status == PostStatus::Sent;
             },
             cx,
@@ -2061,6 +2153,7 @@ impl RightPaneView {
             post: id,
             text: body,
             file_ids,
+            uploads,
         });
         self.cancel_edit(window, cx);
     }
@@ -3475,6 +3568,7 @@ impl RightPaneView {
                     composer: editing.composer.clone(),
                     cap: self.composer_cap,
                     removed: editing.removed.clone(),
+                    added: editing.added.uploads().to_vec(),
                 },
             )
         });
@@ -6114,6 +6208,83 @@ mod tests {
         assert_eq!(events.len(), 2);
     }
 
+    /// The edit box adds files to a sent reply: their uploads report to the
+    /// pane by id, and the save sends them with the reply's own files.
+    #[gpui_kit::test]
+    fn an_edit_adds_files_to_a_reply(cx: &mut gpui_kit::TestAppContext) {
+        cx.update(|cx| {
+            crate::ui::theme::init(cx);
+            crate::settings::SettingsStore::init(None, cx);
+        });
+        let mine = Post {
+            mine: true,
+            status: PostStatus::Sent,
+            body: "Slides attached.".into(),
+            files: vec![crate::attachments::PostFile {
+                id: "f1".into(),
+                name: "slides.pdf".into(),
+                size: 10,
+                preview: None,
+                width: 0,
+                height: 0,
+                missing: false,
+            }],
+            ..post("r1")
+        };
+        let thread = ThreadModel {
+            channel_id: "c-town".into(),
+            channel_name: "town".into(),
+            direct: false,
+            closed: None,
+            root: post("root"),
+            replies: vec![mine],
+            following: true,
+            reply_count: 1,
+            older: false,
+            failed_older: false,
+        };
+        let window = cx.add_window(|window, cx| RightPaneView::new("me", window, cx));
+        let view = window.root(cx).unwrap();
+        let events = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        cx.update(|cx| {
+            let events = events.clone();
+            cx.subscribe(&view, move |_, event: &RightPaneEvent, _| {
+                if let RightPaneEvent::SaveEdit { .. } = event {
+                    events.borrow_mut().push(event.clone());
+                }
+            })
+            .detach();
+        });
+        let mut cx = gpui_kit::VisualTestContext::from_window(window.into(), cx);
+        cx.update(|window, cx| {
+            view.update(cx, |view, cx| {
+                view.set_content(Some(RightPaneContent::Thread(Box::new(thread))), cx);
+                view.start_edit("r1".into(), window, cx);
+                view.add_edit_sources(
+                    vec![UploadSource::Path(std::path::PathBuf::from(
+                        "/tmp/notes.txt",
+                    ))],
+                    cx,
+                );
+                let id = "thread-upload-edit-1";
+                assert!(id.starts_with(UPLOAD_PREFIX));
+                view.set_upload_status(id, AttachmentStatus::Ready, window, cx);
+                view.save_edit("Slides attached.".into(), window, cx);
+                assert!(view.editing.is_none());
+                assert_eq!(view.reply_post(&"r1".into()).unwrap().files.len(), 2);
+            })
+        });
+        assert_eq!(
+            *events.borrow(),
+            [RightPaneEvent::SaveEdit {
+                post: "r1".into(),
+                text: "Slides attached.".into(),
+                file_ids: Some(vec!["f1".to_owned()]),
+                uploads: vec!["thread-upload-edit-1".into()],
+            }]
+        );
+    }
+
     /// #195: a reply queued while offline is edited in place or discarded
     /// from the thread, as in the channel, and sync hears of both.
     #[gpui_kit::test]
@@ -6210,6 +6381,7 @@ mod tests {
                     post: "me:2".into(),
                     text: "Pushing the fix tonight.".into(),
                     file_ids: None,
+                    uploads: vec![],
                 },
                 RightPaneEvent::Discard("me:1".into()),
             ]

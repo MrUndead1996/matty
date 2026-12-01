@@ -1468,10 +1468,11 @@ impl PopOutView {
                 post,
                 text,
                 file_ids,
+                uploads,
             } => matty_sync::Command::EditPost {
                 post_id: post.to_string(),
                 message: text.to_string(),
-                file_ids: file_ids.clone(),
+                file_ids: live.edit_files(file_ids.clone(), uploads),
             },
             ChannelEvent::Delete(post) => matty_sync::Command::DeletePost {
                 post_id: post.to_string(),
@@ -1696,10 +1697,11 @@ impl PopOutView {
                 post,
                 text,
                 file_ids,
+                uploads,
             } => matty_sync::Command::EditPost {
                 post_id: post.to_string(),
                 message: text.to_string(),
-                file_ids: file_ids.clone(),
+                file_ids: live.edit_files(file_ids.clone(), uploads),
             },
             RightPaneEvent::Delete(post) => matty_sync::Command::DeletePost {
                 post_id: post.to_string(),

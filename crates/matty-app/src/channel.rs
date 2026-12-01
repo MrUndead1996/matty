@@ -333,7 +333,7 @@ pub(crate) fn post_editor(
     prefix: &str,
     editor: &crate::post_row::EditBox,
     files: Vec<crate::ui::attachment::Attachment>,
-    emoji: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut App) + 'static,
+    tools: Vec<gpui_kit::AnyElement>,
     cancel: impl Fn(&mut Window, &mut App) + 'static,
     save: impl Fn(SharedString, &mut Window, &mut App) + 'static,
     cx: &App,
@@ -346,8 +346,8 @@ pub(crate) fn post_editor(
         .flex_col()
         .gap(theme.space(2.))
         .pt(theme.space(1.))
-        // The composer's formatting row and an emoji button, as
-        // Mattermost's edit box has.
+        // The composer's formatting row, then the attach and emoji
+        // buttons, as Mattermost's edit box has.
         .child(
             div()
                 .flex()
@@ -359,28 +359,7 @@ pub(crate) fn post_editor(
                         .min_w_0()
                         .children(format_bar::format_row(composer, cx)),
                 )
-                .when(
-                    !crate::priority::Features::read(cx).no_emoji_picker,
-                    |row| {
-                        let label = t!("chan-emoji");
-                        row.child(style::tipped(
-                            gpui_kit::ElementId::Name(format!("{prefix}.emoji.tip").into()),
-                            label.clone(),
-                            Button::new(gpui_kit::ElementId::Name(
-                                format!("{prefix}.emoji").into(),
-                            ))
-                            .variant(ButtonVariant::Ghost)
-                            .size(ButtonSize::IconSm)
-                            .aria_label(label)
-                            .child(
-                                lucide(LucideIcon::FaceSlightlySmiling)
-                                    .size(scaled(&theme, metrics::ICON))
-                                    .text_color(theme.colors.muted_foreground),
-                            )
-                            .on_click(move |event, window, cx| emoji(event, window, cx)),
-                        ))
-                    },
-                ),
+                .children(tools),
         )
         .child(
             Composer::new(composer)
@@ -528,6 +507,9 @@ pub enum PostStatus {
 }
 
 /// Mattermost's default `MaxPostSize`, until the server's config arrives.
+/// Where the edit box's added files' upload ids start.
+const EDIT_UPLOAD_PREFIX: &str = "edit-upload";
+
 pub const DEFAULT_MAX_POST_SIZE: usize = 16383;
 
 /// How a post draws (#104).
@@ -1388,8 +1370,11 @@ pub enum ChannelEvent {
     SaveEdit {
         post: SharedString,
         text: SharedString,
-        /// The files it keeps, when the edit removed some.
+        /// The ids of the post's files it keeps, when the edit removed or
+        /// added some.
         file_ids: Option<Vec<String>>,
+        /// The upload ids of the files it adds.
+        uploads: Vec<SharedString>,
     },
     /// The user confirmed deleting their post; the view already removed it.
     Delete(SharedString),
@@ -1481,6 +1466,8 @@ struct Editing {
     composer: Entity<ComposerState>,
     /// Files taken off the post, which go when the edit is saved.
     removed: Vec<SharedString>,
+    /// Files added to the post, uploading until the edit is saved.
+    added: UploadTray,
     _subscription: gpui_kit::Subscription,
 }
 
@@ -1894,9 +1881,42 @@ impl PostHost for ChannelView {
     }
 
     fn remove_edit_file(&mut self, file: SharedString, cx: &mut Context<Self>) {
-        if let Some(editing) = self.editing.as_mut() {
+        let Some(editing) = self.editing.as_mut() else {
+            return;
+        };
+        if editing
+            .added
+            .uploads()
+            .iter()
+            .any(|upload| upload.id == file)
+        {
+            editing.added.remove(&file);
+            cx.emit(ChannelEvent::CancelUpload(file));
+        } else {
             editing.removed.push(file);
-            self.list.update(cx, |list, cx| list.remeasure(cx));
+        }
+        self.list.update(cx, |list, cx| list.remeasure(cx));
+        cx.notify();
+    }
+
+    fn attach_edit_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        crate::attachments::pick_files(window, cx, |this: &mut Self, files, cx| {
+            this.add_edit_sources(files, cx)
+        });
+    }
+
+    fn retry_edit_upload(&mut self, file: SharedString, cx: &mut Context<Self>) {
+        if let Some(editing) = self.editing.as_mut()
+            && editing
+                .added
+                .uploads()
+                .iter()
+                .any(|upload| upload.id == file)
+        {
+            editing
+                .added
+                .set_status(&file, AttachmentStatus::Uploading(0.));
+            cx.emit(ChannelEvent::RetryUpload(file));
             cx.notify();
         }
     }
@@ -3235,6 +3255,15 @@ impl ChannelView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let Some(editing) = self
+            .editing
+            .as_mut()
+            .filter(|editing| editing.added.uploads().iter().any(|upload| upload.id == id))
+        {
+            editing.added.set_status(id, status);
+            cx.notify();
+            return;
+        }
         if !self.tray.uploads().iter().any(|upload| upload.id == id) {
             // A file in another channel's draft.
             if let Some(save) = crate::composer_draft::DraftBook::set_upload_status(id, status, cx)
@@ -3266,6 +3295,26 @@ impl ChannelView {
         if due {
             self.send_queued(window, cx);
         }
+        cx.notify();
+    }
+
+    /// Adds what passes the size and count checks to the edit box and
+    /// asks sync to upload it.
+    fn add_edit_sources(&mut self, sources: Vec<UploadSource>, cx: &mut Context<Self>) {
+        let Some(editing) = self.editing.as_mut() else {
+            return;
+        };
+        if crate::priority::Features::read(cx).no_attachments {
+            return;
+        }
+        for upload in editing.added.add(sources) {
+            cx.emit(ChannelEvent::Upload {
+                id: upload.id,
+                name: upload.name,
+                source: upload.source,
+            });
+        }
+        self.list.update(cx, |list, cx| list.remeasure(cx));
         cx.notify();
     }
 
@@ -3820,6 +3869,7 @@ impl ChannelView {
             post: id,
             composer,
             removed: Vec::new(),
+            added: UploadTray::new(EDIT_UPLOAD_PREFIX),
             _subscription: subscription,
         });
         self.list.update(cx, |list, cx| {
@@ -3832,7 +3882,10 @@ impl ChannelView {
     }
 
     fn cancel_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.editing.take().is_some() {
+        if let Some(editing) = self.editing.take() {
+            for upload in editing.added.uploads() {
+                cx.emit(ChannelEvent::CancelUpload(upload.id.clone()));
+            }
             self.composer
                 .update(cx, |composer, cx| composer.focus(window, cx));
             self.list.update(cx, |list, cx| list.remeasure(cx));
@@ -3848,15 +3901,23 @@ impl ChannelView {
         };
         let id = editing.post.clone();
         let removed = editing.removed.clone();
+        let added = editing.added.uploads().to_vec();
+        if added.iter().any(|upload| !upload.is_ready()) {
+            // Files are still uploading: the editor stays open until they
+            // are up, or are removed.
+            return;
+        }
         let body: SharedString = text.trim().to_string().into();
         let stored = self
             .model
             .as_ref()
             .and_then(|model| model.posts.iter().find(|post| post.id == id));
-        let unchanged = stored.is_none_or(|post| post.body == body) && removed.is_empty();
+        let unchanged =
+            stored.is_none_or(|post| post.body == body) && removed.is_empty() && added.is_empty();
         let files = stored.map_or(&[][..], |post| post.files.as_slice());
-        let file_ids = crate::post_row::kept_files(files, &removed);
-        if body.is_empty() && crate::post_row::left_after(files, &removed) == 0 {
+        let file_ids = crate::post_row::kept_files(files, &removed, !added.is_empty());
+        if body.is_empty() && crate::post_row::left_after(files, &removed) == 0 && added.is_empty()
+        {
             // Emptying a message, files and all, asks to delete it, as the
             // webapp does.
             self.cancel_edit(window, cx);
@@ -3875,11 +3936,21 @@ impl ChannelView {
         if sent && self.refused_offline("edit", cx) {
             return;
         }
+        let uploads = added.iter().map(|upload| upload.id.clone()).collect();
+        // They go with the edit, so closing the editor doesn't stop them.
+        if let Some(editing) = self.editing.as_mut() {
+            editing.added.take();
+        }
         self.mutate_post(
             &id,
             |post| {
                 post.body = body.clone();
                 post.files.retain(|file| !removed.contains(&file.id));
+                post.files.extend(
+                    added
+                        .into_iter()
+                        .map(crate::attachments::PostFile::from_upload),
+                );
                 // A waiting send just goes with the new text.
                 post.edited = post.status == PostStatus::Sent;
             },
@@ -3889,6 +3960,7 @@ impl ChannelView {
             post: id,
             text: body,
             file_ids,
+            uploads,
         });
         self.cancel_edit(window, cx);
     }
@@ -6181,6 +6253,7 @@ impl ChannelView {
                                     composer: editing.composer.clone(),
                                     cap: this.composer_cap,
                                     removed: editing.removed.clone(),
+                                    added: editing.added.uploads().to_vec(),
                                 });
                             let highlight = this.row_highlight(index, post);
                             let away = this.away;
@@ -7743,8 +7816,9 @@ mod tests {
         assert_eq!(*asked.borrow(), ["gr"]);
     }
 
-    /// Mattermost's edit box takes files off a sent message: the save
-    /// sends the ones kept, and taking the last file off an emptied
+    /// Mattermost's edit box takes files off a sent message and adds new
+    /// ones: the save waits for uploads, then sends the ones kept and the
+    /// added uploads (closing the editor doesn't cancel them), and taking the last file off an emptied
     /// message asks to delete it.
     #[gpui_kit::test]
     fn editing_removes_a_posts_files(cx: &mut gpui_kit::TestAppContext) {
@@ -7806,7 +7880,7 @@ mod tests {
         cx.update(|cx| {
             let events = events.clone();
             cx.subscribe(&view, move |_, event: &ChannelEvent, _| {
-                if let ChannelEvent::SaveEdit { .. } = event {
+                if let ChannelEvent::SaveEdit { .. } | ChannelEvent::CancelUpload(_) = event {
                     events.borrow_mut().push(event.clone());
                 }
             })
@@ -7818,13 +7892,22 @@ mod tests {
                 view.set_away(false, cx);
                 view.start_edit("me:1".into(), window, cx);
                 view.remove_edit_file("f1".into(), cx);
+                view.add_edit_sources(
+                    vec![UploadSource::Path(PathBuf::from("/tmp/minutes.pdf"))],
+                    cx,
+                );
+                // Still uploading: the editor stays open.
                 view.save_edit("Notes attached.".into(), window, cx);
+                assert!(view.editing.is_some());
+                view.set_upload_status("edit-upload-1", AttachmentStatus::Ready, window, cx);
+                view.save_edit("Notes attached.".into(), window, cx);
+                assert!(view.editing.is_none());
                 let files: Vec<_> = view.model.as_ref().unwrap().posts[0]
                     .files
                     .iter()
-                    .map(|file| file.id.to_string())
+                    .map(|file| file.name.to_string())
                     .collect();
-                assert_eq!(files, ["f2"]);
+                assert_eq!(files, ["f2.pdf", "minutes.pdf"]);
 
                 view.start_edit("me:2".into(), window, cx);
                 view.remove_edit_file("f3".into(), cx);
@@ -7838,6 +7921,7 @@ mod tests {
                 post: "me:1".into(),
                 text: "Notes attached.".into(),
                 file_ids: Some(vec!["f2".to_owned()]),
+                uploads: vec!["edit-upload-1".into()],
             }]
         );
     }
@@ -7951,6 +8035,7 @@ mod tests {
                     post: "me:1".into(),
                     text: "Pushing the fix tonight.".into(),
                     file_ids: None,
+                    uploads: vec![],
                 },
                 ChannelEvent::Discard("me:1".into()),
             ]

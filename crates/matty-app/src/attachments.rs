@@ -255,6 +255,41 @@ impl Upload {
     }
 }
 
+/// Opens the file picker (the browser's on the web) and hands what was
+/// picked to `then` on `V`.
+pub fn pick_files<V: 'static>(
+    window: &mut Window,
+    cx: &mut gpui_kit::Context<V>,
+    then: fn(&mut V, Vec<UploadSource>, &mut gpui_kit::Context<V>),
+) {
+    #[cfg(target_family = "wasm")]
+    {
+        let picked = crate::web_files::pick(true);
+        cx.spawn_in(window, async move |this, cx| {
+            if let Ok(files) = picked.recv().await {
+                this.update(cx, |this, cx| then(this, files, cx)).ok();
+            }
+        })
+        .detach();
+    }
+    #[cfg(not(target_family = "wasm"))]
+    {
+        let receiver = cx.prompt_for_paths(gpui_kit::PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: true,
+            prompt: None,
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = receiver.await {
+                let files = paths.into_iter().map(UploadSource::Path).collect();
+                this.update(cx, |this, cx| then(this, files, cx)).ok();
+            }
+        })
+        .detach();
+    }
+}
+
 /// Mattermost's limit on files per post.
 pub const MAX_FILE_COUNT: usize = 10;
 

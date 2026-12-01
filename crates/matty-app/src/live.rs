@@ -994,6 +994,21 @@ impl Live {
         }
     }
 
+    /// The files an edit leaves on a post: the `kept` ones, then the server
+    /// ids of the `uploads` it added, which leave the edit box with it.
+    pub fn edit_files(
+        &mut self,
+        kept: Option<Vec<String>>,
+        uploads: &[SharedString],
+    ) -> Option<Vec<String>> {
+        if uploads.is_empty() {
+            return kept;
+        }
+        let mut files = kept.unwrap_or_default();
+        files.extend(self.take_files(uploads).0);
+        Some(files)
+    }
+
     /// The tray files a post carries, as server ids and, for files queued
     /// while offline, local paths for the outbox to upload (#194); they
     /// leave the tray with it.
