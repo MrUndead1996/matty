@@ -1903,7 +1903,7 @@ impl PostHost for ChannelView {
         };
         self.select_post(&id, window, cx);
         let delete_others = self.model.as_ref().is_some_and(|model| model.delete_others);
-        let mut items = post_row::file_items(&cx.entity().downgrade(), &file, cx);
+        let mut items = post_row::file_items(&cx.entity().downgrade(), &file, &post.files, cx);
         items.extend(Self::context_items_for(&post, self.away, delete_others, cx));
         self.open_menu(items, at, window, cx);
     }

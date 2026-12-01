@@ -804,11 +804,13 @@ pub(crate) fn link_items<H: PostHost>(view: &WeakEntity<H>, url: &SharedString) 
     items
 }
 
-/// The first entries of a file's right-click menu: Download, and Copy
-/// public link where the server allows them.
+/// The first entries of a file's right-click menu: Download, Copy image
+/// for a shown image, as the desktop app's image menu has, and Copy public
+/// link where the server allows them.
 pub(crate) fn file_items<H: PostHost>(
     view: &WeakEntity<H>,
     file: &SharedString,
+    files: &[crate::attachments::PostFile],
     cx: &App,
 ) -> Vec<MenuItem> {
     let download = {
@@ -823,6 +825,24 @@ pub(crate) fn file_items<H: PostHost>(
         })
     };
     let mut items = vec![download];
+    let image = files
+        .iter()
+        .find(|shown| shown.id == *file)
+        .and_then(|shown| match &shown.preview {
+            Some(crate::attachments::UploadSource::Image(image)) => Some(image.clone()),
+            _ => None,
+        });
+    if let Some(image) = image {
+        items.push(
+            MenuItem::new(
+                gpui_kit::ElementId::Name(format!("{}.file.copy-image", H::PREFIX).into()),
+                t!("chan-copy-image"),
+            )
+            .on_click(move |_, _, cx| {
+                cx.write_to_clipboard(gpui_kit::ClipboardItem::new_image(&image));
+            }),
+        );
+    }
     if crate::priority::Features::read(cx).public_links {
         let (view, file) = (view.clone(), file.clone());
         items.push(

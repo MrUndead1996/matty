@@ -910,7 +910,7 @@ impl PostHost for RightPaneView {
             _ => false,
         };
         let view = cx.entity().downgrade();
-        let mut items = crate::post_row::file_items(&view, &file, cx);
+        let mut items = crate::post_row::file_items(&view, &file, &post.files, cx);
         items.extend(Self::thread_items_for(
             &view,
             &post,
