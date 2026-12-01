@@ -1464,9 +1464,14 @@ impl PopOutView {
             ChannelEvent::ToggleFollow { post, following } => {
                 return live.follow_thread(post, *following);
             }
-            ChannelEvent::SaveEdit { post, text } => matty_sync::Command::EditPost {
+            ChannelEvent::SaveEdit {
+                post,
+                text,
+                file_ids,
+            } => matty_sync::Command::EditPost {
                 post_id: post.to_string(),
                 message: text.to_string(),
+                file_ids: file_ids.clone(),
             },
             ChannelEvent::Delete(post) => matty_sync::Command::DeletePost {
                 post_id: post.to_string(),
@@ -1687,9 +1692,14 @@ impl PopOutView {
                 post_id: post.to_string(),
                 emoji_name: crate::transcript::emoji_name(emoji),
             },
-            RightPaneEvent::SaveEdit { post, text } => matty_sync::Command::EditPost {
+            RightPaneEvent::SaveEdit {
+                post,
+                text,
+                file_ids,
+            } => matty_sync::Command::EditPost {
                 post_id: post.to_string(),
                 message: text.to_string(),
+                file_ids: file_ids.clone(),
             },
             RightPaneEvent::Delete(post) => matty_sync::Command::DeletePost {
                 post_id: post.to_string(),

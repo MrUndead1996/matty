@@ -47,6 +47,7 @@ async fn a_post_is_sent_edited_and_deleted() {
     engine.send(Command::EditPost {
         post_id: sent.id.clone(),
         message: "writes: edited".into(),
+        file_ids: None,
     });
     engine
         .open(&channel_id, |posts| {

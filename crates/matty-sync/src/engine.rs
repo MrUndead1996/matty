@@ -396,6 +396,9 @@ pub enum Command {
         post_id: String,
         /// The new text.
         message: String,
+        /// The files it keeps, when the edit removed some; None leaves
+        /// them alone. Ignored for a post still in the outbox.
+        file_ids: Option<Vec<String>>,
     },
     /// Deletes a sent post. A post waiting in the outbox is discarded, and
     /// one on its way is refused like [`Command::EditPost`].
@@ -2426,7 +2429,11 @@ impl Engine {
                         outbox::discard(&tx, &pending_post_id, dirty)?;
                     }
                 }
-                Message::Command(Command::EditPost { post_id, message }) => {
+                Message::Command(Command::EditPost {
+                    post_id,
+                    message,
+                    file_ids,
+                }) => {
                     match queue::get(&tx, &post_id)? {
                         // Still on its way: the server may already have
                         // it, so the view goes back to what is stored.
@@ -2441,7 +2448,11 @@ impl Engine {
                             queue::edit(&tx, &post_id, &message)?;
                             outbox::touch(&outgoing, dirty);
                         }
-                        None => writes.push(Write::Edit { post_id, message }),
+                        None => writes.push(Write::Edit {
+                            post_id,
+                            message,
+                            file_ids,
+                        }),
                     }
                 }
                 Message::Command(Command::DeletePost { post_id }) => {

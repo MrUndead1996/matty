@@ -507,6 +507,8 @@ pub enum RightPaneEvent {
     SaveEdit {
         post: SharedString,
         text: SharedString,
+        /// The files it keeps, when the edit removed some.
+        file_ids: Option<Vec<String>>,
     },
     /// The user discarded a reply the server never got; the row is
     /// already gone and sync drops it from the outbox (#195).
@@ -749,13 +751,12 @@ pub struct RightPaneView {
     _subscriptions: Vec<gpui_kit::Subscription>,
 }
 
-/// An open reply editor's composer and height cap, for `post_row`.
-type ReplyEditor = (Entity<ComposerState>, gpui_kit::Pixels);
-
 /// A reply open in its in-place editor.
 struct ReplyEdit {
     post: SharedString,
     composer: Entity<ComposerState>,
+    /// Files taken off the reply, which go when the edit is saved.
+    removed: Vec<SharedString>,
     _subscription: gpui_kit::Subscription,
 }
 
@@ -977,6 +978,14 @@ impl PostHost for RightPaneView {
 
     fn save_post_edit(&mut self, text: SharedString, window: &mut Window, cx: &mut Context<Self>) {
         self.save_edit(text, window, cx);
+    }
+
+    fn remove_edit_file(&mut self, file: SharedString, cx: &mut Context<Self>) {
+        if let Some(editing) = self.editing.as_mut() {
+            editing.removed.push(file);
+            self.list.update(cx, |list, cx| list.remeasure(cx));
+            cx.notify();
+        }
     }
 }
 
@@ -1991,6 +2000,7 @@ impl RightPaneView {
         self.editing = Some(ReplyEdit {
             post: id,
             composer,
+            removed: Vec::new(),
             _subscription: subscription,
         });
         self.list.update(cx, |list, cx| list.remeasure(cx));
@@ -2013,10 +2023,15 @@ impl RightPaneView {
             return;
         };
         let id = editing.post.clone();
+        let removed = editing.removed.clone();
         let body: SharedString = text.trim().to_string().into();
-        let unchanged = self.reply_post(&id).is_none_or(|post| post.body == body);
-        if body.is_empty() {
-            // Emptying a message asks to delete it, as the webapp does.
+        let stored = self.reply_post(&id);
+        let unchanged = stored.is_none_or(|post| post.body == body) && removed.is_empty();
+        let files = stored.map_or(&[][..], |post| post.files.as_slice());
+        let file_ids = crate::post_row::kept_files(files, &removed);
+        if body.is_empty() && crate::post_row::left_after(files, &removed) == 0 {
+            // Emptying a message, files and all, asks to delete it, as the
+            // webapp does.
             self.cancel_edit(window, cx);
             self.ask_discard(id, window, cx);
             return;
@@ -2037,6 +2052,7 @@ impl RightPaneView {
             &id,
             |post| {
                 post.body = body.clone();
+                post.files.retain(|file| !removed.contains(&file.id));
                 post.edited = post.status == PostStatus::Sent;
             },
             cx,
@@ -2044,6 +2060,7 @@ impl RightPaneView {
         cx.emit(RightPaneEvent::SaveEdit {
             post: id,
             text: body,
+            file_ids,
         });
         self.cancel_edit(window, cx);
     }
@@ -3322,7 +3339,7 @@ impl RightPaneView {
         highlight: MessageHighlight,
         (away, editor, menus, in_thread): (
             bool,
-            Option<&ReplyEditor>,
+            Option<&crate::post_row::EditBox>,
             Option<&crate::interactive::Menus>,
             bool,
         ),
@@ -3454,7 +3471,11 @@ impl RightPaneView {
         let editing = self.editing.as_ref().map(|editing| {
             (
                 editing.post.clone(),
-                (editing.composer.clone(), self.composer_cap),
+                crate::post_row::EditBox {
+                    composer: editing.composer.clone(),
+                    cap: self.composer_cap,
+                    removed: editing.removed.clone(),
+                },
             )
         });
         let menus = self.action_menus.clone();
@@ -6188,6 +6209,7 @@ mod tests {
                 RightPaneEvent::SaveEdit {
                     post: "me:2".into(),
                     text: "Pushing the fix tonight.".into(),
+                    file_ids: None,
                 },
                 RightPaneEvent::Discard("me:1".into()),
             ]

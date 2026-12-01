@@ -327,18 +327,19 @@ pub(crate) fn edit_composer(
     composer
 }
 
-/// The in-place editor for a post: its composer, the key hint and the
+/// The in-place editor for a post: its composer, its files, the key hint and the
 /// Cancel and Save buttons. `prefix` scopes the button ids.
 pub(crate) fn post_editor(
     prefix: &str,
-    composer: &Entity<ComposerState>,
-    cap: Pixels,
+    editor: &crate::post_row::EditBox,
+    files: Vec<crate::ui::attachment::Attachment>,
     emoji: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut App) + 'static,
     cancel: impl Fn(&mut Window, &mut App) + 'static,
     save: impl Fn(SharedString, &mut Window, &mut App) + 'static,
     cx: &App,
 ) -> gpui_kit::Div {
     let theme = UiTheme::read(cx).clone();
+    let (composer, cap) = (&editor.composer, editor.cap);
     let text = composer.clone();
     div()
         .flex()
@@ -386,6 +387,15 @@ pub(crate) fn post_editor(
                 .max_height(cap)
                 .rounded(theme.radius.md),
         )
+        // The post's files, each removable, under the text as in
+        // Mattermost's edit box.
+        .children((!files.is_empty()).then(|| {
+            crate::ui::attachment::attachment_group(
+                gpui_kit::ElementId::Name(format!("{prefix}.files").into()),
+                files,
+                cx,
+            )
+        }))
         .child(
             div()
                 .flex()
@@ -1378,6 +1388,8 @@ pub enum ChannelEvent {
     SaveEdit {
         post: SharedString,
         text: SharedString,
+        /// The files it keeps, when the edit removed some.
+        file_ids: Option<Vec<String>>,
     },
     /// The user confirmed deleting their post; the view already removed it.
     Delete(SharedString),
@@ -1467,6 +1479,8 @@ pub enum ChannelEvent {
 struct Editing {
     post: SharedString,
     composer: Entity<ComposerState>,
+    /// Files taken off the post, which go when the edit is saved.
+    removed: Vec<SharedString>,
     _subscription: gpui_kit::Subscription,
 }
 
@@ -1877,6 +1891,14 @@ impl PostHost for ChannelView {
 
     fn save_post_edit(&mut self, text: SharedString, window: &mut Window, cx: &mut Context<Self>) {
         self.save_edit(text, window, cx);
+    }
+
+    fn remove_edit_file(&mut self, file: SharedString, cx: &mut Context<Self>) {
+        if let Some(editing) = self.editing.as_mut() {
+            editing.removed.push(file);
+            self.list.update(cx, |list, cx| list.remeasure(cx));
+            cx.notify();
+        }
     }
 }
 
@@ -3797,6 +3819,7 @@ impl ChannelView {
         self.editing = Some(Editing {
             post: id,
             composer,
+            removed: Vec::new(),
             _subscription: subscription,
         });
         self.list.update(cx, |list, cx| {
@@ -3824,14 +3847,18 @@ impl ChannelView {
             return;
         };
         let id = editing.post.clone();
+        let removed = editing.removed.clone();
         let body: SharedString = text.trim().to_string().into();
-        let unchanged = self
+        let stored = self
             .model
             .as_ref()
-            .and_then(|model| model.posts.iter().find(|post| post.id == id))
-            .is_none_or(|post| post.body == body);
-        if body.is_empty() {
-            // Emptying a message asks to delete it, as the webapp does.
+            .and_then(|model| model.posts.iter().find(|post| post.id == id));
+        let unchanged = stored.is_none_or(|post| post.body == body) && removed.is_empty();
+        let files = stored.map_or(&[][..], |post| post.files.as_slice());
+        let file_ids = crate::post_row::kept_files(files, &removed);
+        if body.is_empty() && crate::post_row::left_after(files, &removed) == 0 {
+            // Emptying a message, files and all, asks to delete it, as the
+            // webapp does.
             self.cancel_edit(window, cx);
             self.ask_delete(id, window, cx);
             return;
@@ -3852,6 +3879,7 @@ impl ChannelView {
             &id,
             |post| {
                 post.body = body.clone();
+                post.files.retain(|file| !removed.contains(&file.id));
                 // A waiting send just goes with the new text.
                 post.edited = post.status == PostStatus::Sent;
             },
@@ -3860,6 +3888,7 @@ impl ChannelView {
         cx.emit(ChannelEvent::SaveEdit {
             post: id,
             text: body,
+            file_ids,
         });
         self.cancel_edit(window, cx);
     }
@@ -5712,7 +5741,7 @@ impl ChannelView {
     fn post_row(
         post: &Post,
         profile: Option<&UserProfile>,
-        editor: Option<&(Entity<ComposerState>, Pixels)>,
+        editor: Option<&crate::post_row::EditBox>,
         highlight: MessageHighlight,
         (away, previews_collapsed, profile_card): (bool, bool, usize),
         menus: &crate::interactive::Menus,
@@ -6148,7 +6177,11 @@ impl ChannelView {
                                 .editing
                                 .as_ref()
                                 .filter(|editing| editing.post == post.id)
-                                .map(|editing| (editing.composer.clone(), this.composer_cap));
+                                .map(|editing| crate::post_row::EditBox {
+                                    composer: editing.composer.clone(),
+                                    cap: this.composer_cap,
+                                    removed: editing.removed.clone(),
+                                });
                             let highlight = this.row_highlight(index, post);
                             let away = this.away;
                             let previews_collapsed = SettingsStore::global(cx)
@@ -7710,6 +7743,105 @@ mod tests {
         assert_eq!(*asked.borrow(), ["gr"]);
     }
 
+    /// Mattermost's edit box takes files off a sent message: the save
+    /// sends the ones kept, and taking the last file off an emptied
+    /// message asks to delete it.
+    #[gpui_kit::test]
+    fn editing_removes_a_posts_files(cx: &mut gpui_kit::TestAppContext) {
+        cx.update(|cx| {
+            crate::ui::theme::init(cx);
+            crate::settings::SettingsStore::init(None, cx);
+        });
+        let file = |id: &str| crate::attachments::PostFile {
+            id: id.to_owned().into(),
+            name: format!("{id}.pdf").into(),
+            size: 10,
+            preview: None,
+            width: 0,
+            height: 0,
+            missing: false,
+        };
+        let two = Post {
+            mine: true,
+            body: "Notes attached.".into(),
+            files: vec![file("f1"), file("f2")],
+            ..post("me:1", "Today")
+        };
+        let one = Post {
+            mine: true,
+            body: "".into(),
+            files: vec![file("f3")],
+            ..post("me:2", "Today")
+        };
+        let model = ChannelModel {
+            purpose: None,
+            created: None,
+            person: None,
+            offline: false,
+            archived: false,
+            deactivated: false,
+            loading: false,
+            max_post_size: DEFAULT_MAX_POST_SIZE,
+            profiles: vec![],
+            typing: vec![],
+            notifications: ChannelNotifications::default(),
+            id: "c".into(),
+            name: "c".into(),
+            kind: ChannelKind::Public,
+            header: None,
+            members: 1,
+            pinned: 0,
+            files: 0,
+            favorite: false,
+            muted: false,
+            posts: vec![two, one],
+            first_unread: None,
+            rights: crate::channel::ChannelRights::default(),
+            delete_others: false,
+            admins: Vec::new(),
+        };
+        let window = cx.add_window(|window, cx| ChannelView::new(Some(model), "me", window, cx));
+        let view = window.root(cx).unwrap();
+        let events = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        cx.update(|cx| {
+            let events = events.clone();
+            cx.subscribe(&view, move |_, event: &ChannelEvent, _| {
+                if let ChannelEvent::SaveEdit { .. } = event {
+                    events.borrow_mut().push(event.clone());
+                }
+            })
+            .detach();
+        });
+        let mut cx = gpui_kit::VisualTestContext::from_window(window.into(), cx);
+        cx.update(|window, cx| {
+            view.update(cx, |view, cx| {
+                view.set_away(false, cx);
+                view.start_edit("me:1".into(), window, cx);
+                view.remove_edit_file("f1".into(), cx);
+                view.save_edit("Notes attached.".into(), window, cx);
+                let files: Vec<_> = view.model.as_ref().unwrap().posts[0]
+                    .files
+                    .iter()
+                    .map(|file| file.id.to_string())
+                    .collect();
+                assert_eq!(files, ["f2"]);
+
+                view.start_edit("me:2".into(), window, cx);
+                view.remove_edit_file("f3".into(), cx);
+                view.save_edit("".into(), window, cx);
+                assert_eq!(view.deleting.as_deref(), Some("me:2"));
+            })
+        });
+        assert_eq!(
+            *events.borrow(),
+            [ChannelEvent::SaveEdit {
+                post: "me:1".into(),
+                text: "Notes attached.".into(),
+                file_ids: Some(vec!["f2".to_owned()]),
+            }]
+        );
+    }
+
     /// #195: a message queued while offline is edited in place, unmarked,
     /// or discarded, before it sends.
     #[gpui_kit::test]
@@ -7818,6 +7950,7 @@ mod tests {
                 ChannelEvent::SaveEdit {
                     post: "me:1".into(),
                     text: "Pushing the fix tonight.".into(),
+                    file_ids: None,
                 },
                 ChannelEvent::Discard("me:1".into()),
             ]

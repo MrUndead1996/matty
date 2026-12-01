@@ -1088,11 +1088,16 @@ impl MainWindow {
                         });
                     }
                 }
-                ChannelEvent::SaveEdit { post, text } => {
+                ChannelEvent::SaveEdit {
+                    post,
+                    text,
+                    file_ids,
+                } => {
                     if let Some(live) = &this.live {
                         live.send(matty_sync::Command::EditPost {
                             post_id: post.to_string(),
                             message: text.to_string(),
+                            file_ids: file_ids.clone(),
                         });
                     }
                 }
@@ -3948,6 +3953,7 @@ impl MainWindow {
                     live.send(matty_sync::Command::EditPost {
                         post_id: post.to_string(),
                         message: text.to_string(),
+                        file_ids: None,
                     });
                     live.show_edit_history(post);
                 }
@@ -4097,11 +4103,16 @@ impl MainWindow {
                     });
                 }
             }
-            RightPaneEvent::SaveEdit { post, text } => {
+            RightPaneEvent::SaveEdit {
+                post,
+                text,
+                file_ids,
+            } => {
                 if let Some(live) = &self.live {
                     live.send(matty_sync::Command::EditPost {
                         post_id: post.to_string(),
                         message: text.to_string(),
+                        file_ids: file_ids.clone(),
                     });
                 }
             }

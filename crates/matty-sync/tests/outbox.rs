@@ -101,6 +101,7 @@ async fn a_send_on_its_way_cannot_be_edited_or_discarded() {
     sync.send(Command::EditPost {
         post_id: "me:1".into(),
         message: "changed".into(),
+        file_ids: None,
     });
     sync.send(Command::Discard {
         pending_post_id: "me:1".into(),
@@ -131,6 +132,7 @@ async fn a_send_on_its_way_cannot_be_edited_or_discarded() {
     sync.send(Command::EditPost {
         post_id: "server1".into(),
         message: "changed".into(),
+        file_ids: None,
     });
     next(&changes, |c| {
         matches!(c, ChangeSet::Posts { posts, .. } if posts.first().is_some_and(|p| p.message == "changed"))
@@ -156,6 +158,7 @@ async fn a_waiting_send_can_be_edited_or_discarded() {
     sync.send(Command::EditPost {
         post_id: "me:2".into(),
         message: "second, fixed".into(),
+        file_ids: None,
     });
     sync.send(Command::Discard {
         pending_post_id: "me:3".into(),

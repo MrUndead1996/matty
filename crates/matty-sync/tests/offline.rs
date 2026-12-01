@@ -140,6 +140,7 @@ async fn offline_the_cache_answers_and_server_commands_are_refused() {
             Command::EditPost {
                 post_id: "p1".into(),
                 message: "changed".into(),
+                file_ids: None,
             },
             "edit",
         ),
@@ -206,6 +207,7 @@ async fn a_dropped_network_reads_as_offline_and_listings_fall_back_to_the_cache(
     sync.send(Command::EditPost {
         post_id: "p1".into(),
         message: "changed".into(),
+        file_ids: None,
     });
     let change = next(&changes, |c| matches!(c, ChangeSet::Failed(_))).await;
     assert_eq!(refused(&change), Some("edit"));

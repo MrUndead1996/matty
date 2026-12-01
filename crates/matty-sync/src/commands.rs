@@ -42,6 +42,7 @@ pub(crate) enum Write {
     Edit {
         post_id: String,
         message: String,
+        file_ids: Option<Vec<String>>,
     },
     Delete {
         post_id: String,
@@ -641,9 +642,14 @@ pub(crate) async fn run(
     let target = write.target(&user_id);
     let outcome: Result<Option<Loaded>, ApiError> = async {
         Ok(match write {
-            Write::Edit { post_id, message } => {
+            Write::Edit {
+                post_id,
+                message,
+                file_ids,
+            } => {
                 let patch = PostPatch {
                     message: Some(message),
+                    file_ids,
                     ..PostPatch::default()
                 };
                 Some(Loaded::Edited(Box::new(

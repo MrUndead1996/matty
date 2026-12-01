@@ -3,6 +3,7 @@
 //! what a row's controls do there; [`post_message`] builds the row and
 //! [`hover_actions`] its toolbar, so the panes can't drift apart again.
 
+use crate::attachments::PostFile;
 use std::rc::Rc;
 
 use gpui_icons::LucideIcon;
@@ -20,6 +21,7 @@ use crate::style;
 use crate::t;
 use crate::ui::menu::MenuItem;
 use crate::ui::{
+    attachment::{Attachment, AttachmentStatus},
     button::{Button, ButtonSize, ButtonVariant},
     composer::ComposerState,
     embed::MessageEmbed,
@@ -129,6 +131,37 @@ pub(crate) trait PostHost: Sized + 'static {
     fn cancel_post_edit(&mut self, window: &mut Window, cx: &mut Context<Self>);
     /// Saves the inline editor's text.
     fn save_post_edit(&mut self, text: SharedString, window: &mut Window, cx: &mut Context<Self>);
+    /// Takes `file` off the post being edited; it goes when the edit is
+    /// saved, as in Mattermost's edit box.
+    fn remove_edit_file(&mut self, file: SharedString, cx: &mut Context<Self>);
+}
+
+/// The ids of the files an edit keeps, when it removed any; None leaves
+/// the post's files alone.
+pub(crate) fn kept_files(files: &[PostFile], removed: &[SharedString]) -> Option<Vec<String>> {
+    (!removed.is_empty()).then(|| {
+        files
+            .iter()
+            .filter(|file| !removed.contains(&file.id))
+            .map(|file| file.id.to_string())
+            .collect()
+    })
+}
+
+/// How many of `files` an edit leaves on the post.
+pub(crate) fn left_after(files: &[PostFile], removed: &[SharedString]) -> usize {
+    files
+        .iter()
+        .filter(|file| !removed.contains(&file.id))
+        .count()
+}
+
+/// A row's inline editor: its composer, the composer's height cap and the
+/// files the edit has taken off the post so far.
+pub(crate) struct EditBox {
+    pub composer: Entity<ComposerState>,
+    pub cap: Pixels,
+    pub removed: Vec<SharedString>,
 }
 
 /// What differs between rows, beyond the post itself.
@@ -142,7 +175,7 @@ pub(crate) struct RowParts<'a> {
     /// Replaces the author's plain name, as the channel's profile card does.
     pub author: Option<AnyElement>,
     /// The inline editor while the post is being edited.
-    pub editor: Option<&'a (Entity<ComposerState>, Pixels)>,
+    pub editor: Option<&'a EditBox>,
     /// Shown above the text, as the channel's "replying to" line.
     pub above_body: Option<AnyElement>,
     /// The attachment menus and whether link previews are collapsed;
@@ -283,7 +316,8 @@ pub(crate) fn post_message<H: PostHost>(
     if let Some((menus, collapsed)) = parts.embeds.filter(|_| !post.embeds.is_empty()) {
         row = row.child(embeds(view, post, menus, collapsed, cx));
     }
-    if !post.files.is_empty() {
+    // While editing, the files are in the edit box, where they can go.
+    if !post.files.is_empty() && parts.editor.is_none() {
         let (image_view, image_post) = (view.clone(), post.clone());
         let file_view = view.clone();
         let (menu_view, menu_post) = (view.clone(), id.clone());
@@ -313,17 +347,47 @@ pub(crate) fn post_message<H: PostHost>(
 fn body<H: PostHost>(
     view: &WeakEntity<H>,
     post: &Post,
-    editor: Option<&(Entity<ComposerState>, Pixels)>,
+    editor: Option<&EditBox>,
     cx: &App,
 ) -> AnyElement {
     let id = &post.id;
-    if let Some((composer, cap)) = editor {
+    if let Some(editor) = editor {
         let (cancel, save, emoji) = (view.clone(), view.clone(), view.clone());
         let emoji_id = id.clone();
+        let prefix = format!("{}.edit", H::PREFIX);
+        // Only a sent post's files can go: a waiting one is sent as queued.
+        let removable = post.status == PostStatus::Sent;
+        let files = post
+            .files
+            .iter()
+            .filter(|file| !editor.removed.contains(&file.id))
+            .map(|file| {
+                let remove = view.clone();
+                let file_id = file.id.clone();
+                let mut chip = Attachment::new(
+                    gpui_kit::ElementId::Name(format!("{prefix}.file.{}", file.id).into()),
+                    file.name.clone(),
+                )
+                .meta(file.meta())
+                .icon(crate::attachments::icon_for(&file.name))
+                .status(AttachmentStatus::Ready);
+                if removable {
+                    chip = chip.on_remove(move |_, _, cx| {
+                        with(&remove, cx, |this, cx| {
+                            this.remove_edit_file(file_id.clone(), cx)
+                        })
+                    });
+                }
+                if let Some(image) = file.image() {
+                    chip = chip.image(image);
+                }
+                chip
+            })
+            .collect();
         return post_editor(
-            &format!("{}.edit", H::PREFIX),
-            composer,
-            *cap,
+            &prefix,
+            editor,
+            files,
             move |event, _, cx| {
                 let at = pointer(event);
                 with(&emoji, cx, |this, cx| {
