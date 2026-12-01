@@ -277,6 +277,23 @@ impl BrowseView {
                                         .text_color(muted)
                                         .child(members),
                                 )
+                            })
+                            .when(channel.joined && !channel.archived, |row| {
+                                row.child(
+                                    div()
+                                        .flex_shrink_0()
+                                        .flex()
+                                        .items_center()
+                                        .gap(theme.space(0.5))
+                                        .type_style(style::META, &theme)
+                                        .text_color(theme.colors.success)
+                                        .child(
+                                            lucide(LucideIcon::Check)
+                                                .size(scaled(&theme, metrics::ICON_SMALL))
+                                                .text_color(theme.colors.success),
+                                        )
+                                        .child(t!("browse-joined")),
+                                )
                             }),
                     )
                     .children(channel.purpose.clone().map(|purpose| {

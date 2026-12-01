@@ -81,5 +81,6 @@ browse-filter-public = Public
 browse-filter-private = Private
 browse-filter-archived = Archived
 browse-hide-joined = Hide joined channels
+browse-joined = Joined
 browse-all-joined = You're in every channel here.
 browse-none = No channels here.
