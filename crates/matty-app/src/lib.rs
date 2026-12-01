@@ -696,7 +696,9 @@ fn open_main_window(cx: &mut App) {
     let opened = if perf::enabled() {
         cx.open_window(options, |window, cx| {
             apply_theme(window, cx);
+            let started = web_time::Instant::now();
             let main = cx.new(|cx| main_window::MainWindow::new(window, cx));
+            perf::main_window_built(started);
             track_main_window(&main, window, cx);
             #[cfg(feature = "gpui-profiler")]
             perf::start_gpui_profile(window, cx);

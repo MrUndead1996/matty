@@ -42,17 +42,22 @@ impl MainWindow {
         if self.start_live(account, window, cx) {
             return true;
         }
-        if let Some(live) = &self.live {
+        let opens_on = self
+            .settings
+            .read(cx)
+            .get()
+            .opens_on
+            .get(&account.data_key())
+            .cloned();
+        if let Some(live) = &mut self.live {
+            // Opened before the cached sidebar is published, so its cached
+            // posts come with it, not a round trip later (#791).
+            if let Some(channel_id) = &opens_on {
+                live.open_early(channel_id.clone());
+            }
             live.send(matty_sync::Command::Connect {
                 client: client.with_token(token),
             });
-            let opens_on = self
-                .settings
-                .read(cx)
-                .get()
-                .opens_on
-                .get(&account.data_key())
-                .cloned();
             if let Some(channel_id) = opens_on {
                 live.send(matty_sync::Command::Prefetch { channel_id });
             }

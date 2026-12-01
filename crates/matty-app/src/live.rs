@@ -66,6 +66,9 @@ pub struct Live {
     /// The channel on screen and its latest posts snapshot.
     open: Option<ChannelRow>,
     posts: Option<Arc<[matty_api::models::Post]>>,
+    /// The channel asked for at launch, before the sidebar has its row
+    /// ([`Self::open_early`]), and what sync has sent of it so far.
+    early: Option<Early>,
     max_post_size: Option<usize>,
     /// The thread in the right pane: its root, and its posts once sync
     /// has published them (root first).
@@ -785,6 +788,17 @@ fn patch(old: &[Post], new: &[Post]) -> Option<ChannelUpdate> {
     })
 }
 
+/// The channel the window will open at launch, opened in sync before its
+/// sidebar row is known (#791): its cached posts, row and counts wait
+/// here, so the frame that draws the first sidebar draws the messages too.
+#[derive(Default)]
+struct Early {
+    channel_id: String,
+    posts: Option<Arc<[matty_api::models::Post]>>,
+    channel: Option<(Arc<Channel>, Option<Arc<ChannelMember>>)>,
+    stats: Option<Arc<ChannelStats>>,
+}
+
 impl Live {
     /// Starts sync over the database at `path` and returns it with the
     /// change sets to apply.
@@ -842,6 +856,7 @@ impl Live {
                 users: HashMap::new(),
                 open: None,
                 posts: None,
+                early: None,
                 max_post_size: None,
                 thread: None,
                 thread_pages: (false, false),
@@ -1004,6 +1019,17 @@ impl Live {
                 channel_id: old.id.to_string(),
             });
         }
+        let early = self.early.take();
+        let early = match early {
+            Some(early) if early.channel_id == row.id.as_ref() => Some(early),
+            Some(early) => {
+                self.send(Command::CloseChannel {
+                    channel_id: early.channel_id,
+                });
+                None
+            }
+            None => None,
+        };
         self.send(Command::OpenChannel {
             channel_id: row.id.to_string(),
         });
@@ -1027,8 +1053,57 @@ impl Live {
             .filter(|channel| channel.unreads.is_unread() && channel.last_viewed_at > 0)
             .map(|channel| channel.last_viewed_at);
         self.shown_unread = None;
+        if let Some(early) = early {
+            self.posts = early.posts;
+            if let Some((channel, member)) = early.channel {
+                self.channel = Some(channel);
+                self.member = member;
+            }
+            self.stats = early.stats;
+        }
         self.open = Some(row);
         self.channel_model().expect("a channel is open")
+    }
+
+    /// Opens `channel_id` in sync before the sidebar that lists it has
+    /// come, as at launch, where the window knows the channel it opened on
+    /// last time (#791). Sync sends its cached posts in the same batch as
+    /// the cached sidebar, or before it; [`Self::open`] for that channel
+    /// shows them at once, with no round trip to sync between the frame
+    /// that draws the sidebar and the one that draws the messages. Opening
+    /// another channel instead closes this one.
+    pub fn open_early(&mut self, channel_id: String) {
+        if self.open.is_some() || self.early.is_some() {
+            return;
+        }
+        self.send(Command::OpenChannel {
+            channel_id: channel_id.clone(),
+        });
+        self.early = Some(Early {
+            channel_id,
+            ..Early::default()
+        });
+    }
+
+    /// Keeps what sync sent of the channel [`Self::open_early`] asked
+    /// for, until the window opens it. `true` when `change` was that.
+    fn keep_early(&mut self, change: &ChangeSet) -> bool {
+        let Some(early) = &mut self.early else {
+            return false;
+        };
+        match change {
+            ChangeSet::Posts { channel_id, posts } if *channel_id == early.channel_id => {
+                early.posts = Some(posts.clone());
+            }
+            ChangeSet::Channel { channel, member } if channel.id == early.channel_id => {
+                early.channel = Some((channel.clone(), member.clone()));
+            }
+            ChangeSet::Stats(stats) if stats.channel_id == early.channel_id => {
+                early.stats = Some(stats.clone());
+            }
+            _ => return false,
+        }
+        true
     }
 
     /// The open channel's view change for the latest posts: the first
@@ -2801,6 +2876,9 @@ impl Live {
     /// Folds in one change set.
     pub fn apply(&mut self, change: &ChangeSet) -> Update {
         let mut update = Update::default();
+        if self.keep_early(change) {
+            return update;
+        }
         if self.apply_extra(change, &mut update) || self.apply_membership(change, &mut update) {
             return update;
         }
@@ -6276,6 +6354,41 @@ mod tests {
         );
         assert_eq!(live.apply(&outbox("c1", &[None, None])).queued, None);
         assert_eq!(live.apply(&outbox("c1", &[])).queued, Some(1));
+    }
+
+    #[test]
+    fn the_launch_channel_opens_with_the_posts_sync_sent_before_its_row() {
+        let mut live = live();
+        live.open_early("c1".into());
+        let posts = ChangeSet::Posts {
+            channel_id: "c1".into(),
+            posts: Arc::from(vec![matty_api::models::Post {
+                id: "p1".into(),
+                user_id: "ada".into(),
+                message: "hello".into(),
+                ..Default::default()
+            }]),
+        };
+        assert_eq!(live.apply(&posts).channel, None);
+        let model = live.open(ChannelRow::new("c1", "town", ChannelKind::Public));
+        assert!(!model.loading);
+        assert_eq!(model.posts.len(), 1);
+    }
+
+    #[test]
+    fn opening_another_channel_than_the_launch_one_drops_it() {
+        let mut live = live();
+        live.open_early("c1".into());
+        live.apply(&ChangeSet::Posts {
+            channel_id: "c1".into(),
+            posts: Arc::from(vec![matty_api::models::Post {
+                id: "p1".into(),
+                ..Default::default()
+            }]),
+        });
+        let model = live.open(ChannelRow::new("c2", "other", ChannelKind::Public));
+        assert!(model.loading);
+        assert!(live.early.is_none());
     }
 
     #[test]

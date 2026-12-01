@@ -24,6 +24,12 @@
 //!   came from the server. A channel with no messages logs no switch.
 //! - `key_to_glyph`: from a key press that changed the composer's text to the
 //!   end of the frame that draws the change.
+//! - `ready`: the end of the first frame that draws the opening channel's
+//!   messages, from the log opening (#791).
+//! - `switcher`: from the key or click that opened the quick switcher to the
+//!   end of the frame that draws it; `first` is true for the first opening
+//!   (#793).
+//! - `main_window`: how long building the main window's views took (#791).
 
 use std::collections::HashSet;
 use std::fs::File;
@@ -83,6 +89,20 @@ struct State<W: Write> {
     /// Channels shown so far, whose posts sync has stored.
     seen: HashSet<String>,
     switch: Option<Switch>,
+    /// The opening channel's messages are in the view; the next frame is
+    /// `ready`.
+    ready: Ready,
+    /// The quick switcher opened since the last frame, and whether it had
+    /// opened before.
+    switcher: Option<(Instant, bool)>,
+    switcher_opens: u64,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Ready {
+    Waiting,
+    Next,
+    Done,
 }
 
 fn ms(from: Instant, to: Instant) -> f64 {
@@ -103,7 +123,20 @@ impl<W: Write> State<W> {
             channel: None,
             seen: HashSet::new(),
             switch: None,
+            ready: Ready::Waiting,
+            switcher: None,
+            switcher_opens: 0,
         }
+    }
+
+    fn switcher_opened(&mut self, now: Instant) {
+        let started = self
+            .last_input
+            .map(|(_, at)| at)
+            .filter(|at| ms(*at, now) < 250.)
+            .unwrap_or(now);
+        self.switcher_opens += 1;
+        self.switcher = Some((started, self.switcher_opens == 1));
     }
 
     fn write(&mut self, line: serde_json::Value) {
@@ -131,6 +164,9 @@ impl<W: Write> State<W> {
             return;
         };
         if self.channel.as_deref() == Some(channel) {
+            if self.ready == Ready::Waiting && !loading && posts > 0 {
+                self.ready = Ready::Next;
+            }
             if let Some(switch) = self.switch.as_mut()
                 && switch.channel == channel
                 && !loading
@@ -139,6 +175,9 @@ impl<W: Write> State<W> {
                 switch.ready = true;
             }
             return;
+        }
+        if self.ready == Ready::Waiting && !loading && posts > 0 {
+            self.ready = Ready::Next;
         }
         let first = self.channel.is_none();
         let seen = !self.seen.insert(channel.to_owned());
@@ -188,6 +227,19 @@ impl<W: Write> State<W> {
         self.write(line);
         if self.frames == 1 {
             self.write(serde_json::json!({ "ev": "first_paint", "t": t, "ms": t }));
+        }
+        if self.ready == Ready::Next {
+            self.ready = Ready::Done;
+            self.write(serde_json::json!({ "ev": "ready", "t": t, "ms": t }));
+        }
+        if let Some((started, first)) = self.switcher.take() {
+            self.write(serde_json::json!({
+                "ev": "switcher",
+                "t": t,
+                "first": first,
+                "ms": ms(started, now),
+                "frame": ms(start, now),
+            }));
         }
         if let Some(key) = self.glyph.take() {
             let ms = ms(key, now);
@@ -260,6 +312,20 @@ pub fn composer_changed() {
 /// fetched, then the server's posts, appended to it.
 pub fn channel_shown(channel: Option<&str>, loading: bool, posts: usize) {
     with(|state| state.channel_shown(channel, loading, posts, Instant::now()));
+}
+
+/// The quick switcher opened: the next frame ends a `switcher` sample.
+pub fn switcher_opened() {
+    with(|state| state.switcher_opened(Instant::now()));
+}
+
+/// Building the main window's views took `since` until now.
+pub fn main_window_built(since: Instant) {
+    with(|state| {
+        let now = Instant::now();
+        let t = ms(state.opened, now);
+        state.write(serde_json::json!({ "ev": "main_window", "t": t, "ms": ms(since, now) }));
+    });
 }
 
 /// The window root while the log is on: the main window, timed. Its render
@@ -411,6 +477,41 @@ mod tests {
         assert_eq!(frames[1]["idle"], true);
         assert_eq!(frames[1]["idle_frames"], 1);
         assert_eq!(events(&lines, "first_paint").len(), 1);
+    }
+
+    #[test]
+    fn ready_is_the_first_frame_with_the_opening_channels_messages() {
+        let t0 = Instant::now();
+        let mut state = State::new(Vec::new(), t0);
+        state.channel_shown(Some("a"), true, 0, t0);
+        frame(&mut state, t0 + Duration::from_millis(10));
+        state.channel_shown(Some("a"), false, 60, t0 + Duration::from_millis(30));
+        frame(&mut state, t0 + Duration::from_millis(40));
+        state.channel_shown(Some("b"), false, 60, t0 + Duration::from_millis(50));
+        frame(&mut state, t0 + Duration::from_millis(60));
+        let lines = lines(&state);
+        let ready = events(&lines, "ready");
+        assert_eq!(ready.len(), 1);
+        assert_eq!(ready[0]["ms"].as_f64().unwrap().round(), 44.);
+    }
+
+    #[test]
+    fn a_switcher_sample_counts_from_the_key_to_its_frame() {
+        let t0 = Instant::now();
+        let mut state = State::new(Vec::new(), t0);
+        state.input(Input::Key, t0);
+        state.switcher_opened(t0 + Duration::from_millis(1));
+        frame(&mut state, t0 + Duration::from_millis(20));
+        state.input(Input::Key, t0 + Duration::from_millis(100));
+        state.switcher_opened(t0 + Duration::from_millis(101));
+        frame(&mut state, t0 + Duration::from_millis(110));
+        let lines = lines(&state);
+        let opens = events(&lines, "switcher");
+        assert_eq!(opens.len(), 2);
+        assert_eq!(opens[0]["first"], true);
+        assert_eq!(opens[0]["ms"].as_f64().unwrap().round(), 24.);
+        assert_eq!(opens[1]["first"], false);
+        assert_eq!(opens[1]["ms"].as_f64().unwrap().round(), 14.);
     }
 }
 

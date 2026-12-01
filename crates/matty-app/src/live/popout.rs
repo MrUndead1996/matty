@@ -88,6 +88,7 @@ impl Live {
             server: self.server.clone(),
             sections: self.sections.clone(),
             switcher_rows: Default::default(),
+            early: None,
             presence: self.presence.clone(),
             last_active: self.last_active.clone(),
             my_groups: self.my_groups.clone(),

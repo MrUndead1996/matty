@@ -282,6 +282,7 @@ impl Switcher {
             self.refresh(cx);
         }
         self.handle.open(window, cx);
+        crate::perf::switcher_opened();
         // The field takes focus in the frame that mounts the dialog, after
         // the dialog has put focus on itself, so typing that follows Cmd+K
         // at once reaches the field however long that frame takes. Focusing
