@@ -102,6 +102,33 @@ pub fn local_time(zone: &str, clock: crate::settings::ClockFormat) -> Option<Str
     Some(clock.format(now.hour() as u16 * 60 + now.minute() as u16))
 }
 
+/// How far `zone`'s clock runs from the viewer's, as Mattermost's profile
+/// card words it: "5.5 hr ahead", "3 hr behind"; `None` when the two clocks
+/// agree or `zone` is unknown.
+pub fn time_apart(
+    zone: &str,
+    viewer: &jiff::tz::TimeZone,
+    at: jiff::Timestamp,
+) -> Option<SharedString> {
+    let theirs = jiff::tz::TimeZone::get(zone).ok()?.to_offset(at).seconds();
+    let ours = viewer.to_offset(at).seconds();
+    let minutes = (theirs - ours) / 60;
+    if minutes == 0 {
+        return None;
+    }
+    let hours = minutes.unsigned_abs() as f64 / 60.;
+    let hours = if minutes % 60 == 0 {
+        format!("{hours:.0}")
+    } else {
+        format!("{}", (hours * 100.).round() / 100.)
+    };
+    Some(if minutes > 0 {
+        t!("profile-time-ahead", hours = hours)
+    } else {
+        t!("profile-time-behind", hours = hours)
+    })
+}
+
 /// The zone this device is set to, by its IANA name.
 pub fn device_zone() -> Option<String> {
     jiff::tz::TimeZone::system().iana_name().map(str::to_owned)
@@ -437,14 +464,26 @@ fn details(profile: &UserProfile, cx: &App) -> gpui_kit::Div {
             profile
                 .time_zone
                 .as_ref()
-                .and_then(|zone| local_time(zone, crate::settings::ClockFormat::current(cx)))
+                .and_then(|zone| {
+                    let time = local_time(zone, crate::settings::ClockFormat::current(cx))?;
+                    Some(
+                        match time_apart(zone, &crate::clock::zone(), jiff::Timestamp::now()) {
+                            Some(apart) => t!(
+                                "profile-local-time-apart",
+                                time = time,
+                                apart = apart.to_string()
+                            ),
+                            None => t!("profile-local-time", time = time),
+                        },
+                    )
+                })
                 .map(|time| {
                     detail(
                         lucide(LucideIcon::Clock)
                             .size(scaled(&theme, metrics::ICON_SMALL))
                             .text_color(theme.colors.muted_foreground)
                             .into_any_element(),
-                        t!("profile-local-time", time = time).to_string(),
+                        time.to_string(),
                     )
                 }),
         )
@@ -720,5 +759,17 @@ mod tests {
         let time = local_time("UTC", ClockFormat::TwelveHour).unwrap();
         assert!(time.ends_with("AM") || time.ends_with("PM"), "{time}");
         assert_eq!(local_time("Not/AZone", ClockFormat::TwentyFourHour), None);
+    }
+
+    #[test]
+    fn time_apart_reads_like_mattermost() {
+        let utc = jiff::tz::TimeZone::UTC;
+        let at = jiff::Timestamp::from_second(1_790_000_000).unwrap();
+        let apart = |zone| time_apart(zone, &utc, at).map(|apart| apart.to_string());
+        assert_eq!(apart("Asia/Kolkata").as_deref(), Some("5.5 hr ahead"));
+        assert_eq!(apart("Asia/Kathmandu").as_deref(), Some("5.75 hr ahead"));
+        assert_eq!(apart("America/Chicago").as_deref(), Some("5 hr behind"));
+        assert_eq!(apart("Etc/UTC"), None, "same clock");
+        assert_eq!(apart("Not/AZone"), None);
     }
 }

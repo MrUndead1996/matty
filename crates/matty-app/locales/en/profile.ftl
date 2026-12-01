@@ -1,6 +1,10 @@
 ## Profile card and editor (profile.rs, profile_editor.rs)
 
 profile-local-time = { $time } local time
+# The profile card's local time when their clock differs from yours.
+profile-local-time-apart = { $time } local time ({ $apart })
+profile-time-ahead = { $hours } hr ahead
+profile-time-behind = { $hours } hr behind
 profile-last-online-minutes = Last online { $minutes } min ago
 profile-last-online-hours = Last online { $hours } hr ago
 profile-last-online-yesterday = Last online yesterday
