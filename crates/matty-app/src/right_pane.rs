@@ -1292,7 +1292,21 @@ impl RightPaneView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let caption = Self::caption(post, cx);
+        let mut caption = Self::caption(post, cx);
+        // A thread's images say where they were shared, as the channel's
+        // do; a direct or group message's name is only the people in it.
+        if let Some(RightPaneContent::Thread(thread)) = self.content.as_ref()
+            && !thread.direct
+        {
+            caption = format!(
+                "{caption} · {}",
+                t!(
+                    "lightbox-shared-in",
+                    channel = thread.channel_name.to_string()
+                )
+            )
+            .into();
+        }
         let mut items = Vec::new();
         let mut images = Self::file_images(&post.files, &caption, &mut items);
         for embed in &post.embeds {
