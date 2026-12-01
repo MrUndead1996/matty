@@ -1007,6 +1007,10 @@ impl PostHost for RightPaneView {
         cx.notify();
     }
 
+    fn open_edit_history(&mut self, id: SharedString, cx: &mut Context<Self>) {
+        cx.emit(RightPaneEvent::OpenEditHistory(id));
+    }
+
     fn attach_edit_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         crate::attachments::pick_files(window, cx, |this: &mut Self, files, cx| {
             this.add_edit_sources(files, cx)
@@ -2129,7 +2133,7 @@ impl RightPaneView {
         if sent && self.refused_offline("edit", cx) {
             return;
         }
-        // A waiting send just goes with the new text, without "(edited)".
+        // A waiting send just goes with the new text, without "Edited".
         let uploads = added.iter().map(|upload| upload.id.clone()).collect();
         // They go with the edit, so closing the editor doesn't stop them.
         if let Some(editing) = self.editing.as_mut() {

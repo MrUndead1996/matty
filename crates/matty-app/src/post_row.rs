@@ -135,6 +135,8 @@ pub(crate) trait PostHost: Sized + 'static {
     /// saved, as in Mattermost's edit box. A file the edit added is
     /// dropped and stops uploading.
     fn remove_edit_file(&mut self, file: SharedString, cx: &mut Context<Self>);
+    /// Opens the edit history of the user's post `id`.
+    fn open_edit_history(&mut self, id: SharedString, cx: &mut Context<Self>);
     /// Opens the file picker to add files to the post being edited.
     fn attach_edit_files(&mut self, window: &mut Window, cx: &mut Context<Self>);
     /// Uploads a file added to the edit box again after it failed.
@@ -299,6 +301,19 @@ pub(crate) fn post_message<H: PostHost>(
     }
     for marker in post_markers(post, &theme) {
         row = row.header_child(marker);
+    }
+    if post.edited {
+        let (history, history_id) = (view.clone(), id.clone());
+        row = row.header_child(crate::channel::edited_marker(
+            element_id::<H>(&id, "edited"),
+            post.mine,
+            &theme,
+            move |_, cx| {
+                with(&history, cx, |this, cx| {
+                    this.open_edit_history(history_id.clone(), cx)
+                })
+            },
+        ));
     }
     let ack_view = view.clone();
     let ack_post = id.clone();

@@ -98,8 +98,8 @@ impl PostReaction {
     }
 }
 
-/// The header markers after a post's time: "Pinned", "Saved" and "(edited)",
-/// in that order, as Mattermost shows them. Pinned and Saved carry their
+/// The header markers after a post's time: "Pinned" and "Saved", in that
+/// order, as Mattermost shows them; the row adds "Edited" after them. Pinned and Saved carry their
 /// icon so they read at a glance without competing with the author. Each
 /// is its own header child, which centres it on the name and time.
 pub fn post_markers(post: &Post, theme: &UiTheme) -> Vec<gpui_kit::AnyElement> {
@@ -127,10 +127,43 @@ pub fn post_markers(post: &Post, theme: &UiTheme) -> Vec<gpui_kit::AnyElement> {
     if post.saved {
         markers.extend([icon(LucideIcon::Bookmark), label(t!("chan-saved"))]);
     }
-    if post.edited {
-        markers.push(label(t!("chan-edited")));
-    }
     markers
+}
+
+/// Mattermost's "✎ Edited" marker, muted. On the user's own post it is a
+/// button that opens the edit history, as in the webapp.
+pub fn edited_marker(
+    id: impl Into<gpui_kit::ElementId>,
+    mine: bool,
+    theme: &UiTheme,
+    open_history: impl Fn(&mut Window, &mut App) + 'static,
+) -> gpui_kit::AnyElement {
+    let muted = theme.colors.muted_foreground;
+    let marker = div()
+        .flex()
+        .items_center()
+        .gap(theme.space(1.))
+        .type_style(style::META, theme)
+        .text_color(muted)
+        .child(
+            lucide(LucideIcon::Pencil)
+                .size(scaled(theme, metrics::ICON_TINY))
+                .text_color(muted),
+        )
+        .child(t!("chan-edited"));
+    if !mine {
+        return marker.into_any_element();
+    }
+    let hover = theme.colors.foreground;
+    style::tipped(id, t!("chan-edit-history"), marker)
+        .cursor_pointer()
+        .hover(move |this| this.text_color(hover))
+        .on_click(move |_, window, cx| {
+            // The row under it opens the thread on a click.
+            cx.stop_propagation();
+            open_history(window, cx)
+        })
+        .into_any_element()
 }
 
 /// Whether the post is the user's own and in the outbox but not on its
@@ -1366,7 +1399,7 @@ pub enum ChannelEvent {
     /// Pinned or unpinned a post to the channel; the view already shows it.
     TogglePin(SharedString),
     /// The user saved an edit; the view already shows the new text with
-    /// the "(edited)" marker.
+    /// the "Edited" marker.
     SaveEdit {
         post: SharedString,
         text: SharedString,
@@ -1897,6 +1930,10 @@ impl PostHost for ChannelView {
         }
         self.list.update(cx, |list, cx| list.remeasure(cx));
         cx.notify();
+    }
+
+    fn open_edit_history(&mut self, id: SharedString, cx: &mut Context<Self>) {
+        cx.emit(ChannelEvent::OpenEditHistory(id));
     }
 
     fn attach_edit_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -5405,25 +5442,35 @@ impl ChannelView {
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.edit_channel(ChannelField::Header, window, cx)
                                     }))
+                                    // Pencil and words, right to left and
+                                    // wrapping in a one-line box: when the
+                                    // words don't fit they wrap out of
+                                    // sight and the pencil stays, rather
+                                    // than truncating to a lone "…".
                                     .child(
                                         div()
                                             .flex()
+                                            .flex_row_reverse()
+                                            .flex_wrap()
+                                            .justify_end()
                                             .items_center()
                                             .gap(theme.space(1.))
                                             .min_w_0()
+                                            .h(scaled(&theme, metrics::ICON_SMALL + 6.))
+                                            .overflow_hidden()
                                             .type_style(style::UI, &theme)
                                             .text_color(muted)
-                                            .child(
-                                                div()
-                                                    .min_w_0()
-                                                    .truncate()
-                                                    .child(t!("chan-add-header")),
-                                            )
                                             .child(
                                                 lucide(LucideIcon::Pencil)
                                                     .flex_shrink_0()
                                                     .size(scaled(&theme, metrics::ICON_SMALL))
                                                     .text_color(muted),
+                                            )
+                                            .child(
+                                                div()
+                                                    .flex_shrink_0()
+                                                    .whitespace_nowrap()
+                                                    .child(t!("chan-add-header")),
                                             ),
                                     ),
                             )
@@ -8004,7 +8051,7 @@ mod tests {
             })
         });
 
-        // Offline, it waits: the edit changes the text, not "(edited)".
+        // Offline, it waits: the edit changes the text, not "Edited".
         cx.update(|window, cx| {
             view.update(cx, |view, cx| {
                 view.set_away(true, cx);
