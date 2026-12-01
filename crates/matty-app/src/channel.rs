@@ -1207,6 +1207,50 @@ pub fn header_summary(header: &str) -> SharedString {
         .into()
 }
 
+/// The channel bar's line of `header`: its first line with words, with
+/// bold, italics, strikethrough, code and links marked as Mattermost
+/// shows them; a link opens like one in a message.
+fn header_line(
+    channel_id: &SharedString,
+    header: &str,
+    theme: &UiTheme,
+    cx: &mut Context<ChannelView>,
+) -> gpui_kit::InteractiveText {
+    let (line, spans) = matty_markdown::first_line(header);
+    let highlights = spans.iter().map(|span| {
+        let marks = &span.marks;
+        let style = gpui_kit::HighlightStyle {
+            color: marks.link.is_some().then(|| theme.colors.link().into()),
+            font_weight: marks.strong.then_some(gpui_kit::FontWeight::BOLD),
+            font_style: marks.emphasis.then_some(gpui_kit::FontStyle::Italic),
+            background_color: marks.code.then(|| theme.colors.muted.into()),
+            strikethrough: marks.strike.then(|| gpui_kit::StrikethroughStyle {
+                thickness: gpui_kit::px(1.),
+                color: None,
+            }),
+            ..Default::default()
+        };
+        (span.range.clone(), style)
+    });
+    let links: Vec<_> = spans
+        .iter()
+        .filter_map(|span| Some((span.range.clone(), span.marks.link.clone()?)))
+        .collect();
+    let ranges = links.iter().map(|(range, _)| range.clone()).collect();
+    let urls: Vec<SharedString> = links.into_iter().map(|(_, url)| url.into()).collect();
+    let view = cx.weak_entity();
+    gpui_kit::InteractiveText::new(
+        SharedString::from(format!("channel.header.{channel_id}.line")),
+        gpui_kit::StyledText::new(line).with_highlights(highlights.collect::<Vec<_>>()),
+    )
+    .on_click(ranges, move |index, _, cx| {
+        if let Some(url) = urls.get(index).cloned() {
+            view.update(cx, |this, cx| this.open_post_link(url, cx))
+                .ok();
+        }
+    })
+}
+
 /// A post's words without the Markdown, for "Copy text" (PLAN §4.2).
 pub fn plain_text(body: &str) -> String {
     matty_markdown::to_plain(&matty_markdown::parse(&matty_markdown::mattermost_strong(
@@ -5581,7 +5625,6 @@ impl ChannelView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let theme = UiTheme::read(cx).clone();
-        let summary = header_summary(&text);
         let link_view = cx.weak_entity();
         hover_popover(
             SharedString::from(format!("channel.header.{channel_id}")),
@@ -5601,7 +5644,7 @@ impl ChannelView {
                 .border_color(theme.colors.border)
                 .type_style(style::UI, &theme)
                 .text_color(muted)
-                .child(summary),
+                .child(header_line(channel_id, &text, &theme, cx)),
         )
         .content(move |_, cx| {
             popover_popup("channel.header.card", t!("chan-header"), cx)
