@@ -368,6 +368,14 @@ impl Switcher {
                 _ => None,
             })
             .collect();
+        // A bot or guest's direct message is tagged, as the official
+        // switcher does.
+        let tags: Vec<(SharedString, crate::profile::AuthorTag)> = model
+            .categories
+            .iter()
+            .flat_map(|category| category.rows.iter())
+            .filter_map(|row| Some((row.id.clone(), row.tag?)))
+            .collect();
         command.update(cx, |state, cx| {
             state.set_leading(
                 move |item, _, cx| {
@@ -410,14 +418,31 @@ impl Switcher {
             state.set_trailing(
                 move |item, _, cx| {
                     let theme = UiTheme::read(cx);
-                    let (_, mentions) = trailing.iter().find(|(value, _)| *value == item.value)?;
+                    let tag = tags
+                        .iter()
+                        .find(|(id, _)| *id == item.value)
+                        .map(|(_, tag)| *tag);
+                    let mentions = trailing
+                        .iter()
+                        .find(|(value, _)| *value == item.value)
+                        .map(|(_, mentions)| *mentions);
+                    if tag.is_none() && mentions.is_none() {
+                        return None;
+                    }
                     Some(
-                        Badge::count(*mentions, 99)
-                            .h(theme.space(4.5))
-                            .min_w(theme.space(4.5))
-                            .px(theme.space(1.5))
-                            .text_size(theme.text(11.))
-                            .line_height(theme.text(11.))
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(theme.space(1.5))
+                            .children(tag.map(|tag| crate::profile::author_tag(tag, cx)))
+                            .children(mentions.map(|mentions| {
+                                Badge::count(mentions, 99)
+                                    .h(theme.space(4.5))
+                                    .min_w(theme.space(4.5))
+                                    .px(theme.space(1.5))
+                                    .text_size(theme.text(11.))
+                                    .line_height(theme.text(11.))
+                            }))
                             .into_any_element(),
                     )
                 },

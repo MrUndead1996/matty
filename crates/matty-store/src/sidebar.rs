@@ -535,7 +535,7 @@ const SNAPSHOT: &str = "
            m.urgent_mention_count, m.notify_props,
            u.username, u.first_name, u.last_name, u.nickname,
            ch.last_root_post_at, coalesce(json_extract(ch.data, '$.create_at'), 0),
-           coalesce(m.last_viewed_at, 0)
+           coalesce(m.last_viewed_at, 0), coalesce(u.is_bot, 0)
     FROM categories cat
     LEFT JOIN category_channels cc ON cc.category_id = cat.id
     LEFT JOIN channels ch ON ch.id = cc.channel_id AND ch.delete_at = 0
@@ -638,6 +638,8 @@ pub fn sidebar_snapshot(
                 first_name: row.get(20)?,
                 last_name: row.get(21)?,
                 nickname: row.get(22)?,
+                // The quick switcher tags a bot's direct message.
+                is_bot: row.get(26)?,
                 ..User::default()
             }),
             _ => None,

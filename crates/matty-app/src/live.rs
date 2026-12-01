@@ -4230,6 +4230,7 @@ impl Live {
                             {
                                 row = row.status(status);
                             }
+                            row.tag = person.and_then(crate::profile::AuthorTag::of);
                         }
                         if let Some(person) = &channel.dm_user {
                             row = row.handle(person.username.clone());

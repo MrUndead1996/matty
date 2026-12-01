@@ -102,6 +102,9 @@ pub struct ChannelRow {
     pub status: Option<crate::custom_status::StatusLine>,
     /// A favorite shown in Unreads, away from the Favorites category.
     pub favorite: bool,
+    /// A direct message's other person is a bot or a guest: the quick
+    /// switcher tags the row, as the official one does.
+    pub tag: Option<crate::profile::AuthorTag>,
 }
 
 impl ChannelRow {
@@ -121,6 +124,7 @@ impl ChannelRow {
             handle: None,
             status: None,
             favorite: false,
+            tag: None,
         }
     }
 
