@@ -3373,10 +3373,18 @@ impl MainWindow {
             DirectoryEvent::Message(profile) => self.message(profile, window, cx),
             DirectoryEvent::MessageGroup(people) => self.message_group(people, window, cx),
             DirectoryEvent::Create {
+                url,
                 name,
                 purpose,
                 private,
-            } => self.create_channel(name.clone(), purpose.clone(), *private, window, cx),
+            } => self.create_channel(
+                name.clone(),
+                url.clone(),
+                purpose.clone(),
+                *private,
+                window,
+                cx,
+            ),
             DirectoryEvent::FindPeople(term) => {
                 if let Some(live) = &self.live {
                     let within_team = crate::priority::Features::read(cx).dms_within_team;
@@ -3493,6 +3501,7 @@ impl MainWindow {
     fn create_channel(
         &mut self,
         name: SharedString,
+        url: SharedString,
         purpose: Option<SharedString>,
         private: bool,
         window: &mut Window,
@@ -3502,7 +3511,7 @@ impl MainWindow {
             if let Some(team_id) = live.team() {
                 live.send(matty_sync::Command::CreateChannel {
                     team_id: team_id.to_string(),
-                    name: crate::directory::channel_handle(&name),
+                    name: url.to_string(),
                     display_name: name.to_string(),
                     purpose: purpose.map(|p| p.to_string()).unwrap_or_default(),
                     private,
@@ -3513,7 +3522,7 @@ impl MainWindow {
         if !crate::preview::enabled() {
             return;
         }
-        let id: SharedString = crate::directory::channel_handle(&name).into();
+        let id = url;
         let kind = if private {
             crate::sidebar::ChannelKind::Private
         } else {
@@ -3712,8 +3721,13 @@ impl MainWindow {
 
     /// Opens the Create channel dialog.
     fn open_create_channel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let prefix = self
+            .live
+            .as_ref()
+            .and_then(|live| live.channels_prefix())
+            .map(SharedString::from);
         self.create_channel
-            .update(cx, |view, cx| view.open(window, cx));
+            .update(cx, |view, cx| view.open(prefix, window, cx));
     }
 
     fn browse_channels(&mut self, window: &mut Window, cx: &mut Context<Self>) {

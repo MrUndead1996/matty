@@ -19,6 +19,7 @@ use crate::ui::{
     dialog::{DialogHandle, dialog_description, dialog_title},
     field::Field,
     input::{Input, InputEvent, InputState},
+    input_group::{InputGroup, InputGroupAddon, InputGroupText},
     radio_group::{RadioGroup, RadioItem},
     tag::Tag,
     theme::UiTheme,
@@ -93,6 +94,8 @@ pub enum DirectoryEvent {
     /// the row meanwhile.
     Create {
         name: SharedString,
+        /// The end of its address, `…/channels/{url}`.
+        url: SharedString,
         purpose: Option<SharedString>,
         private: bool,
     },
@@ -934,16 +937,23 @@ pub fn channel_handle(name: &str) -> String {
             handle.push('-');
         }
     }
-    while handle.ends_with('-') {
-        handle.pop();
+    while handle.contains("__") {
+        handle = handle.replace("__", "_");
     }
+    let mut handle = handle.trim_matches(['-', '_']).to_owned();
     handle.truncate(64);
-    handle
+    handle.trim_end_matches(['-', '_']).to_owned()
 }
 
 /// The "Create channel" dialog: name, purpose, public or private.
 pub struct CreateChannelView {
     name: Entity<InputState>,
+    /// The end of the address, once the user chose Edit: it stops
+    /// following the name, as in Mattermost.
+    url: Entity<InputState>,
+    editing_url: bool,
+    /// The address up to the handle, `{server}/{team}/channels/`.
+    prefix: Option<SharedString>,
     purpose: Entity<InputState>,
     private: bool,
     handle: DialogHandle,
@@ -959,12 +969,17 @@ impl CreateChannelView {
         let purpose = cx.new(|cx| {
             InputState::new(window, cx).placeholder(t!("create-channel-purpose-placeholder"))
         });
+        let url = cx.new(|cx| InputState::new(window, cx));
         let subscriptions = vec![
             cx.subscribe(&name, |_, _, _: &InputEvent, cx| cx.notify()),
+            cx.subscribe(&url, |_, _, _: &InputEvent, cx| cx.notify()),
             cx.subscribe(&purpose, |_, _, _: &InputEvent, cx| cx.notify()),
         ];
         Self {
             name,
+            url,
+            editing_url: false,
+            prefix: None,
             purpose,
             private: false,
             handle: DialogHandle::new(false),
@@ -977,7 +992,16 @@ impl CreateChannelView {
         &self.handle
     }
 
-    pub fn open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Opens the dialog empty; `prefix` is the address up to the handle,
+    /// when the team is known.
+    pub fn open(
+        &mut self,
+        prefix: Option<SharedString>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.prefix = prefix;
+        self.editing_url = false;
         self.name
             .update(cx, |name, cx| name.set_value("", window, cx));
         self.purpose
@@ -989,20 +1013,119 @@ impl CreateChannelView {
     }
 
     fn handle_text(&self, cx: &App) -> String {
-        channel_handle(&self.name.read(cx).value())
+        if self.editing_url {
+            self.url.read(cx).value().trim().to_string()
+        } else {
+            channel_handle(&self.name.read(cx).value())
+        }
+    }
+
+    fn can_create(&self, cx: &App) -> bool {
+        let handle = self.handle_text(cx);
+        !self.name.read(cx).value().trim().is_empty()
+            && crate::channel_settings::url_problem(&handle).is_none()
+    }
+
+    /// Edit beside the address: the handle becomes a box of its own.
+    fn edit_url(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let handle = self.handle_text(cx);
+        self.editing_url = true;
+        self.url.update(cx, |url, cx| {
+            url.set_value(&handle, window, cx);
+        });
+        let focus = self.url.read(cx).focus_handle(cx);
+        window.focus(&focus, cx);
+        cx.notify();
+    }
+
+    /// Under the name: the address it gets and Edit, or the box to type
+    /// one, as Mattermost's.
+    fn address(&self, theme: &UiTheme, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+        let prefix = self.prefix.clone().unwrap_or_else(|| "~".into());
+        if self.editing_url {
+            let problem = crate::channel_settings::url_problem(&self.handle_text(cx));
+            let group = InputGroup::new("create-channel.url.group", Input::new(&self.url)).addon(
+                InputGroupAddon::new("create-channel.url.prefix").child(
+                    InputGroupText::new()
+                        .min_w_0()
+                        .max_w(theme.space(64.))
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .child(div().truncate().child(prefix)),
+                ),
+            );
+            let field = Field::from_control("create-channel.url", group)
+                .label(t!("channel-edit-url-label"));
+            return Some(
+                match problem {
+                    Some(problem) => field.error(problem),
+                    None => field.description(t!("channel-edit-url-hint")),
+                }
+                .into_any_element(),
+            );
+        }
+        let handle = self.handle_text(cx);
+        if self.name.read(cx).value().trim().is_empty() {
+            return None;
+        }
+        // A name with too few Latin letters or digits, such as one in
+        // another script, needs an address typed by hand.
+        if handle.chars().count() < 2 {
+            return Some(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(theme.space(1.))
+                    .type_style(style::META, theme)
+                    .text_color(theme.colors.destructive)
+                    .child(t!("create-channel-url-needed"))
+                    .child(
+                        Button::new("create-channel.url.edit")
+                            .variant(ButtonVariant::Link)
+                            .size(ButtonSize::Sm)
+                            .label(t!("create-channel-url-edit"))
+                            .on_click(cx.listener(|this, _, window, cx| this.edit_url(window, cx))),
+                    )
+                    .into_any_element(),
+            );
+        }
+        Some(
+            div()
+                .flex()
+                .items_center()
+                .gap(theme.space(1.))
+                .min_w_0()
+                .type_style(style::META, theme)
+                .text_color(theme.colors.muted_foreground)
+                .child(
+                    div()
+                        .min_w_0()
+                        .flex_1()
+                        .child(t!("create-channel-url", url = format!("{prefix}{handle}"))),
+                )
+                .child(
+                    Button::new("create-channel.url.edit")
+                        .variant(ButtonVariant::Link)
+                        .size(ButtonSize::Sm)
+                        .label(t!("create-channel-url-edit"))
+                        .on_click(cx.listener(|this, _, window, cx| this.edit_url(window, cx))),
+                )
+                .into_any_element(),
+        )
     }
 
     fn create(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let handle = self.handle_text(cx);
-        if handle.len() < 2 {
+        if !self.can_create(cx) {
             return;
         }
+        let url: SharedString = self.handle_text(cx).into();
         let name: SharedString = self.name.read(cx).value().trim().to_string().into();
         let purpose = self.purpose.read(cx).value().trim().to_string();
         let purpose = (!purpose.is_empty()).then(|| purpose.into());
         self.handle.close(window, cx);
         cx.emit(DirectoryEvent::Create {
             name,
+            url,
             purpose,
             private: self.private,
         });
@@ -1017,13 +1140,8 @@ impl Render for CreateChannelView {
             let focus = self.name.read(cx).focus_handle(cx);
             window.on_next_frame(move |window, cx| window.focus(&focus, cx));
         }
-        let handle = self.handle_text(cx);
-        let description = if handle.is_empty() {
-            t!("create-channel-name-hint")
-        } else {
-            t!("create-channel-address", handle = handle.to_string())
-        };
-        let can_create = handle.len() >= 2;
+        let address = self.address(&theme, cx);
+        let can_create = self.can_create(cx);
         let view = cx.weak_entity();
         div()
             .flex()
@@ -1046,8 +1164,11 @@ impl Render for CreateChannelView {
                 Field::new("create-channel.name", &self.name)
                     .label(t!("create-channel-name"))
                     .required(true)
-                    .description(description),
+                    .when(address.is_none(), |field| {
+                        field.description(t!("create-channel-name-hint"))
+                    }),
             )
+            .children(address)
             .child(
                 Field::new("create-channel.purpose", &self.purpose)
                     .label(t!("create-channel-purpose"))
@@ -2153,6 +2274,8 @@ mod tests {
         assert_eq!(channel_handle("  release -- 2026  "), "release-2026");
         assert_eq!(channel_handle("ok_name!"), "ok_name");
         assert_eq!(channel_handle("-"), "");
+        assert_eq!(channel_handle("_a__b_"), "a_b");
+        assert_eq!(channel_handle("设计"), "");
     }
 
     #[test]

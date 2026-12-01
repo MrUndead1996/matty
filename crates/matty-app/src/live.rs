@@ -4161,6 +4161,18 @@ impl Live {
     /// `{server}/{team}/channels/{name}`, `{server}/{team}/messages/@{user}`
     /// for a direct message and `{server}/{team}/messages/{name}` for a
     /// group. Direct and group messages use the team on screen.
+    /// The address of the team on screen's channels, up to the handle:
+    /// `{server}/{team}/channels/`.
+    pub fn channels_prefix(&self) -> Option<String> {
+        let team_id = self.team.as_ref()?;
+        let team = self.teams.iter().find(|team| &team.id == team_id)?;
+        Some(format!(
+            "{}/{}/channels/",
+            self.server.trim_end_matches('/'),
+            team.name
+        ))
+    }
+
     pub fn channel_link(&self, channel_id: &str) -> Option<String> {
         let (team_id, channel) = self.sections.iter().find_map(|(team_id, sections)| {
             sections
