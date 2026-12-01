@@ -129,6 +129,35 @@ pub fn delete_channel(conn: &Connection, channel_id: &str) -> Result<()> {
     Ok(())
 }
 
+/// Forgets `user_id`'s memberships of `team_id`'s channels that are not in
+/// `members`, the server's full list: channels left, removed from or
+/// deleted while Matty was away would stay in the sidebar otherwise.
+/// Returns how many it forgot.
+pub fn forget_other_memberships(
+    conn: &Connection,
+    team_id: &str,
+    user_id: &str,
+    members: &[ChannelMember],
+) -> Result<usize> {
+    let keep: std::collections::HashSet<&str> =
+        members.iter().map(|m| m.channel_id.as_str()).collect();
+    let cached: Vec<String> = conn
+        .prepare_cached(
+            "SELECT m.channel_id FROM channel_members m
+             JOIN channels ch ON ch.id = m.channel_id
+             WHERE m.user_id = ?1 AND ch.team_id = ?2",
+        )?
+        .query_map(params![user_id, team_id], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut forgot = 0;
+    let mut delete =
+        conn.prepare_cached("DELETE FROM channel_members WHERE channel_id = ?1 AND user_id = ?2")?;
+    for channel_id in cached.iter().filter(|id| !keep.contains(id.as_str())) {
+        forgot += delete.execute(params![channel_id, user_id])?;
+    }
+    Ok(forgot)
+}
+
 /// Inserts or replaces channel memberships, keeping both the root and the
 /// non-root counts. A scheme admin is stored with `channel_admin` in its
 /// roles, so the store needs no column for the flag.

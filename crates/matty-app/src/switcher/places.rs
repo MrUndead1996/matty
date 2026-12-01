@@ -199,11 +199,18 @@ impl Places {
             recent.iter().position(|id| **id == place.row.id)
         };
 
+        // Letters found scattered only fill in when nothing holds the
+        // query as typed: Mattermost shows no such rows, and next to real
+        // matches they are noise ("des" finding claude.liskov).
+        let literal_match = !query.is_empty() && places.iter().any(|place| literal(&query, place));
         let mut ranked: Vec<(Rank, usize)> = Vec::new();
         for (index, place) in places.iter().enumerate() {
             let Some(matched) = match_rank(&query, place) else {
                 continue;
             };
+            if literal_match && !literal(&query, place) {
+                continue;
+            }
             let elsewhere_server = place.value.starts_with(SERVER_PREFIX);
             let opened = opened(place);
             // Rows of other servers keep to their own groups below this
@@ -379,6 +386,16 @@ fn match_rank(query: &str, place: &Place) -> Option<u8> {
         .map(|rank| if rank == 0 { rank } else { rank + group })
         .chain(team)
         .min()
+}
+
+/// Whether `query` is in the row's name, handle or team as typed, not
+/// only as letters in order.
+fn literal(query: &str, place: &Place) -> bool {
+    let keys = &place.keys;
+    std::iter::once(keys.name.as_str())
+        .chain(keys.handle.as_deref())
+        .chain(keys.note.as_deref())
+        .any(|text| matches(query, text).is_some_and(|rank| rank < 3))
 }
 
 /// How well `query` finds `text`, both lowercase: 0 when it is the whole
@@ -607,6 +624,19 @@ mod tests {
             ChannelKind::Group { members: 2 },
         );
         assert!(match_rank("ada", &place(&direct)) < match_rank("ada", &place(&group)));
+        // Letters in order find a row only when nothing holds them as
+        // typed: "gnrl" finds general, while "al", which general holds,
+        // leaves out Ada Lovelace's scattered a…l.
+        let found = |query| {
+            let (items, _) = super::items(&shown(), &elsewhere(), query, false);
+            items
+                .iter()
+                .map(|item| item.value.to_string())
+                .collect::<Vec<_>>()
+        };
+        assert!(found("gnrl").contains(&"general".to_string()));
+        assert!(found("al").contains(&"general".to_string()));
+        assert!(!found("al").contains(&"dm".to_string()));
     }
 
     #[test]

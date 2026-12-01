@@ -655,6 +655,9 @@ pub struct ReplySummary {
     /// The day divider label of the last reply ("Today", "Yesterday", a
     /// date); only a reply from today shows its time.
     pub last_day: SharedString,
+    /// When the newest reply was posted, in Unix milliseconds; 0 when
+    /// unknown.
+    pub last_at: i64,
     /// Display names of the people who replied, newest first, at most three.
     pub participants: Vec<SharedString>,
     /// Their user ids, in the same order, for their pictures.

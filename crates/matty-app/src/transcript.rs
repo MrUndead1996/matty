@@ -250,6 +250,7 @@ fn reply_summary(
         count: usize::try_from(root.reply_count).unwrap_or(0),
         last_time,
         last_day,
+        last_at: root.last_reply_at.max(root.create_at),
         participants: people
             .iter()
             .map(|user| display_name_as(user, viewer.names).into())
@@ -758,6 +759,7 @@ pub fn thread_row(
             count: usize::try_from(thread.reply_count).unwrap_or(0),
             last_time,
             last_day,
+            last_at: thread.last_reply_at,
             participants,
             participant_ids,
             following: true,

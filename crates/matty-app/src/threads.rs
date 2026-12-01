@@ -610,7 +610,11 @@ impl ThreadsView {
                                     .type_style(style::META, &theme)
                                     .text_color(theme.colors.muted_foreground)
                                     .group_hover(ROW_GROUP, |style| style.invisible())
-                                    .child(row.summary.last_reply_label(clock)),
+                                    .child(last_reply_ago(
+                                        &row.summary,
+                                        &crate::clock::now(),
+                                        clock,
+                                    )),
                             ),
                     )
                     .child(
@@ -710,6 +714,45 @@ fn replies_label(summary: &ReplySummary) -> SharedString {
     }
 }
 
+/// When a thread last moved, the way Mattermost's Threads list says it:
+/// "5 minutes ago", "yesterday", "last week". Falls back to the reply
+/// footer's time or day when the moment is unknown.
+fn last_reply_ago(summary: &ReplySummary, now: &jiff::Zoned, clock: ClockFormat) -> SharedString {
+    let Ok(at) = jiff::Timestamp::from_millisecond(summary.last_at) else {
+        return summary.last_reply_label(clock);
+    };
+    if summary.last_at <= 0 {
+        return summary.last_reply_label(clock);
+    }
+    let seconds = now.timestamp().as_second() - at.as_second();
+    if seconds < 60 {
+        return t!("threads-ago-now");
+    }
+    if seconds < 60 * 60 {
+        return t!("threads-ago-minutes", count = seconds / 60);
+    }
+    if seconds < 24 * 60 * 60 {
+        return t!("threads-ago-hours", count = seconds / (60 * 60));
+    }
+    let then = at.to_zoned(now.time_zone().clone()).date();
+    let days = i64::from(
+        now.date()
+            .since(then)
+            .map(|span| span.get_days())
+            .unwrap_or_default(),
+    );
+    if days < 7 {
+        return t!("threads-ago-days", count = days.max(1));
+    }
+    if days < 30 {
+        return t!("threads-ago-weeks", count = days / 7);
+    }
+    if days < 365 {
+        return t!("threads-ago-months", count = (days / 30).max(1));
+    }
+    t!("threads-ago-years", count = days / 365)
+}
+
 /// The first line of a Markdown body as plain text, for a list row.
 fn snippet(body: &str) -> String {
     let line = body
@@ -796,6 +839,34 @@ mod tests {
     use super::*;
     use std::cell::RefCell;
     use std::rc::Rc;
+
+    #[test]
+    fn rows_say_how_long_ago_the_thread_moved() {
+        let now: jiff::Zoned = "2026-12-01T12:00:00+00:00[UTC]".parse().unwrap();
+        let ago = |at: &str| {
+            let at: jiff::Zoned = at.parse().unwrap();
+            let summary = ReplySummary {
+                count: 1,
+                last_time: 0,
+                last_day: "Monday".into(),
+                last_at: at.timestamp().as_millisecond(),
+                participants: Vec::new(),
+                participant_ids: Vec::new(),
+                following: true,
+                unread_replies: 0,
+                unread_mentions: 0,
+            };
+            last_reply_ago(&summary, &now, ClockFormat::TwentyFourHour).to_string()
+        };
+        assert_eq!(ago("2026-12-01T11:59:30+00:00[UTC]"), "now");
+        assert_eq!(ago("2026-12-01T11:55:00+00:00[UTC]"), "5 minutes ago");
+        assert_eq!(ago("2026-12-01T09:00:00+00:00[UTC]"), "3 hours ago");
+        assert_eq!(ago("2026-11-30T09:00:00+00:00[UTC]"), "yesterday");
+        assert_eq!(ago("2026-11-27T09:00:00+00:00[UTC]"), "4 days ago");
+        assert_eq!(ago("2026-11-22T09:00:00+00:00[UTC]"), "last week");
+        assert_eq!(ago("2026-11-10T09:00:00+00:00[UTC]"), "3 weeks ago");
+        assert_eq!(ago("2026-09-01T09:00:00+00:00[UTC]"), "3 months ago");
+    }
 
     /// #122: a list that ends short of the server's threads asks for the
     /// next page once, shows its progress, and after a failure waits for

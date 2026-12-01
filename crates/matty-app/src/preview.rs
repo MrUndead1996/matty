@@ -799,6 +799,7 @@ pub fn channel(id: &str) -> Option<ChannelModel> {
                 count: 1,
                 last_time: hm("10:02"),
                 last_day: "Today".into(),
+                last_at: 0,
                 participants: vec!["Lena Fischer".into()],
                 participant_ids: vec![person("Lena Fischer")],
                 following: false,
@@ -936,6 +937,7 @@ pub fn channel(id: &str) -> Option<ChannelModel> {
                 count: 3,
                 last_time: hm("08:13"),
                 last_day: "Today".into(),
+                last_at: 0,
                 participants: vec!["Arya".into(), "Jonas Weber".into()],
                 participant_ids: vec![person("Arya"), person("Jonas Weber")],
                 following: true,
@@ -971,6 +973,7 @@ pub fn channel(id: &str) -> Option<ChannelModel> {
                 count: 2,
                 last_time: hm("08:12"),
                 last_day: "Today".into(),
+                last_at: 0,
                 participants: vec!["Sam Okafor".into()],
                 participant_ids: vec![person("Sam Okafor")],
                 following: true,
@@ -1931,6 +1934,7 @@ pub fn threads() -> ThreadsModel {
             } else {
                 last.into()
             },
+            last_at: 0,
             participants: participants.iter().map(|name| (*name).into()).collect(),
             participant_ids: participants.iter().map(|name| person(name)).collect(),
             following: true,

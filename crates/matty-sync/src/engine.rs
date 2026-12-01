@@ -4383,6 +4383,9 @@ impl Engine {
                 sidebar::upsert_users(&tx, &users)?;
                 sidebar::upsert_users(&tx, &group_users)?;
                 sidebar::upsert_channels(&tx, &channels)?;
+                if let Some(me) = &self.me {
+                    sidebar::forget_other_memberships(&tx, &team_id, me, &members)?;
+                }
                 sidebar::upsert_channel_members(&tx, &members)?;
                 sidebar::replace_categories(&tx, &team_id, &categories)?;
                 tx.commit()?;

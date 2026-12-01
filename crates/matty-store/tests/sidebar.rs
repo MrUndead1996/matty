@@ -668,3 +668,39 @@ fn a_group_message_made_a_channel_leaves_the_messages_sections() {
     // A later write of the same channel moves nothing.
     assert!(!sidebar::upsert_channels(conn, &[channel("gm", "t2", "P")]).unwrap());
 }
+
+#[test]
+fn a_full_team_load_forgets_channels_left_while_away() {
+    let store = Store::open_in_memory().unwrap();
+    let conn = store.conn();
+    sidebar::upsert_channels(
+        conn,
+        &[
+            channel("kept", "t1", "O"),
+            channel("gone", "t1", "P"),
+            channel("other-team", "t2", "O"),
+        ],
+    )
+    .unwrap();
+    sidebar::upsert_channel_members(
+        conn,
+        &[member("kept"), member("gone"), member("other-team")],
+    )
+    .unwrap();
+    let forgot = sidebar::forget_other_memberships(conn, "t1", ME, &[member("kept")]).unwrap();
+    assert_eq!(forgot, 1);
+    // Only the team's own channels are weighed.
+    assert_eq!(count(conn, "channel_members"), 2);
+    sidebar::replace_categories(
+        conn,
+        "t1",
+        &SidebarCategories {
+            categories: vec![category("chan", "channels", &["kept", "gone"])],
+            order: vec!["chan".into()],
+        },
+    )
+    .unwrap();
+    let snapshot = sidebar::sidebar_snapshot(conn, "t1", ME, UnreadMode::AllPosts).unwrap();
+    let ids: Vec<_> = snapshot[0].channels.iter().map(|c| c.id.as_str()).collect();
+    assert_eq!(ids, ["kept"]);
+}
