@@ -208,6 +208,11 @@ chan-typing-two = { $first } and { $second } are typing…
 chan-typing-many = Several people are typing…
 chan-mention-here = Everyone online here
 chan-mention-channel = Everyone in the channel
+# Headings in the @ suggestions, as Mattermost groups them.
+chan-suggest-members = Channel members
+chan-suggest-others = Other members
+chan-suggest-groups = Group mentions
+chan-suggest-special = Special mentions
 
 ## Empty and offline channels
 

@@ -7345,19 +7345,49 @@ pub(crate) fn composer_suggestions<'a>(
         '@' => {
             // The groups keep their rows even when many people match: user
             // groups (#1057), then @here, @channel and @all.
-            let mut mentions = crate::user_groups::suggestions(user_groups, &query, 3);
+            // Each kind under its heading, as Mattermost groups them.
+            let mut mentions: Vec<ComposerSuggestion> =
+                crate::user_groups::suggestions(user_groups, &query, 3)
+                    .into_iter()
+                    .map(|group| group.section(t!("chan-suggest-groups")))
+                    .collect();
             if groups {
-                mentions.extend(group_mentions(&query, LIMIT - mentions.len()));
+                mentions.extend(
+                    group_mentions(&query, LIMIT - mentions.len())
+                        .into_iter()
+                        .map(|group| group.section(t!("chan-suggest-special"))),
+                );
             }
             // Local people first, then whoever the server found, each once.
+            let local: Vec<&UserProfile> = local.collect();
+            let members: std::collections::HashSet<SharedString> = local
+                .iter()
+                .map(|profile| profile.username.clone())
+                .collect();
             let mut seen = std::collections::HashSet::new();
             let mut found = people_suggestions(
                 local
+                    .into_iter()
                     .chain(people.matches(&query))
                     .filter(|profile| seen.insert(profile.username.clone())),
                 &query,
                 LIMIT - mentions.len(),
             );
+            for suggestion in &mut found {
+                let member = suggestion
+                    .value
+                    .strip_prefix('@')
+                    .is_some_and(|username| members.contains(username));
+                suggestion.section = Some(if member {
+                    t!("chan-suggest-members")
+                } else {
+                    t!("chan-suggest-others")
+                });
+            }
+            // Members before the others, keeping each one's order.
+            found.sort_by_key(|suggestion| {
+                suggestion.section.as_ref() != Some(&t!("chan-suggest-members"))
+            });
             found.extend(mentions);
             found
         }
@@ -7677,6 +7707,49 @@ mod tests {
             "It is removed for everyone in #town, along with its reply. This cannot be undone."
         );
         assert!(delete_description("#town", 3).contains("along with its 3 replies"));
+    }
+
+    #[test]
+    fn at_suggestions_sit_under_mattermosts_headings() {
+        let person = |name: &str| UserProfile {
+            user_id: name.into(),
+            username: name.into(),
+            display_name: name.into(),
+            position: None,
+            presence: crate::sidebar::Presence::Offline,
+            status: None,
+            time_zone: None,
+            tag: None,
+            email: None,
+            last_active: None,
+            full_name: None,
+        };
+        let member = person("ada");
+        let mut people = PeopleAsk::default();
+        people.ask('@', "a");
+        // The server found a member and someone outside the channel.
+        people.answer("a", vec![person("alan"), person("ada")]);
+        let shown = composer_suggestions(
+            '@',
+            "a",
+            std::iter::once(&member),
+            &people,
+            &[],
+            true,
+            &[],
+            &[],
+        )
+        .into_iter()
+        .map(|s| (s.value.to_string(), s.section.map(|s| s.to_string())))
+        .collect::<Vec<_>>();
+        assert_eq!(
+            shown,
+            [
+                ("@ada".to_owned(), Some("Channel members".to_owned())),
+                ("@alan".to_owned(), Some("Other members".to_owned())),
+                ("@all".to_owned(), Some("Special mentions".to_owned())),
+            ]
+        );
     }
 
     #[test]
