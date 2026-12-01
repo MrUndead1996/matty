@@ -39,6 +39,12 @@ threads-empty = No followed threads
 threads-empty-hint = Reply in a thread, or choose Follow on one, and it shows up here.
 threads-pick = Pick a thread to read it
 threads-pick-hint = Nothing is marked read until you open it.
+threads-catch-up = Catch up on your threads
+threads-catch-up-hint = { $count ->
+    [one] You have 1 thread with unread replies.
+   *[other] You have { $count } threads with unread replies.
+}
+threads-show-unread = Show unread threads
 # When a thread's newest reply came, as the list says it.
 threads-ago-now = now
 threads-ago-minutes = { $count ->

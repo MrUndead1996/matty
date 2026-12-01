@@ -393,6 +393,56 @@ impl ThreadsView {
             })
     }
 
+    /// What the detail side shows before a thread is picked: like the
+    /// official client, it says how many threads have unread replies and
+    /// offers to show only those.
+    fn pick_a_thread(&self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let unread = self.model.unread();
+        if unread == 0 || self.unread_only {
+            // The pane is not a flex column, so the empty state is given
+            // the full height to center in.
+            return div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .child(style::centered_empty(
+                    LucideIcon::MessageSquareText,
+                    t!("threads-pick"),
+                    t!("threads-pick-hint"),
+                    cx,
+                ))
+                .into_any_element();
+        }
+        let theme = UiTheme::read(cx).clone();
+        div()
+            .size_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .p(theme.space(6.))
+            .child(
+                style::empty_state(
+                    LucideIcon::MessageSquareText,
+                    t!("threads-catch-up"),
+                    t!("threads-catch-up-hint", count = unread),
+                    cx,
+                )
+                .content(
+                    gpuicn::empty::EmptyContent::new().child(
+                        Button::new("threads.show-unread")
+                            .variant(ButtonVariant::Outline)
+                            .size(ButtonSize::Sm)
+                            .label(t!("threads-show-unread"))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.unread_only = true;
+                                cx.notify();
+                            })),
+                    ),
+                ),
+            )
+            .into_any_element()
+    }
+
     /// Opens the options of the thread under `root` at `at`.
     fn open_row_menu(
         &mut self,
@@ -828,13 +878,7 @@ impl Render for ThreadsView {
                     .child(if self.selected.is_some() {
                         self.detail.clone().into_any_element()
                     } else {
-                        style::centered_empty(
-                            LucideIcon::MessageSquareText,
-                            t!("threads-pick"),
-                            t!("threads-pick-hint"),
-                            cx,
-                        )
-                        .into_any_element()
+                        self.pick_a_thread(cx)
                     }),
             )
     }
