@@ -122,6 +122,10 @@ pub struct Features {
     pub svgs: bool,
     /// People may make their own user groups (`EnableCustomGroups`).
     pub custom_groups: bool,
+    /// Join and leave messages are hidden for an account that never
+    /// chose (`EnableJoinLeaveMessageByDefault` off). Off until the server
+    /// says, so they show by default.
+    pub join_leave_hidden_by_default: bool,
 }
 
 impl Global for Features {}
@@ -175,6 +179,7 @@ impl Features {
             burn_on_read: capabilities.burn_on_read,
             svgs: capabilities.svgs,
             custom_groups: capabilities.custom_groups,
+            join_leave_hidden_by_default: !capabilities.join_leave_default,
         }
     }
 
@@ -221,6 +226,7 @@ impl Features {
             burn_on_read: Some(600),
             svgs: true,
             custom_groups: true,
+            join_leave_hidden_by_default: false,
         }
     }
 

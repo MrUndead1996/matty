@@ -116,6 +116,11 @@ pub struct Live {
     /// Whether joins and leaves show (#967), from the user's
     /// `advanced_settings/join_leave`.
     join_leave: bool,
+    /// The account's own join/leave choice, if it made one.
+    join_leave_chosen: Option<bool>,
+    /// The server's default for accounts that never chose
+    /// (`EnableJoinLeaveMessageByDefault`).
+    join_leave_default: bool,
     /// The server shows guest tags (not `HideGuestTags`).
     guest_tags: bool,
     /// Each team's admins, once asked for, for the Team Admin tag on
@@ -962,6 +967,8 @@ impl Live {
                 kept_unread: None,
                 archived: HashMap::new(),
                 join_leave: true,
+                join_leave_chosen: None,
+                join_leave_default: true,
                 guest_tags: true,
                 team_admins: HashMap::new(),
                 names: crate::settings::NameFormat::default(),
@@ -3159,6 +3166,18 @@ impl Live {
     }
 
     /// Folds in one change set.
+    /// Shows join and leave messages as the account chose, or as the
+    /// server's default where it never chose, redrawing on a change.
+    fn settle_join_leave(&mut self, update: &mut Update) {
+        let join_leave = self.join_leave_chosen.unwrap_or(self.join_leave_default);
+        if join_leave != self.join_leave {
+            self.join_leave = join_leave;
+            if self.posts.is_some() {
+                update.channel = self.channel_update();
+            }
+        }
+    }
+
     pub fn apply(&mut self, change: &ChangeSet) -> Update {
         let mut update = Update::default();
         if self.keep_early(change) {
@@ -4305,6 +4324,8 @@ impl Live {
             }
             ChangeSet::Config(capabilities) => {
                 self.max_post_size = Some(capabilities.max_post_size);
+                self.join_leave_default = capabilities.join_leave_default;
+                self.settle_join_leave(&mut update);
                 self.profile_attributes = capabilities.profile_attributes;
                 if self.content_flagging != capabilities.content_flagging {
                     self.content_flagging = capabilities.content_flagging;
@@ -4379,17 +4400,11 @@ impl Live {
                     self.unread_section = unread_section;
                     update.categories = self.shown_categories();
                 }
-                let join_leave = !preferences.iter().any(|p| {
-                    p.category == "advanced_settings"
-                        && p.name == "join_leave"
-                        && p.value == "false"
-                });
-                if join_leave != self.join_leave {
-                    self.join_leave = join_leave;
-                    if self.posts.is_some() {
-                        update.channel = self.channel_update();
-                    }
-                }
+                self.join_leave_chosen = preferences
+                    .iter()
+                    .find(|p| p.category == "advanced_settings" && p.name == "join_leave")
+                    .map(|p| p.value != "false");
+                self.settle_join_leave(&mut update);
             }
             ChangeSet::LinkPreviews(on) if *on != self.link_previews => {
                 self.link_previews = *on;
@@ -5299,6 +5314,21 @@ mod tests {
         expected.extend(newest.iter().cloned());
         assert_eq!(shown(&with_unread, 20, Some("d5")), expected);
         assert_eq!(shown(&dms, 10_000, None).len(), 30);
+    }
+
+    #[test]
+    fn join_and_leave_messages_follow_the_server_until_the_account_chooses() {
+        let mut live = live();
+        live.join_leave_default = false;
+        live.settle_join_leave(&mut Update::default());
+        assert!(!live.join_leave);
+        live.join_leave_chosen = Some(true);
+        live.settle_join_leave(&mut Update::default());
+        assert!(live.join_leave);
+        live.join_leave_default = true;
+        live.join_leave_chosen = Some(false);
+        live.settle_join_leave(&mut Update::default());
+        assert!(!live.join_leave);
     }
 
     #[test]

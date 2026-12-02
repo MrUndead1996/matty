@@ -810,8 +810,18 @@ impl MainWindow {
         preferences: &[Preference],
         cx: &mut Context<Self>,
     ) {
-        self.settings
-            .update(cx, |store, cx| store.update(cx, |s| mirror(preferences, s)));
+        // An account that never chose sees join and leave messages the
+        // server's way (`EnableJoinLeaveMessageByDefault`).
+        let join_leave_default = (find(preferences, ADVANCED, "join_leave").is_none())
+            .then(|| !crate::priority::Features::read(cx).join_leave_hidden_by_default);
+        self.settings.update(cx, |store, cx| {
+            store.update(cx, |s| {
+                mirror(preferences, s);
+                if let Some(default) = join_leave_default {
+                    s.join_leave = default;
+                }
+            })
+        });
         self.account_chose_names = find(preferences, DISPLAY, "name_format").is_some();
         self.adopt_server_names(cx);
     }

@@ -162,6 +162,9 @@ pub struct ServerCapabilities {
     pub svgs: bool,
     /// People may make their own user groups (`EnableCustomGroups`).
     pub custom_groups: bool,
+    /// Join and leave messages show for an account that never chose
+    /// (`EnableJoinLeaveMessageByDefault`; on when the server is silent).
+    pub join_leave_default: bool,
     /// Drafts sync through the server.
     pub synced_drafts: bool,
     /// Message priority is on (`PostPriority`).
@@ -585,6 +588,7 @@ impl ServerCapabilities {
             link_previews: flag(config, "EnableLinkPreviews"),
             svgs: flag(config, "EnableSVGs"),
             custom_groups: flag(config, "EnableCustomGroups"),
+            join_leave_default: text(config, "EnableJoinLeaveMessageByDefault") != Some("false"),
             confirm_notifications_to_channel: flag(config, "EnableConfirmNotificationsToChannel"),
             email_notifications: flag(config, "SendEmailNotifications"),
             email_batching: flag(config, "EnableEmailBatching"),
