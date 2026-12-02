@@ -63,6 +63,10 @@ pub struct Post {
 }
 
 impl Post {
+    /// The type of the stand-in for a thread root the server no longer
+    /// has, as the web app names its fake deleted parent.
+    pub const ROOT_GONE: &str = "system_fake_parent_deleted";
+
     /// Whether the post is deleted.
     pub fn is_deleted(&self) -> bool {
         self.delete_at != 0

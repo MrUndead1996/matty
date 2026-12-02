@@ -4528,7 +4528,20 @@ impl MainWindow {
                     .update(cx, |channel, cx| channel.set_muted(muted, cx));
             }
             RightPaneEvent::Jump { channel, post } => {
-                self.open_permalink(channel.clone(), post.clone(), window, cx);
+                let root = self
+                    .live
+                    .as_ref()
+                    .and_then(|live| live.collapsed_root(post));
+                match root {
+                    // The channel shows roots only: go to the root and open
+                    // its thread, as the web app does.
+                    Some(root) => {
+                        let root: SharedString = root.into();
+                        self.open_permalink(channel.clone(), root.clone(), window, cx);
+                        self.open_thread(root, cx);
+                    }
+                    None => self.open_permalink(channel.clone(), post.clone(), window, cx),
+                }
             }
             RightPaneEvent::Leave(channel) => self.leave_channel(channel.clone(), window, cx),
             RightPaneEvent::OpenFile(id) => self.download_file(id, cx),

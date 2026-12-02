@@ -3991,15 +3991,18 @@ impl Engine {
         let client = session.client.clone();
         let results = self.loaded.clone();
         matty_api::rt::spawn(async move {
-            let posts = client
-                .post_thread(&root_id, &query)
-                .await
-                .inspect_err(|error| tracing::debug!(%error, "could not read a thread"))
-                .ok();
+            let (posts, gone) = match client.post_thread(&root_id, &query).await {
+                Ok(posts) => (Some(posts), false),
+                Err(error) => {
+                    tracing::debug!(%error, "could not read a thread");
+                    (None, !older && error.is_not_found())
+                }
+            };
             let _ = results.send(Loaded::Thread {
                 root_id,
                 posts,
                 older,
+                gone,
             });
         });
     }
@@ -4828,9 +4831,17 @@ impl Engine {
                 root_id,
                 posts: list,
                 older,
+                gone,
             } => {
                 self.fetching.remove(&format!("thread/{root_id}"));
                 let open = self.open_threads.contains(&root_id);
+                if gone && open {
+                    self.thread_pages
+                        .entry(root_id.clone())
+                        .or_default()
+                        .root_gone = true;
+                    dirty.threads.insert(root_id.clone());
+                }
                 let Some(list) = list else {
                     // A failed first page leaves the cached thread as it
                     // is; a failed older page offers Retry.
@@ -5689,6 +5700,14 @@ impl Engine {
             let pages = self.thread_pages.get(&root_id);
             match posts::thread(conn, &root_id) {
                 Ok(mut thread) => {
+                    if thread.first().is_none_or(|first| first.id != root_id) {
+                        if pages.is_some_and(|pages| pages.root_gone) {
+                            thread.insert(0, gone_root(&root_id, thread.first()));
+                        } else {
+                            // Replies without their root wait for it.
+                            thread.clear();
+                        }
+                    }
                     let older =
                         pages.and_then(|pages| pages.floor.as_ref().filter(|_| !pages.at_start));
                     // Cached replies older than the pages loaded would show
@@ -6439,6 +6458,23 @@ struct ThreadPages {
     loading: bool,
     /// The last older page failed.
     failed: bool,
+    /// The server has no root (404), as after a data retention policy
+    /// removed it: the thread shows a stand-in root and takes no replies.
+    root_gone: bool,
+}
+
+/// Stands in for a thread root the server no longer has, in `reply`'s
+/// channel, as the web app's fake deleted parent does.
+fn gone_root(root_id: &str, reply: Option<&matty_api::models::Post>) -> matty_api::models::Post {
+    matty_api::models::Post {
+        id: root_id.to_owned(),
+        channel_id: reply
+            .map(|reply| reply.channel_id.clone())
+            .unwrap_or_default(),
+        create_at: reply.map_or_else(posts::now_ms, |reply| reply.create_at),
+        kind: matty_api::models::Post::ROOT_GONE.to_owned(),
+        ..matty_api::models::Post::default()
+    }
 }
 
 /// How far a team's Threads list is loaded.

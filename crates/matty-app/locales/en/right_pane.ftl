@@ -4,6 +4,10 @@
 pane-thread = Thread
 pane-channel-info = Channel info
 pane-files = Files
+# The stand-in for a thread root the server no longer has.
+pane-root-gone = Part of this thread has been deleted due to a data retention policy. You can no longer reply to this thread.
+# In place of the reply box under that stand-in.
+pane-root-gone-closed = You can no longer reply to this thread.
 pane-pinned = Pinned messages
 pane-saved = Saved messages
 pane-mentions = Recent mentions

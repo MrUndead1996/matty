@@ -119,6 +119,9 @@ pub(crate) enum Loaded {
         root_id: String,
         posts: Option<PostList>,
         older: bool,
+        /// The server has no such root (404): a data retention policy, or
+        /// a delete, took it.
+        gone: bool,
     },
     /// A further page of a team's followed threads, or `None` when it
     /// failed.

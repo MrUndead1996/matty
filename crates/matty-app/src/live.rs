@@ -2469,6 +2469,27 @@ impl Live {
     /// The right pane moved on from the thread.
     /// The channel of a post on screen: in the open thread, the channel or
     /// the listing.
+    /// With collapsed reply threads on, the root of a reply in a listing
+    /// (search, saved, pinned, mentions): jumping to it opens that thread,
+    /// as the channel itself shows only roots.
+    pub fn collapsed_root(&self, post_id: &str) -> Option<String> {
+        if !self.threads_on.unwrap_or(false) {
+            return None;
+        }
+        let search = self.search.as_ref().and_then(|(_, posts)| posts.as_deref());
+        let listing = self
+            .listing
+            .as_ref()
+            .and_then(|(_, posts)| posts.as_deref());
+        search
+            .into_iter()
+            .chain(listing)
+            .flat_map(|posts| posts.iter())
+            .find(|post| post.id == post_id)
+            .map(|post| post.root_id.clone())
+            .filter(|root| !root.is_empty())
+    }
+
     pub fn post_channel(&self, post_id: &str) -> Option<String> {
         let thread = self.thread.as_ref().and_then(|(_, posts)| posts.as_deref());
         let listing = self
@@ -2652,12 +2673,31 @@ impl Live {
             guest_tags: self.guest_tags,
         };
         let shown = |post| crate::transcript::listed_post(post, &self.users, &viewer);
+        // The server no longer has the root, as after a data retention
+        // policy: a note stands in for it and the thread takes no replies,
+        // as in the web app.
+        let gone = root.kind == matty_api::models::Post::ROOT_GONE;
+        let mut root_shown = shown(root);
+        // Without any reply cached the stand-in knows no channel; it was
+        // opened from the one on screen.
+        let channel_id = match (&self.open, root.channel_id.is_empty()) {
+            (Some(open), true) => open.id.to_string(),
+            _ => root.channel_id.clone(),
+        };
+        if gone {
+            root_shown.author = "System".into();
+            root_shown.body = crate::t!("pane-root-gone");
+        }
         let mut model = crate::right_pane::ThreadModel {
-            channel_id: root.channel_id.clone().into(),
-            channel_name: self.channel_name(&root.channel_id).unwrap_or_default(),
-            direct: self.is_direct(&root.channel_id),
-            closed: self.closed_note(&root.channel_id),
-            root: shown(root),
+            channel_name: self.channel_name(&channel_id).unwrap_or_default(),
+            direct: self.is_direct(&channel_id),
+            closed: if gone {
+                Some(crate::t!("pane-root-gone-closed"))
+            } else {
+                self.closed_note(&channel_id)
+            },
+            channel_id: channel_id.into(),
+            root: root_shown,
             replies: replies
                 .iter()
                 .filter(|post| post.delete_at == 0)
@@ -6689,6 +6729,43 @@ mod tests {
         assert_eq!(live.apply(&thread("other")).thread, None);
         live.close_thread();
         assert_eq!(live.apply(&thread("root")).thread, None, "closed");
+    }
+
+    #[test]
+    fn a_thread_whose_root_is_gone_says_so_and_takes_no_replies() {
+        let mut live = live();
+        live.open_thread("root");
+        let model = live
+            .apply(&ChangeSet::Thread {
+                root_id: "root".into(),
+                posts: Arc::from(vec![
+                    matty_api::models::Post {
+                        id: "root".into(),
+                        channel_id: "c1".into(),
+                        kind: matty_api::models::Post::ROOT_GONE.into(),
+                        ..Default::default()
+                    },
+                    matty_api::models::Post {
+                        id: "r1".into(),
+                        channel_id: "c1".into(),
+                        root_id: "root".into(),
+                        user_id: "ada".into(),
+                        message: "Yes".into(),
+                        ..Default::default()
+                    },
+                ]),
+                older: false,
+                failed: false,
+            })
+            .thread
+            .unwrap();
+        assert!(model.root.body.contains("data retention policy"));
+        assert_eq!(
+            model.closed.as_deref(),
+            Some("You can no longer reply to this thread.")
+        );
+        let replies: Vec<_> = model.replies.iter().map(|r| r.body.as_ref()).collect();
+        assert_eq!(replies, ["Yes"]);
     }
 
     #[test]

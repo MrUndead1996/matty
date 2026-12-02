@@ -407,7 +407,7 @@ pub fn post(conn: &Connection, post_id: &str) -> Result<Option<Post>> {
 }
 
 /// A thread: the root then its live replies, oldest first, with reactions and
-/// files. Empty when the root is not cached.
+/// files. Without the root cached, only the replies that are.
 pub fn thread(conn: &Connection, root_id: &str) -> Result<Vec<Post>> {
     let mut statement = conn.prepare_cached(&format!(
         "SELECT {POST_COLUMNS} FROM posts
@@ -417,12 +417,11 @@ pub fn thread(conn: &Connection, root_id: &str) -> Result<Vec<Post>> {
     let mut posts: Vec<Post> = statement
         .query_map([root_id], post_from_row)?
         .collect::<rusqlite::Result<_>>()?;
-    if posts.first().is_none_or(|first| first.id != root_id) {
-        return Ok(Vec::new());
-    }
     attach(conn, &mut posts)?;
     // The root's Follow state, as the Threads list knows it.
-    followed_threads(conn, &mut posts[..1])?;
+    if posts.first().is_some_and(|first| first.id == root_id) {
+        followed_threads(conn, &mut posts[..1])?;
+    }
     Ok(posts)
 }
 
