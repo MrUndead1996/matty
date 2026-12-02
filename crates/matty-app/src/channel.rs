@@ -1628,6 +1628,8 @@ pub enum ChannelEvent {
     AddMembers(Vec<UserProfile>),
     /// Add members wants a user group's people (#1069).
     GroupMembers(String),
+    /// Add members found nobody: open Invite people for the team.
+    InvitePeople,
     /// "Add members" on a group message, whose members are fixed: the
     /// window opens New message with these, the other members, ticked, so
     /// the user starts a bigger group, as the web app does.
@@ -2299,6 +2301,10 @@ impl ChannelView {
             cx.subscribe(&add_members, |this, _, event: &AddMembersEvent, cx| {
                 if let AddMembersEvent::GroupMembers(group_id) = event {
                     cx.emit(ChannelEvent::GroupMembers(group_id.clone()));
+                    return;
+                }
+                if *event == AddMembersEvent::InviteToTeamInstead {
+                    cx.emit(ChannelEvent::InvitePeople);
                     return;
                 }
                 let AddMembersEvent::Add(people) = event else {

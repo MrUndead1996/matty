@@ -1187,6 +1187,7 @@ impl MainWindow {
                         live.find_non_members();
                     }
                 }
+                ChannelEvent::InvitePeople => this.invite_to_current_team(window, cx),
                 ChannelEvent::GroupMembers(group_id) => {
                     if let Some(live) = &this.live {
                         live.send(matty_sync::Command::GroupMembers {
@@ -1426,22 +1427,7 @@ impl MainWindow {
                     SidebarEvent::BrowseChannels => return this.browse_channels(window, cx),
                     SidebarEvent::NewMessage => return this.new_message(window, cx),
                     SidebarEvent::CreateChannel => return this.open_create_channel(window, cx),
-                    SidebarEvent::InvitePeople => {
-                        let team = this.current_team(cx).and_then(|id| {
-                            let teams = this.teams_model.read(cx);
-                            let name = teams
-                                .teams()
-                                .iter()
-                                .find(|team| team.id == id)?
-                                .name
-                                .clone();
-                            Some((id, name))
-                        });
-                        if let Some((id, name)) = team {
-                            this.invite_to_team(id, name, window, cx);
-                        }
-                        return;
-                    }
+                    SidebarEvent::InvitePeople => return this.invite_to_current_team(window, cx),
                     SidebarEvent::Peek(id) => {
                         if crate::preview::enabled() {
                             let posts = crate::preview::channel(id)

@@ -447,6 +447,22 @@ impl MainWindow {
 
     /// Invite people (#962): the server's people not on `team`, a field
     /// for email invites, and the team's invite link once sync has them.
+    pub(super) fn invite_to_current_team(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let team = self.current_team(cx).and_then(|id| {
+            let teams = self.teams_model.read(cx);
+            let name = teams
+                .teams()
+                .iter()
+                .find(|team| team.id == id)?
+                .name
+                .clone();
+            Some((id, name))
+        });
+        if let Some((id, name)) = team {
+            self.invite_to_team(id, name, window, cx);
+        }
+    }
+
     pub(super) fn invite_to_team(
         &mut self,
         id: gpui_kit::SharedString,

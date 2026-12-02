@@ -1247,6 +1247,9 @@ pub enum AddMembersEvent {
     /// A user group was picked (#1069): its people, once the server says
     /// who they are, get ticked.
     GroupMembers(String),
+    /// Nobody on the team matched the search: open the team's Invite people,
+    /// as Mattermost's "Invite them to the team" link does.
+    InviteToTeamInstead,
 }
 
 /// What Invite people knows about the team it adds to (#962).
@@ -1689,7 +1692,28 @@ impl Render for AddMembersView {
                                     t!("add-members-everyone-here")
                                 } else {
                                     t!("directory-nobody-matches", query = query.to_string())
-                                }),
+                                })
+                                .when(
+                                    !self.loading && !query.is_empty() && team.is_none(),
+                                    |empty| {
+                                        empty.child(
+                                            div().flex().justify_center().child(
+                                                Button::new("add-members.invite-to-team")
+                                                    .variant(ButtonVariant::Link)
+                                                    .size(ButtonSize::Sm)
+                                                    .label(t!("add-members-invite-to-team"))
+                                                    .on_click(cx.listener(
+                                                        |this, _, window, cx| {
+                                                            this.handle.close(window, cx);
+                                                            cx.emit(
+                                                                AddMembersEvent::InviteToTeamInstead,
+                                                            );
+                                                        },
+                                                    )),
+                                            ),
+                                        )
+                                    },
+                                ),
                         )
                     })
                     .children(rows),

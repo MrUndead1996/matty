@@ -60,6 +60,7 @@ add-members-title = Add members
 add-members-description = They join #{ $channel } and see its history.
 add-members-loading = Loading…
 add-members-everyone-here = Everyone on the team is already here
+add-members-invite-to-team = Invite them to the team
 invite-title = Invite people to { $team }
 invite-description = They join { $team } and can find its public channels.
 invite-everyone-here = Everyone on the server is already on this team
