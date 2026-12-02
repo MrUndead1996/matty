@@ -34,6 +34,8 @@ pub struct DirectoryChannel {
     pub members: usize,
     /// Already in the user's sidebar: the row opens it instead of joining.
     pub joined: bool,
+    /// The channel's URL name, which `~` links by.
+    pub handle: SharedString,
     /// Archived (#965): it opens to read, and nobody joins it.
     pub archived: bool,
     /// Private: listed only when the user is in it, or was (archived).

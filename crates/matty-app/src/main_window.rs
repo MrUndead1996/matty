@@ -407,6 +407,8 @@ pub struct MainWindow {
     split: split::Split,
     /// The link sync is finding, with the permalink's post (#85, #103).
     link_asked: Option<(matty_sync::LinkQuery, Option<SharedString>)>,
+    /// The team whose public channels `~` asked for (Browse's list).
+    others_asked: Option<SharedString>,
     /// A link to a server being added, opened once signed in (#206).
     pending_page: Option<crate::server_links::PendingPage>,
     /// The web build's address named a channel at load or on Back: it
@@ -1082,6 +1084,17 @@ impl MainWindow {
                         });
                     }
                 }
+                ChannelEvent::WantChannels => {
+                    if let Some(live) = &this.live
+                        && let Some(team) = live.team()
+                        && this.others_asked.as_deref() != Some(team)
+                    {
+                        this.others_asked = Some(team.into());
+                        live.send(matty_sync::Command::Browse {
+                            team_id: team.to_string(),
+                        });
+                    }
+                }
                 ChannelEvent::SuggestPeople(term) => {
                     if let (Some(live), Some(channel)) = (&this.live, &this.selected_channel) {
                         live.send(matty_sync::Command::SuggestPeople {
@@ -1725,6 +1738,7 @@ impl MainWindow {
             triaging: None,
             triage_on_load: None,
             link_asked: None,
+            others_asked: None,
             pending_page: None,
             #[cfg(target_family = "wasm")]
             web_path: crate::web_route::initial(),
@@ -2661,6 +2675,21 @@ impl MainWindow {
             self.arrive_in_joined_team(window, cx);
         }
         if let Some(channels) = update.directory {
+            // `~` offers the public channels the user isn't in after their
+            // own.
+            let others: std::sync::Arc<[_]> = channels
+                .iter()
+                .filter(|channel| !channel.joined && !channel.archived && !channel.private)
+                .map(|channel| {
+                    crate::sidebar::ChannelRow::new(
+                        channel.id.clone(),
+                        channel.name.clone(),
+                        crate::sidebar::ChannelKind::Public,
+                    )
+                    .handle(channel.handle.clone())
+                })
+                .collect();
+            cx.set_global(crate::channel::OtherChannels(others));
             self.browse
                 .update(cx, |browse, cx| browse.set_channels(channels, cx));
         }

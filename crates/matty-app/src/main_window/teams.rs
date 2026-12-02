@@ -119,6 +119,9 @@ impl MainWindow {
             return false;
         }
         let place = self.place();
+        // Another team's channels are not this one's for `~`.
+        cx.set_global(crate::channel::OtherChannels::default());
+        self.others_asked = None;
         if let Some(live) = self.live.as_mut() {
             let Some(mut update) = live.switch_team(&team) else {
                 return false;

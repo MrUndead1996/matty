@@ -3072,6 +3072,7 @@ impl Live {
                             .and_then(|count| usize::try_from(*count).ok())
                             .unwrap_or(0),
                         joined: channel.delete_at == 0 && self.row(&channel.id).is_some(),
+                        handle: channel.name.clone().into(),
                         archived: channel.delete_at != 0,
                         private: channel.kind == "P",
                     })

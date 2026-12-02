@@ -3334,6 +3334,7 @@ impl RightPaneView {
             std::iter::empty(),
             &self.people,
             &self.directory,
+            &crate::channel::OtherChannels::read(cx),
             true,
             crate::user_groups::UserGroups::read(cx),
             &crate::emoji::frequent(cx),

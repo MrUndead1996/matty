@@ -1364,6 +1364,21 @@ pub fn message_density(cx: &App) -> MessageDensity {
     }
 }
 
+/// The team's public channels the user is not in, for `~` to offer after
+/// their own (Browse's list, asked for the first time `~` is typed).
+#[derive(Default)]
+pub struct OtherChannels(pub std::sync::Arc<[ChannelRow]>);
+
+impl gpui_kit::Global for OtherChannels {}
+
+impl OtherChannels {
+    pub fn read(cx: &App) -> std::sync::Arc<[ChannelRow]> {
+        cx.try_global::<Self>()
+            .map(|others| others.0.clone())
+            .unwrap_or_default()
+    }
+}
+
 /// What the channel view asks the window to do.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ChannelEvent {
@@ -1373,6 +1388,9 @@ pub enum ChannelEvent {
     /// The user typed `@` and this much of a name; sync asks the server who
     /// matches and [`ChannelView::set_suggested`] takes the answer.
     SuggestPeople(SharedString),
+    /// The user typed `~` before the team's other public channels came:
+    /// the window asks for them, and [`OtherChannels`] keeps them.
+    WantChannels,
     /// The user changed the composer's text; sync tells the channel at
     /// most every few seconds. `root` is the thread when replying.
     Typing { root: Option<SharedString> },
@@ -2314,6 +2332,9 @@ impl ChannelView {
                     ComposerEvent::Autocomplete { trigger, query } => {
                         this.slash.closed();
                         this.ask_people(*trigger, query, cx);
+                        if *trigger == '~' && OtherChannels::read(cx).is_empty() {
+                            cx.emit(ChannelEvent::WantChannels);
+                        }
                         let suggestions = this.suggestions(*trigger, query, cx);
                         composer
                             .update(cx, |composer, cx| composer.set_suggestions(suggestions, cx));
@@ -4227,6 +4248,7 @@ impl ChannelView {
             query,
             crate::user_groups::UserGroups::read(cx),
             &crate::emoji::frequent(cx),
+            &OtherChannels::read(cx),
         )
     }
 
@@ -4236,6 +4258,7 @@ impl ChannelView {
         query: &str,
         user_groups: &[matty_api::models::Group],
         frequent: &[SharedString],
+        others: &[ChannelRow],
     ) -> Vec<ComposerSuggestion> {
         let in_channel = self
             .model
@@ -4247,6 +4270,7 @@ impl ChannelView {
             self.model.iter().flat_map(|model| model.profiles.iter()),
             &self.people,
             &self.directory,
+            others,
             in_channel,
             user_groups,
             frequent,
@@ -7475,6 +7499,7 @@ pub(crate) fn composer_suggestions<'a>(
     local: impl Iterator<Item = &'a UserProfile>,
     people: &'a PeopleAsk,
     directory: &[ChannelRow],
+    others: &[ChannelRow],
     groups: bool,
     user_groups: &[matty_api::models::Group],
     frequent: &[SharedString],
@@ -7531,18 +7556,22 @@ pub(crate) fn composer_suggestions<'a>(
             found.extend(mentions);
             found
         }
-        '~' => directory
-            .iter()
-            .filter(|row| matches!(row.kind, ChannelKind::Public | ChannelKind::Private))
-            .filter(|row| {
-                row.name.to_lowercase().contains(&query)
-                    || row
-                        .handle
-                        .as_ref()
-                        .is_some_and(|handle| handle.to_lowercase().contains(&query))
-            })
-            .take(LIMIT)
-            .map(|row| {
+        '~' => {
+            // As Mattermost matches: the start of a word of the name or
+            // of the URL name, so "r" finds Random, not Engineering.
+            let starts_a_word = |text: &str| {
+                text.to_lowercase()
+                    .split(|c: char| !c.is_alphanumeric())
+                    .any(|word| word.starts_with(&query))
+            };
+            let matches = |row: &&ChannelRow| {
+                matches!(row.kind, ChannelKind::Public | ChannelKind::Private)
+                    && (starts_a_word(&row.name)
+                        || row.handle.as_ref().is_some_and(|handle| {
+                            handle.to_lowercase().starts_with(&query) || starts_a_word(handle)
+                        }))
+            };
+            let suggestion = |row: &ChannelRow, section: SharedString| {
                 // Mattermost links `~url-name`, not the display name.
                 let handle = row.handle.as_ref().unwrap_or(&row.name);
                 ComposerSuggestion::new(format!("~{handle}"), row.name.clone())
@@ -7551,8 +7580,27 @@ pub(crate) fn composer_suggestions<'a>(
                         ChannelKind::Private => LucideIcon::Lock,
                         _ => LucideIcon::Hash,
                     })
-            })
-            .collect(),
+                    .section(section)
+            };
+            // The user's channels, then the team's other public ones, each
+            // under its heading as Mattermost's do.
+            let mut found: Vec<ComposerSuggestion> = directory
+                .iter()
+                .filter(matches)
+                .take(LIMIT)
+                .map(|row| suggestion(row, t!("chan-suggest-my-channels")))
+                .collect();
+            let room = LIMIT.saturating_sub(found.len()).max(3);
+            found.extend(
+                others
+                    .iter()
+                    .filter(|row| directory.iter().all(|mine| mine.id != row.id))
+                    .filter(matches)
+                    .take(room)
+                    .map(|row| suggestion(row, t!("chan-suggest-other-channels"))),
+            );
+            found
+        }
         ':' => crate::emoji::suggest(&query, LIMIT, frequent)
             .into_iter()
             .map(|(name, glyph)| ComposerSuggestion::new(glyph, format!(":{name}:")))
@@ -7791,6 +7839,10 @@ mod tests {
             )
             .handle("ada"),
         ];
+        let others = [
+            ChannelRow::new("c3", "Running Club", ChannelKind::Public).handle("running-club"),
+            ChannelRow::new("c1", "Town Square", ChannelKind::Public).handle("town-square"),
+        ];
         let values = |query: &str| {
             composer_suggestions(
                 '~',
@@ -7798,25 +7850,31 @@ mod tests {
                 std::iter::empty(),
                 &PeopleAsk::default(),
                 &rows,
+                &others,
                 true,
                 &[],
                 &[],
             )
             .into_iter()
-            .map(|s| (s.value.to_string(), s.label.to_string()))
+            .map(|s| {
+                (
+                    s.value.to_string(),
+                    s.section
+                        .map(|section| section.to_string())
+                        .unwrap_or_default(),
+                )
+            })
             .collect::<Vec<_>>()
         };
-        assert_eq!(
-            values("town-"),
-            [("~town-square".to_owned(), "Town Square".to_owned())]
-        );
-        assert_eq!(
-            values("o"),
-            [
-                ("~town-square".to_owned(), "Town Square".to_owned()),
-                ("~Ops".to_owned(), "Ops".to_owned()),
-            ]
-        );
+        let mine = t!("chan-suggest-my-channels").to_string();
+        let other = t!("chan-suggest-other-channels").to_string();
+        assert_eq!(values("town-"), [("~town-square".to_owned(), mine.clone())]);
+        // A word's start matches, as in Mattermost: "s" finds Town Square
+        // by "Square", and "o" finds Ops but not Town Square.
+        assert_eq!(values("s"), [("~town-square".to_owned(), mine.clone())]);
+        assert_eq!(values("o"), [("~Ops".to_owned(), mine.clone())]);
+        // The team's other channels follow, without the user's own again.
+        assert_eq!(values("r"), [("~running-club".to_owned(), other.clone())]);
         assert!(values("ada").is_empty());
     }
 
@@ -7886,6 +7944,7 @@ mod tests {
             "a",
             std::iter::once(&member),
             &people,
+            &[],
             &[],
             true,
             &[],
@@ -8172,7 +8231,7 @@ mod tests {
             .detach();
         });
         let values = |view: &ChannelView, query: &str| {
-            view.suggestions_with('@', query, &[], &[])
+            view.suggestions_with('@', query, &[], &[], &[])
                 .into_iter()
                 .map(|s| s.value.to_string())
                 .collect::<Vec<_>>()

@@ -1525,6 +1525,7 @@ pub fn directory() -> Vec<DirectoryChannel> {
         purpose: purpose.map(Into::into),
         members,
         joined: joined.iter().any(|j| j.as_ref() == id),
+        handle: id.into(),
         archived: false,
         private: false,
     };

@@ -224,6 +224,8 @@ chan-suggest-members = Channel members
 chan-suggest-others = Other members
 chan-suggest-groups = Group mentions
 chan-suggest-special = Special mentions
+chan-suggest-my-channels = My channels
+chan-suggest-other-channels = Other channels
 
 ## Empty and offline channels
 
