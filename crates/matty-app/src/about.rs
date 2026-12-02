@@ -33,6 +33,10 @@ pub struct ServerAbout {
     pub build_number: Option<SharedString>,
     pub build_date: Option<SharedString>,
     pub build_hash: Option<SharedString>,
+    /// The license tier, such as `professional`, when licensed.
+    pub plan: Option<SharedString>,
+    /// Who the license is for.
+    pub licensed_to: Option<SharedString>,
 }
 
 impl gpui_kit::Global for ServerAbout {}
@@ -54,6 +58,8 @@ impl ServerAbout {
             build_number: text(&capabilities.build_number),
             build_date: text(&capabilities.build_date),
             build_hash: text(&capabilities.build_hash),
+            plan: text(&capabilities.sku),
+            licensed_to: text(&capabilities.licensed_to),
         }
     }
 
@@ -71,6 +77,12 @@ impl ServerAbout {
                 },
             ),
         ];
+        if let Some(plan) = &self.plan {
+            rows.push((t!("about-plan"), plan_name(plan)));
+        }
+        if let Some(company) = &self.licensed_to {
+            rows.push((t!("about-licensed-to"), company.clone()));
+        }
         for (label, value) in [
             (t!("about-build-number"), &self.build_number),
             (t!("about-build-date"), &self.build_date),
@@ -91,6 +103,18 @@ impl ServerAbout {
             .map(|(label, value)| format!("{label}: {value}"))
             .collect::<Vec<_>>()
             .join("\n")
+    }
+}
+
+/// A license tier as Mattermost names it to people.
+fn plan_name(sku: &str) -> SharedString {
+    match sku {
+        "starter" => "Starter".into(),              // i18n-ignore: plan name
+        "professional" => "Professional".into(),    // i18n-ignore: plan name
+        "enterprise" => "Enterprise".into(),        // i18n-ignore: plan name
+        "advanced" => "Enterprise Advanced".into(), // i18n-ignore: plan name
+        "entry" => "Entry".into(),                  // i18n-ignore: plan name
+        other => other.to_owned().into(),
     }
 }
 
@@ -212,6 +236,8 @@ mod tests {
             build_number: Some("1234".into()),
             build_date: None,
             build_hash: Some("0a4b2d5".into()),
+            plan: None,
+            licensed_to: None,
         };
         assert_eq!(
             about.details(),
@@ -222,5 +248,13 @@ mod tests {
                 crate::VERSION
             )
         );
+        let licensed = ServerAbout {
+            plan: Some("advanced".into()),
+            licensed_to: Some("Example Inc.".into()),
+            ..about
+        };
+        assert!(licensed.details().contains(
+            "Edition: Enterprise Edition\nPlan: Enterprise Advanced\nLicensed to: Example Inc.\n"
+        ));
     }
 }

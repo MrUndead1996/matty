@@ -312,6 +312,8 @@ pub struct ServerCapabilities {
     pub licensed: bool,
     /// The license tier, such as `professional` or `enterprise`.
     pub sku: Option<String>,
+    /// Who the license is for, as About shows it.
+    pub licensed_to: Option<String>,
 }
 
 /// The sign-in page's custom branding.
@@ -718,6 +720,9 @@ impl ServerCapabilities {
                 }
             }),
             licensed,
+            licensed_to: licensed
+                .then(|| text(license, "Company").map(str::to_string))
+                .flatten(),
             sku,
         })
     }
