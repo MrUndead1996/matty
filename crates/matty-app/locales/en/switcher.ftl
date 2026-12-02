@@ -17,3 +17,5 @@ switcher-search-servers = Search all servers for “{ $query }”
 # Words that find a row when typed, lowercase.
 switcher-keyword-team = team
 switcher-keyword-unread = unread
+# A direct message whose person was deactivated, as the row's description.
+switcher-deactivated = Deactivated

@@ -438,12 +438,22 @@ fn item(place: &Place, group: SharedString) -> CommandItem {
     // (gpuicn#133).
     if let Some(note) = &place.note {
         item = item.description(note.clone());
-    } else if let (ChannelKind::Direct { .. }, Some(handle)) = (&row.kind, &row.handle)
-        && *handle != row.name
-    {
+    } else if let ChannelKind::Direct { .. } = row.kind {
         // As the official switcher does, a person shown by full name or
-        // nickname also shows their username.
-        item = item.description(SharedString::from(format!("@{handle}")));
+        // nickname also shows their username, and a deactivated person
+        // says so.
+        let handle = row
+            .handle
+            .as_ref()
+            .filter(|handle| **handle != row.name)
+            .map(|handle| format!("@{handle}"));
+        let deactivated = row
+            .deactivated
+            .then(|| t!("switcher-deactivated").to_string());
+        let description: Vec<String> = handle.into_iter().chain(deactivated).collect();
+        if !description.is_empty() {
+            item = item.description(SharedString::from(description.join(" · "))); // i18n-ignore
+        }
     }
     // `keywords` replaces, so the words go in one call: "unread"; for a
     // direct message, the person's username, which finds the row whatever
