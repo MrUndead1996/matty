@@ -185,6 +185,7 @@ listed-thread-in = Thread in { $name }
 listed-archived = { $name } (Archived)
 listed-another-channel = Another channel
 chan-deactivated-note = This person's account is deactivated. New messages can't be sent.
+chan-read-only-note = This channel is read-only. Only members with permission can post here.
 chan-unarchive = Unarchive
 chan-unarchive-failed = Couldn't unarchive the channel: { $error }
 chan-change-failed = Couldn't change the channel: { $error }

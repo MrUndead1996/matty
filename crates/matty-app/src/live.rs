@@ -1579,8 +1579,14 @@ impl Live {
     }
 
     /// The roles that decide what the user may do in the open channel:
-    /// their channel roles, `channel_user` (and `channel_admin`) from the
-    /// scheme, their team roles likewise, and their system roles.
+    /// their channel roles, their team roles with `team_user` (and
+    /// `team_admin`) from the scheme, and their system roles.
+    ///
+    /// A channel membership's roles already name its scheme's roles, and
+    /// a moderated channel's scheme has its own member role, so adding
+    /// `channel_user` too would grant what moderation took away (posting
+    /// in a read-only channel). Only a membership that names none falls
+    /// back to the default roles.
     fn role_names(&self) -> Vec<String> {
         let mut names: Vec<String> = Vec::new();
         let mut add = |name: &str| {
@@ -1589,9 +1595,11 @@ impl Live {
             }
         };
         if let Some(member) = &self.member {
-            add("channel_user");
-            if member.scheme_admin {
-                add("channel_admin");
+            if member.roles.trim().is_empty() {
+                add("channel_user");
+                if member.scheme_admin {
+                    add("channel_admin");
+                }
             }
             member.roles.split_whitespace().for_each(&mut add);
         }
@@ -1700,6 +1708,7 @@ impl Live {
                 },
             unarchive: may("manage_team"),
             leave: !default,
+            read_only: !may("create_post"),
         }
     }
 
@@ -2677,7 +2686,14 @@ impl Live {
                     .map_or(person.delete_at, |user| user.delete_at)
                     != 0
             });
-        deactivated.then(|| crate::t!("chan-deactivated-note"))
+        if deactivated {
+            return Some(crate::t!("chan-deactivated-note"));
+        }
+        let open = self
+            .open
+            .as_ref()
+            .is_some_and(|row| row.id.as_ref() == channel_id);
+        (open && self.rights().read_only).then(|| crate::t!("chan-read-only-note"))
     }
 
     /// A listed post's place as Mattermost heads it: "Thread in" before
@@ -6476,6 +6492,7 @@ mod tests {
             role(
                 "channel_user",
                 &[
+                    "create_post",
                     "manage_private_channel_members",
                     "manage_private_channel_properties",
                     "delete_public_channel",
@@ -6503,9 +6520,11 @@ mod tests {
             convert: false,
             unarchive: false,
             leave: true,
+            read_only: false,
         };
         assert_eq!(live.details(0).rights, member_rights);
-        live.apply(&member("channel_user", true));
+        // The server names the scheme's admin role on the membership.
+        live.apply(&member("channel_user channel_admin", true));
         assert_eq!(
             live.details(0).rights,
             ChannelRights {
@@ -6527,8 +6546,24 @@ mod tests {
                 convert: true,
                 unarchive: true,
                 leave: true,
+                read_only: false,
             }
         );
+        // A moderated channel: its scheme's member role has no
+        // create_post, and channel_user's grant does not leak in.
+        live.apply(&member("moderated_channel_user", false));
+        live.apply(&roles(vec![role(
+            "moderated_channel_user",
+            &["manage_public_channel_members"],
+        )]));
+        assert!(live.details(0).rights.read_only);
+        assert_eq!(
+            live.closed_note("c1").as_deref(),
+            Some("This channel is read-only. Only members with permission can post here.")
+        );
+        live.apply(&member("channel_user", false));
+        assert!(!live.details(0).rights.read_only);
+        assert_eq!(live.closed_note("c1"), None);
         live.apply(&ChangeSet::Users(Arc::from(vec![User {
             id: "me".into(),
             roles: "system_user system_admin".into(),

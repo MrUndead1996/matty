@@ -857,6 +857,10 @@ pub struct ChannelRights {
     /// Leave it. Nobody may leave a team's default channel, Town Square,
     /// and the server refuses to archive or convert it too.
     pub leave: bool,
+    /// The user may not post here: a moderated, read-only channel takes
+    /// `create_post` from its members' role, and the composer gives way
+    /// to a note, as Mattermost's does.
+    pub read_only: bool,
 }
 
 impl ChannelRights {
@@ -869,6 +873,7 @@ impl ChannelRights {
         convert: false,
         unarchive: false,
         leave: false,
+        read_only: false,
     };
 }
 
@@ -882,6 +887,7 @@ impl Default for ChannelRights {
             convert: true,
             unarchive: true,
             leave: true,
+            read_only: false,
         }
     }
 }
@@ -5411,6 +5417,8 @@ impl ChannelView {
             .child(
                 lucide(if channel.archived {
                     LucideIcon::Archive
+                } else if channel.rights.read_only && !channel.deactivated {
+                    LucideIcon::Lock
                 } else {
                     LucideIcon::UserX
                 })
@@ -5425,6 +5433,8 @@ impl ChannelView {
                     .text_color(theme.colors.foreground)
                     .child(if channel.archived {
                         t!("chan-archived-note")
+                    } else if channel.rights.read_only && !channel.deactivated {
+                        t!("chan-read-only-note")
                     } else {
                         t!("chan-deactivated-note")
                     }),
@@ -7360,7 +7370,7 @@ impl Render for ChannelView {
             })
             .child(div().flex_1().min_h_0().child(body))
             .map(|view| {
-                if channel.archived || channel.deactivated {
+                if channel.archived || channel.deactivated || channel.rights.read_only {
                     view.child(Self::archived_note(&channel, cx))
                 } else {
                     view.child(centered_row(
