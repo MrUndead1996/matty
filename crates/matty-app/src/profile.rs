@@ -51,6 +51,9 @@ pub struct UserProfile {
     /// The signed-in user's own card: Edit profile instead of Mention and
     /// Add to channel, as Mattermost's.
     pub own: bool,
+    /// Custom profile attributes an admin defined (Enterprise), in order;
+    /// `None` until loaded.
+    pub attributes: Option<std::sync::Arc<[matty_api::models::ProfileAttribute]>>,
 }
 
 /// An admin role the profile card names.
@@ -710,6 +713,7 @@ pub fn profile_card(
         cx,
     ))
     .child(details(profile, on_set_status, cx))
+    .children(attributes(id, profile, cx))
     .child(buttons(id, profile.own, on_message, on_mention, cx))
     .when(on_view.is_some() || on_add_to_channel.is_some(), |card| {
         card.child(
@@ -729,6 +733,68 @@ pub fn profile_card(
                 .children(on_add_to_channel.map(|on_add| add_to_channel(id, on_add, cx))),
         )
     })
+}
+
+/// The custom profile attributes an admin defined, each its label over its
+/// value, as Mattermost's card lists them; phone numbers, web addresses
+/// and email addresses open.
+fn attributes(id: &SharedString, profile: &UserProfile, cx: &App) -> Option<gpui_kit::Div> {
+    use matty_api::models::ProfileValueKind;
+    let attributes = profile
+        .attributes
+        .as_ref()
+        .filter(|list| !list.is_empty())?;
+    let theme = UiTheme::read(cx).clone();
+    Some(
+        div()
+            .flex()
+            .flex_col()
+            .gap(theme.space(2.))
+            .children(attributes.iter().enumerate().map(|(index, attribute)| {
+                let link = match attribute.kind {
+                    _ if attribute.value.is_empty() => None,
+                    ProfileValueKind::Text => None,
+                    ProfileValueKind::Phone => Some(format!("tel:{}", attribute.value)),
+                    ProfileValueKind::Email => Some(format!("mailto:{}", attribute.value)),
+                    ProfileValueKind::Url if attribute.value.contains("://") => {
+                        Some(attribute.value.clone())
+                    }
+                    ProfileValueKind::Url => Some(format!("https://{}", attribute.value)),
+                };
+                let value = match attribute.value.as_str() {
+                    "" => "—".to_owned(),
+                    value => value.to_owned(),
+                };
+                div()
+                    .id(gpui_kit::ElementId::Name(
+                        format!("{id}.attribute.{index}").into(),
+                    ))
+                    .flex()
+                    .flex_col()
+                    .gap(theme.space(0.5))
+                    .child(
+                        div()
+                            .type_style(style::META, &theme)
+                            .text_color(theme.colors.muted_foreground)
+                            .child(attribute.label.clone()),
+                    )
+                    .child(
+                        div()
+                            .type_style(style::UI, &theme)
+                            .text_color(if link.is_some() {
+                                theme.colors.primary
+                            } else {
+                                theme.colors.foreground
+                            })
+                            .child(value),
+                    )
+                    .when_some(link, |row, link| {
+                        row.role(gpui_kit::Role::Link)
+                            .cursor_pointer()
+                            .on_click(move |_, _, cx| cx.open_url(&link))
+                    })
+            })),
+    )
 }
 
 /// The profile as the right pane shows it (#212): the card's contents with
@@ -786,6 +852,7 @@ pub fn profile_pane(
             })),
             cx,
         ))
+        .children(attributes(&id, profile, cx))
         .child(
             div()
                 .flex()

@@ -1130,6 +1130,13 @@ pub enum Command {
         /// The channel.
         channel_id: String,
     },
+    /// Loads a person's custom profile attributes (Enterprise) for their
+    /// profile; [`ChangeSet::ProfileAttributes`](crate::ChangeSet::ProfileAttributes)
+    /// answers, with none when the server has none or refuses.
+    ProfileAttributes {
+        /// The person.
+        user_id: String,
+    },
     /// Finds the teams everyone in a group message is in, where it may
     /// become a private channel;
     /// [`ChangeSet::CommonTeams`](crate::ChangeSet::CommonTeams) answers.
@@ -1668,6 +1675,10 @@ impl std::fmt::Debug for Command {
                 .debug_struct("SetChannelNotifications")
                 .field("channel_id", channel_id)
                 .field("props", props)
+                .finish(),
+            Self::ProfileAttributes { user_id } => f
+                .debug_struct("ProfileAttributes")
+                .field("user_id", user_id)
                 .finish(),
             Self::CommonTeams { channel_id } => f
                 .debug_struct("CommonTeams")
@@ -3057,6 +3068,9 @@ impl Engine {
                 }
                 Message::Command(Command::CommonTeams { channel_id }) => {
                     writes.push(Write::CommonTeams { channel_id });
+                }
+                Message::Command(Command::ProfileAttributes { user_id }) => {
+                    writes.push(Write::ProfileAttributes { user_id });
                 }
                 Message::Command(Command::TeamNonMembers { team_id }) => {
                     writes.push(Write::TeamNonMembers { team_id });

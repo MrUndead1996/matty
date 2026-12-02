@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use crate::{
     ApiError, Client,
-    models::{Session, TermsOfService, User, UserTermsOfService},
+    models::{ProfileField, Session, TermsOfService, User, UserTermsOfService},
 };
 
 /// The error id Mattermost uses when an MFA code is required or wrong. Matty
@@ -273,6 +273,22 @@ impl Client {
             Err(error) if error.is_not_found() => Ok(None),
             Err(error) => Err(error),
         }
+    }
+
+    /// `GET custom_profile_attributes/fields`: the profile attributes an
+    /// admin defined (Enterprise).
+    pub async fn profile_fields(&self) -> Result<Vec<ProfileField>, ApiError> {
+        self.get("custom_profile_attributes/fields").await
+    }
+
+    /// `GET users/{user_id}/custom_profile_attributes`: a user's profile
+    /// attribute values by field id: text, an option id, or a list of them.
+    pub async fn profile_values(
+        &self,
+        user_id: &str,
+    ) -> Result<std::collections::HashMap<String, Value>, ApiError> {
+        self.get(&format!("users/{user_id}/custom_profile_attributes"))
+            .await
     }
 
     /// `POST users/{user_id}/terms_of_service`: accepts or declines the

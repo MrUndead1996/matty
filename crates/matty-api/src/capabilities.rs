@@ -268,6 +268,9 @@ pub struct ServerCapabilities {
     /// Move Thread (the server's "Wrangler"): on behind the
     /// `MoveThreadsEnabled` feature flag, and only with a license.
     pub move_threads: Option<MoveThreads>,
+    /// Profiles show the custom attributes an admin defined (an
+    /// Enterprise license, as the official client decides).
+    pub profile_attributes: bool,
     /// The server has a license.
     pub licensed: bool,
     /// The license tier, such as `professional` or `enterprise`.
@@ -615,6 +618,11 @@ impl ServerCapabilities {
                 },
             channel_banners: licensed
                 && matches!(text(license, "SkuShortName"), Some("advanced" | "entry")),
+            profile_attributes: licensed
+                && matches!(
+                    text(license, "SkuShortName"),
+                    Some("enterprise" | "E20" | "advanced" | "entry")
+                ),
             custom_terms: (licensed
                 && flag(license, "CustomTermsOfService")
                 && flag(config, "EnableCustomTermsOfService"))
@@ -684,6 +692,22 @@ mod tests {
             &load("license_client_enterprise.json"),
         )
         .unwrap()
+    }
+
+    #[test]
+    fn profile_attributes_need_an_enterprise_license() {
+        let attributes = |sku: &str| {
+            let config = OldFormat::from([("Version".into(), serde_json::json!("10.11.0"))]);
+            let license = OldFormat::from([
+                ("IsLicensed".into(), serde_json::json!("true")),
+                ("SkuShortName".into(), serde_json::json!(sku)),
+            ]);
+            ServerCapabilities::from_old_format(&config, &license)
+                .unwrap()
+                .profile_attributes
+        };
+        assert!(attributes("enterprise") && attributes("E20") && attributes("advanced"));
+        assert!(!attributes("professional") && !team().profile_attributes);
     }
 
     #[test]

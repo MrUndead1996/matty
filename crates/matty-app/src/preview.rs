@@ -1824,6 +1824,7 @@ pub fn profiles() -> Vec<UserProfile> {
                    presence,
                    status: Option<(&str, &str)>,
                    time_zone: Option<&str>| UserProfile {
+        attributes: None,
         user_id: format!("u-{username}").into(),
         username: username.into(),
         display_name: display_name.into(),

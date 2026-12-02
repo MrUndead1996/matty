@@ -130,6 +130,137 @@ pub struct TermsOfService {
     pub text: String,
 }
 
+/// A custom profile attribute an admin defined (`GET
+/// custom_profile_attributes/fields`, Enterprise), such as Department.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
+#[serde(default)]
+pub struct ProfileField {
+    /// Field id, the key of a user's values.
+    pub id: String,
+    /// Its name, shown unless `attrs.display_name` names it.
+    pub name: String,
+    /// `text`, `select`, `multiselect`, `date`, `user`, ...
+    #[serde(rename = "type")]
+    pub kind: String,
+    /// How it shows.
+    #[serde(deserialize_with = "null_as_default")]
+    pub attrs: ProfileFieldAttrs,
+    /// Milliseconds since the epoch; nonzero when deleted.
+    pub delete_at: i64,
+}
+
+/// How a [`ProfileField`] shows.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
+#[serde(default)]
+pub struct ProfileFieldAttrs {
+    /// The name to show instead of the field's own.
+    pub display_name: String,
+    /// Where it sorts, lowest first.
+    pub sort_order: f64,
+    /// `always`, `when_set` (the default) or `hidden`.
+    pub visibility: String,
+    /// For text: `phone`, `url`, `email` or empty for plain text.
+    pub value_type: String,
+    /// `source_only` keeps it out of the profile.
+    pub access_mode: String,
+    /// The choices of a select field.
+    #[serde(deserialize_with = "null_as_default")]
+    pub options: Vec<ProfileFieldOption>,
+}
+
+/// A choice of a select [`ProfileField`].
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default)]
+pub struct ProfileFieldOption {
+    /// Option id, as a user's value holds it.
+    pub id: String,
+    /// Its name.
+    pub name: String,
+}
+
+/// What a profile attribute's value is, so the profile can link it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ProfileValueKind {
+    /// Plain text.
+    #[default]
+    Text,
+    /// A phone number, opened with `tel:`.
+    Phone,
+    /// A web address.
+    Url,
+    /// An email address, opened with `mailto:`.
+    Email,
+}
+
+/// A profile attribute ready to show: its label and value.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ProfileAttribute {
+    /// The field's name.
+    pub label: String,
+    /// The value, with a select's option names joined by commas.
+    pub value: String,
+    /// What the value is.
+    pub kind: ProfileValueKind,
+}
+
+/// The attributes a user's profile shows, in the admin's order, as the
+/// official client's profile card picks them: not `source_only` or
+/// `hidden` fields, and fields without a value only when shown `always`.
+pub fn profile_attributes(
+    fields: &[ProfileField],
+    values: &std::collections::HashMap<String, serde_json::Value>,
+) -> Vec<ProfileAttribute> {
+    let mut fields: Vec<&ProfileField> = fields
+        .iter()
+        .filter(|field| {
+            field.delete_at == 0
+                && field.attrs.access_mode != "source_only"
+                && field.attrs.visibility != "hidden"
+        })
+        .collect();
+    fields.sort_by(|a, b| a.attrs.sort_order.total_cmp(&b.attrs.sort_order));
+    fields
+        .into_iter()
+        .filter_map(|field| {
+            let option = |id: &str| {
+                field
+                    .attrs
+                    .options
+                    .iter()
+                    .find(|option| option.id == id)
+                    .map(|option| option.name.clone())
+            };
+            let value = match values.get(&field.id) {
+                Some(serde_json::Value::String(text)) if field.kind.ends_with("select") => {
+                    option(text).unwrap_or_default()
+                }
+                Some(serde_json::Value::String(text)) => text.trim().to_owned(),
+                Some(serde_json::Value::Array(items)) => items
+                    .iter()
+                    .filter_map(serde_json::Value::as_str)
+                    .filter_map(option)
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                _ => String::new(),
+            };
+            if value.is_empty() && field.attrs.visibility != "always" {
+                return None;
+            }
+            let label = match field.attrs.display_name.trim() {
+                "" => field.name.clone(),
+                name => name.to_owned(),
+            };
+            let kind = match (field.kind.as_str(), field.attrs.value_type.as_str()) {
+                ("text", "phone") => ProfileValueKind::Phone,
+                ("text", "url") => ProfileValueKind::Url,
+                ("text", "email") => ProfileValueKind::Email,
+                _ => ProfileValueKind::Text,
+            };
+            Some(ProfileAttribute { label, value, kind })
+        })
+        .collect()
+}
+
 /// When a user accepted which terms (`GET users/{id}/terms_of_service`).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default)]
@@ -469,4 +600,49 @@ where
     T: Default + Deserialize<'de>,
 {
     Ok(Option::<T>::deserialize(deserializer)?.unwrap_or_default())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn profile_attributes_follow_the_fields_order_and_visibility() {
+        let fields: Vec<ProfileField> = serde_json::from_value(serde_json::json!([
+            {"id": "team", "name": "Team", "type": "select", "attrs": {
+                "sort_order": 2, "options": [{"id": "o1", "name": "Platform"}]}},
+            {"id": "phone", "name": "phone", "type": "text", "attrs": {
+                "sort_order": 1, "value_type": "phone", "display_name": "Phone"}},
+            {"id": "skills", "name": "Skills", "type": "multiselect", "attrs": {
+                "sort_order": 3, "options": [{"id": "a", "name": "Rust"}, {"id": "b", "name": "Go"}]}},
+            {"id": "desk", "name": "Desk", "type": "text", "attrs": {"visibility": "always"}},
+            {"id": "secret", "name": "Secret", "type": "text", "attrs": {"visibility": "hidden"}},
+            {"id": "sync", "name": "Synced", "type": "text", "attrs": {"access_mode": "source_only"}},
+            {"id": "unset", "name": "Unset", "type": "text", "attrs": null},
+            {"id": "gone", "name": "Gone", "type": "text", "delete_at": 5}
+        ]))
+        .unwrap();
+        let values = serde_json::from_value(serde_json::json!({
+            "team": "o1", "phone": " +1 555 0100 ", "skills": ["b", "a", "zz"],
+            "secret": "x", "sync": "y", "gone": "z"
+        }))
+        .unwrap();
+        let shown: Vec<(String, String, ProfileValueKind)> = profile_attributes(&fields, &values)
+            .into_iter()
+            .map(|attribute| (attribute.label, attribute.value, attribute.kind))
+            .collect();
+        assert_eq!(
+            shown,
+            vec![
+                ("Desk".into(), String::new(), ProfileValueKind::Text),
+                (
+                    "Phone".into(),
+                    "+1 555 0100".into(),
+                    ProfileValueKind::Phone
+                ),
+                ("Team".into(), "Platform".into(), ProfileValueKind::Text),
+                ("Skills".into(), "Go, Rust".into(), ProfileValueKind::Text),
+            ]
+        );
+    }
 }

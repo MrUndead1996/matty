@@ -1025,7 +1025,15 @@ impl MainWindow {
                     this.open_direct(user_id.clone(), window, cx)
                 }
                 ChannelEvent::ViewProfile(profile) => {
+                    if let Some(live) = &this.live {
+                        live.want_profile_attributes(&profile.user_id);
+                    }
                     this.show_listing(RightPaneContent::Profile(profile.clone()), cx)
+                }
+                ChannelEvent::ProfileShown(user_id) => {
+                    if let Some(live) = &this.live {
+                        live.want_profile_attributes(user_id);
+                    }
                 }
                 ChannelEvent::AddToChannel(profile) => this.pick_channel_for(profile, window),
                 ChannelEvent::Schedule {
@@ -3022,6 +3030,10 @@ impl MainWindow {
                 view.set_notifications(muted, notifications, cx);
             });
         }
+        if let Some(profile) = update.profile_attributes {
+            self.right_pane
+                .update(cx, |pane, cx| pane.refresh_profile(profile, cx));
+        }
         if let Some(profiles) = update.profiles {
             self.right_pane
                 .update(cx, |pane, cx| pane.set_profiles(profiles.clone(), cx));
@@ -4284,7 +4296,15 @@ impl MainWindow {
                 self.open_direct(user_id.clone(), window, cx)
             }
             RightPaneEvent::ViewProfile(profile) => {
+                if let Some(live) = &self.live {
+                    live.want_profile_attributes(&profile.user_id);
+                }
                 self.show_listing(RightPaneContent::Profile(profile.clone()), cx)
+            }
+            RightPaneEvent::ProfileShown(user_id) => {
+                if let Some(live) = &self.live {
+                    live.want_profile_attributes(user_id);
+                }
             }
             RightPaneEvent::Mention(username) => {
                 let text = format!("@{username} ");

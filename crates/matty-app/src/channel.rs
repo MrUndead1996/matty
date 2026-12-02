@@ -1565,6 +1565,8 @@ pub enum ChannelEvent {
     NewCategory,
     /// The user chose View profile on someone's profile card (#212).
     ViewProfile(UserProfile),
+    /// A profile card opened: load the person's custom attributes.
+    ProfileShown(SharedString),
     /// "Add to channel" on someone's profile card (#212).
     AddToChannel(UserProfile),
     /// The user chose Message on someone's profile card.
@@ -6322,6 +6324,13 @@ impl ChannelView {
                 profile.clone(),
             );
             let own = profile.own;
+            if profile.attributes.is_none() {
+                let (view, user_id) = (view.clone(), profile.user_id.clone());
+                cx.defer(move |cx| {
+                    view.update(cx, |_, cx| cx.emit(ChannelEvent::ProfileShown(user_id)))
+                        .ok();
+                });
+            }
             // Each action closes the card by giving it a fresh id.
             let close = |this: &mut Self, cx: &mut Context<Self>| {
                 this.profile_cards += 1;
@@ -8241,6 +8250,7 @@ mod tests {
     #[test]
     fn at_suggestions_sit_under_mattermosts_headings() {
         let person = |name: &str| UserProfile {
+            attributes: None,
             user_id: name.into(),
             username: name.into(),
             display_name: name.into(),
@@ -8311,6 +8321,7 @@ mod tests {
             ..Default::default()
         };
         let profile = |format| UserProfile {
+            attributes: None,
             user_id: "u1".into(),
             username: "ada".into(),
             display_name: crate::transcript::display_name_as(&user, format).into(),
@@ -8497,6 +8508,7 @@ mod tests {
             crate::settings::SettingsStore::init(None, cx);
         });
         let person = |name: &str| UserProfile {
+            attributes: None,
             user_id: name.to_owned().into(),
             username: name.to_owned().into(),
             display_name: name.to_owned().into(),

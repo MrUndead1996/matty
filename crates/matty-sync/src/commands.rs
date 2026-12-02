@@ -172,6 +172,9 @@ pub(crate) enum Write {
     CommonTeams {
         channel_id: String,
     },
+    ProfileAttributes {
+        user_id: String,
+    },
     Roles {
         names: Vec<String>,
     },
@@ -412,6 +415,7 @@ impl Write {
             Self::ChannelFiles { .. } => "load channel files",
             Self::NonMembers { .. } => "find people to add",
             Self::CommonTeams { .. } => "find teams for the group message",
+            Self::ProfileAttributes { .. } => "load profile attributes",
             Self::Roles { .. } => "load roles",
             Self::TeamRoles => "load team roles",
             Self::ChannelAdmin { admin: true, .. } => "make channel admin",
@@ -567,6 +571,7 @@ impl Write {
             | Self::AccessTokens
             | Self::CreateAccessToken { .. } => user_id.to_owned(),
             Self::GroupMembers { group_id } => group_id.clone(),
+            Self::ProfileAttributes { user_id } => user_id.clone(),
             Self::ChangeGroup(change) => change.group_id().unwrap_or_default().to_owned(),
             Self::Integrations { team_id } => team_id.clone(),
             Self::FileLink { file_id } => file_id.clone(),
@@ -1218,6 +1223,22 @@ pub(crate) async fn run(
                     }
                 }
                 Some(Loaded::NonMembers { channel_id, users })
+            }
+            Write::ProfileAttributes { user_id } => {
+                // A server without them (before 10.5, or unlicensed)
+                // refuses; the profile then shows none, quietly.
+                let attributes = match client.profile_fields().await {
+                    Ok(fields) if !fields.is_empty() => client
+                        .profile_values(&user_id)
+                        .await
+                        .map(|values| matty_api::models::profile_attributes(&fields, &values))
+                        .unwrap_or_default(),
+                    _ => Vec::new(),
+                };
+                Some(Loaded::Changes(vec![crate::ChangeSet::ProfileAttributes {
+                    user_id,
+                    attributes: attributes.into(),
+                }]))
             }
             Write::CommonTeams { channel_id } => {
                 let team_ids = client

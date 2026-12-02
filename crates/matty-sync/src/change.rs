@@ -472,6 +472,14 @@ pub enum ChangeSet {
         /// The people.
         users: Arc<[User]>,
     },
+    /// A person's custom profile attributes, in order: the answer to
+    /// [`Command::ProfileAttributes`](crate::Command::ProfileAttributes).
+    ProfileAttributes {
+        /// The person.
+        user_id: String,
+        /// What their profile shows.
+        attributes: Arc<[matty_api::models::ProfileAttribute]>,
+    },
     /// The teams everyone in a group message is in: the answer to
     /// [`Command::CommonTeams`](crate::Command::CommonTeams).
     CommonTeams {

@@ -588,6 +588,8 @@ pub enum RightPaneEvent {
     OpenInBrowser(SharedString),
     /// View profile on a member's profile card; the window shows it here.
     ViewProfile(UserProfile),
+    /// A profile card opened: load the person's custom attributes.
+    ProfileShown(SharedString),
     /// "Add to channel" on a profile card or the profile pane (#212).
     AddToChannel(UserProfile),
     /// Message on a member's profile card.
@@ -3438,6 +3440,18 @@ impl RightPaneView {
         self.directory = rows;
     }
 
+    /// Shows `profile` in place of the same person's, once their custom
+    /// attributes loaded.
+    pub fn refresh_profile(&mut self, profile: UserProfile, cx: &mut Context<Self>) {
+        if let Some(RightPaneContent::Profile(shown)) = &mut self.content
+            && shown.user_id == profile.user_id
+            && *shown != profile
+        {
+            *shown = profile;
+            cx.notify();
+        }
+    }
+
     pub fn set_profiles(&mut self, profiles: Vec<UserProfile>, cx: &mut Context<Self>) {
         if self.profiles != profiles {
             self.profiles = profiles.clone();
@@ -5452,6 +5466,13 @@ impl RightPaneView {
         .content(move |_, _, cx| {
             let (message_profile, mention_profile) = (card_profile.clone(), card_profile.clone());
             let (message_view, mention_view) = (message_view.clone(), mention_view.clone());
+            if card_profile.attributes.is_none() {
+                let (view, user_id) = (message_view.clone(), card_profile.user_id.clone());
+                cx.defer(move |cx| {
+                    view.update(cx, |_, cx| cx.emit(RightPaneEvent::ProfileShown(user_id)))
+                        .ok();
+                });
+            }
             let (close_message, close_mention, close_view) =
                 (cx.entity(), cx.entity(), cx.entity());
             let (view_view, view_profile) = (mention_view.clone(), card_profile.clone());
@@ -5937,6 +5958,7 @@ mod tests {
             view.update(cx, |pane, cx| {
                 pane.set_profiles(
                     vec![UserProfile {
+                        attributes: None,
                         user_id: "ada".into(),
                         username: "ada".into(),
                         display_name: "Ada".into(),

@@ -50,6 +50,12 @@ pub struct Live {
     /// (a live status change leaves it out), in milliseconds since the
     /// epoch.
     last_active: HashMap<String, i64>,
+    /// People's custom profile attributes, once loaded for their profile.
+    attributes: HashMap<String, Arc<[matty_api::models::ProfileAttribute]>>,
+    /// The people whose attributes were asked for, so each is asked once.
+    asked_attributes: std::cell::RefCell<std::collections::HashSet<String>>,
+    /// The license shows custom profile attributes.
+    profile_attributes: bool,
     /// The user's own status is Out of office, which holds notifications
     /// back like Do not disturb; the presence dot shows it as offline.
     out_of_office: bool,
@@ -394,6 +400,9 @@ pub struct Update {
     /// The people in the open channel's posts, or its members once they
     /// loaded.
     pub profiles: Option<Vec<UserProfile>>,
+    /// A person's profile once their custom attributes loaded, for the
+    /// right pane's profile.
+    pub profile_attributes: Option<UserProfile>,
     /// The ids of the open channel's admins, when its members loaded.
     pub admins: Option<Vec<SharedString>>,
     /// The people Add members offers for the open channel (#208).
@@ -917,6 +926,9 @@ impl Live {
                 switcher_rows: Default::default(),
                 presence: HashMap::new(),
                 last_active: HashMap::new(),
+                attributes: HashMap::new(),
+                asked_attributes: Default::default(),
+                profile_attributes: false,
                 out_of_office: false,
                 me: (account.user_id.clone(), account.username.clone()),
                 prefs: matty_notify::UserPrefs::from_props(&account.username, "", &HashMap::new()),
@@ -1924,6 +1936,23 @@ impl Live {
                 .map(|id| SharedString::from(id.clone()))
                 .collect()
         })
+    }
+
+    /// Loads a person's custom profile attributes for their profile, once,
+    /// when the license has them; they come as [`Update::profiles`] and
+    /// [`Update::profile_attributes`].
+    pub fn want_profile_attributes(&self, user_id: &str) {
+        if self.profile_attributes
+            && !self.attributes.contains_key(user_id)
+            && self
+                .asked_attributes
+                .borrow_mut()
+                .insert(user_id.to_owned())
+        {
+            self.send(Command::ProfileAttributes {
+                user_id: user_id.to_owned(),
+            });
+        }
     }
 
     /// Loads the open channel's full member list for Channel info (#208);
@@ -2937,6 +2966,7 @@ impl Live {
                     && user.props.get("show_last_active").map(String::as_str) != Some("false")
             });
         UserProfile {
+            attributes: self.attributes.get(&user.id).cloned(),
             own: user.id == self.me.0,
             user_id: user.id.clone().into(),
             username: user.username.clone().into(),
@@ -4195,6 +4225,23 @@ impl Live {
                     }
                 }
             }
+            ChangeSet::ProfileAttributes {
+                user_id,
+                attributes,
+            } => {
+                self.attributes.insert(user_id.clone(), attributes.clone());
+                if self.posts.is_some() {
+                    update.profiles = Some(self.profiles());
+                }
+                if self
+                    .thread
+                    .as_ref()
+                    .is_some_and(|(_, posts)| posts.is_some())
+                {
+                    update.thread = self.thread_model();
+                }
+                update.profile_attributes = self.users.get(user_id).map(|user| self.profile(user));
+            }
             ChangeSet::LinkPreview { url, graph } => {
                 update.link_preview = Some((
                     url.clone(),
@@ -4206,6 +4253,7 @@ impl Live {
             ChangeSet::Scheduled(posts) => update.scheduled = Some(posts.clone()),
             ChangeSet::Config(capabilities) => {
                 self.max_post_size = Some(capabilities.max_post_size);
+                self.profile_attributes = capabilities.profile_attributes;
                 if self.channel_banners != capabilities.channel_banners {
                     self.channel_banners = capabilities.channel_banners;
                     if self.posts.is_some() {
