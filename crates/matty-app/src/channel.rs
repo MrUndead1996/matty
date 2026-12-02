@@ -987,6 +987,10 @@ pub struct ChannelNotifications {
     pub sound_name: Option<matty_notify::Sound>,
 }
 
+/// The handle of the channel every team starts with for chatter, whose
+/// intro Mattermost words differently.
+const OFF_TOPIC: &str = "off-topic";
+
 /// A row in the transcript: posts interleaved with dividers.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Row {
@@ -2900,7 +2904,23 @@ impl ChannelView {
                 } else {
                     LucideIcon::Hash
                 },
-                t!("chan-start-of", name = format!("#{}", channel.name)),
+                {
+                    let name = format!("#{}", channel.name);
+                    let handle = channel
+                        .link
+                        .as_deref()
+                        .and_then(|link| link.trim_end_matches('/').rsplit('/').next());
+                    match handle {
+                        Some(crate::sidebar::DEFAULT_CHANNEL) => {
+                            t!("chan-start-of-default", name = name)
+                        }
+                        Some(OFF_TOPIC) => t!("chan-start-of-off-topic", name = name),
+                        _ if matches!(channel.kind, ChannelKind::Private) => {
+                            t!("chan-start-of-private", name = name)
+                        }
+                        _ => t!("chan-start-of-public", name = name),
+                    }
+                },
             )
         };
         let action = |id: &'static str, icon: LucideIcon, label: SharedString| {
