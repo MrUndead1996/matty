@@ -1981,7 +1981,12 @@ impl MainWindow {
             .synced()
             .row(self.dnd_row(cx));
         let Some(props) = self.notify_props.clone() else {
-            let offline = Group::new("preferences.desktop", t!("prefs-desktop")).row(Row::new(
+            let offline = Group::new("preferences.desktop", t!("prefs-desktop"));
+            let offline = match self.browser_permission_row(cx) {
+                Some(row) => offline.row(row),
+                None => offline,
+            };
+            let offline = offline.row(Row::new(
                 "preferences.desktop.offline",
                 t!("prefs-notifications-offline"),
             ));
@@ -2050,15 +2055,18 @@ impl MainWindow {
                         .ok();
                 })
         };
-        let desktop_group = Group::new("preferences.desktop", t!("prefs-desktop"))
-            .synced()
-            .row(
-                Row::new("preferences.desktop", t!("prefs-desktop-label")).control(select(
-                    &desktop,
-                    t!("prefs-desktop-label"),
-                    &theme,
-                )),
-            );
+        let desktop_group = Group::new("preferences.desktop", t!("prefs-desktop")).synced();
+        let desktop_group = match self.browser_permission_row(cx) {
+            Some(row) => desktop_group.row(row),
+            None => desktop_group,
+        };
+        let desktop_group = desktop_group.row(
+            Row::new("preferences.desktop", t!("prefs-desktop-label")).control(select(
+                &desktop,
+                t!("prefs-desktop-label"),
+                &theme,
+            )),
+        );
         let desktop_group = if threads_on {
             desktop_group.row(
                 Row::new("preferences.desktop-threads", t!("prefs-desktop-threads"))
@@ -2357,6 +2365,37 @@ impl MainWindow {
                     })),
             ),
         )
+    }
+
+    /// In the browser, why no notifications show when it has not allowed
+    /// them, as the web app's Notifications settings say.
+    fn browser_permission_row(&self, cx: &mut Context<Self>) -> Option<Row> {
+        let row = match matty_notify::permission() {
+            matty_notify::Permission::Allowed => return None,
+            matty_notify::Permission::Blocked => Row::new(
+                "preferences.browser-permission",
+                t!("prefs-browser-blocked"),
+            )
+            .description(t!("prefs-browser-blocked-detail")),
+            matty_notify::Permission::NotAsked => {
+                Row::new("preferences.browser-permission", t!("prefs-browser-off"))
+                    .description(t!("prefs-browser-off-detail"))
+                    .control(
+                        Button::new("preferences.browser-permission.button")
+                            .variant(ButtonVariant::Outline)
+                            .size(ButtonSize::Sm)
+                            .label(t!("prefs-browser-allow"))
+                            .on_click(cx.listener(|_, _, _, cx| {
+                                cx.spawn(async move |this, cx| {
+                                    matty_notify::ask_permission().await;
+                                    this.update(cx, |_, cx| cx.notify()).ok();
+                                })
+                                .detach();
+                            })),
+                    )
+            }
+        };
+        Some(row)
     }
 
     /// Do not disturb as the status menu set it, with a switch (#158). On

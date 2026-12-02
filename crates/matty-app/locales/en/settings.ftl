@@ -284,6 +284,12 @@ prefs-notifications-offline = Notification settings show once Matty is connected
 prefs-status = Status
 prefs-dnd = Do not disturb
 prefs-desktop = Desktop notifications
+# In the browser, when it has not allowed Matty's notifications.
+prefs-browser-off = Browser notifications are off
+prefs-browser-off-detail = Allow them so mentions and messages notify you while Matty is in another tab.
+prefs-browser-allow = Allow notifications
+prefs-browser-blocked = Browser notifications are blocked
+prefs-browser-blocked-detail = Your browser blocks notifications from this site. Allow them in the site's settings (the icon left of the address), then reload the page.
 prefs-desktop-label = Notify me about
 prefs-desktop-all = All messages
 prefs-desktop-mention = Mentions

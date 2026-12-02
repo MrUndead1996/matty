@@ -200,6 +200,9 @@ wheel scrolling, hovering, typing, with the main-thread time of every frame.
   too, since tokio's have no driver in the browser.
 - **Fonts.** GPUI's web text system has no system fonts and falls back to
   IBM Plex Sans, which the page bundles; Matty's own text is Plex too.
-- **Not yet on the web.** Attaching files (no file picker from GPUI yet),
-  desktop notifications, the tray and opening downloaded files. Downloads go
-  through the browser's own download.
+- **Notifications.** The browser's Notification API, asked for on the first
+  click or key press (`matty-notify` `web.rs`). When the browser blocks them,
+  Settings → Notifications says so and where to allow them again.
+- **Not on the web.** The tray and opening downloaded files. Downloads go
+  through the browser's own download, and files attach through the browser's
+  file picker (`web_files.rs`).

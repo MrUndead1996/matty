@@ -17,7 +17,36 @@ use wasm_bindgen::closure::Closure;
 use web_sys::{AudioContext, NotificationOptions, NotificationPermission, OscillatorType};
 
 use crate::sound::Tone;
-use crate::{Badge, Clicked, Notification, Notifier, Sound};
+use crate::{Badge, Clicked, Notification, Notifier, Permission, Sound};
+
+pub(crate) fn permission() -> Permission {
+    match web_sys::Notification::permission() {
+        NotificationPermission::Granted => Permission::Allowed,
+        NotificationPermission::Denied => Permission::Blocked,
+        _ => Permission::NotAsked,
+    }
+}
+
+pub(crate) async fn ask_permission() -> Permission {
+    let (answered, answer) = async_channel::bounded::<()>(1);
+    // The callback form, since Safari before 15 gives no promise.
+    let callback = Closure::once_into_js(move |_: wasm_bindgen::JsValue| {
+        if answered.try_send(()).is_err() {
+            tracing::debug!("nobody waits for the permission answer");
+        }
+    });
+    match web_sys::Notification::request_permission_with_permission_callback(
+        callback.unchecked_ref(),
+    ) {
+        Ok(_promise) => {
+            if answer.recv().await.is_err() {
+                tracing::debug!("the permission answer never came");
+            }
+        }
+        Err(error) => tracing::debug!(?error, "asking for notification permission"),
+    }
+    permission()
+}
 
 thread_local! {
     /// The page's audio, made on the first click or key press.
