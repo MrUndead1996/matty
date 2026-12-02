@@ -69,6 +69,9 @@ chan-dismiss = Dismiss message
 chan-forward = Forward…
 chan-follow-thread = Follow thread
 chan-unfollow-thread = Unfollow thread
+# On an unanswered message, as the webapp names it.
+chan-follow-message = Follow message
+chan-unfollow-message = Unfollow message
 chan-mark-unread = Mark as unread
 chan-remind = Remind me
 chan-save = Save

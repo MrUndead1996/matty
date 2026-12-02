@@ -705,6 +705,10 @@ pub struct Post {
     /// The thread under this post, when it has one, for the reply footer
     /// (Collapsed Reply Threads, PLAN §4.4).
     pub replies: Option<ReplySummary>,
+    /// Whether the user follows a root post nobody has answered yet, under
+    /// collapsed reply threads: its menu offers Follow message, as the
+    /// webapp's does.
+    pub follow_message: Option<bool>,
     /// The root post's id when this post is a reply; empty for a root.
     pub root_id: SharedString,
     /// What a reply answers, drawn above it in the channel while collapsed
@@ -3998,6 +4002,7 @@ impl ChannelView {
             pinned: false,
             status: PostStatus::Pending,
             replies: None,
+            follow_message: None,
             root_id: "".into(),
             reply_to: None,
             files,
@@ -4651,15 +4656,18 @@ impl ChannelView {
             t!("chan-forward"),
             Box::new(move |_, _, cx| cx.emit(ChannelEvent::Forward(forward_id.clone()))),
         )];
-        if let Some(replies) = &post.replies {
+        let follow_label = match (&post.replies, post.follow_message) {
+            (Some(replies), _) if replies.following => Some(t!("chan-unfollow-thread")),
+            (Some(_), _) => Some(t!("chan-follow-thread")),
+            (None, Some(true)) => Some(t!("chan-unfollow-message")),
+            (None, Some(false)) => Some(t!("chan-follow-message")),
+            (None, None) => None,
+        };
+        if let Some(label) = follow_label {
             let follow_id = id.clone();
             items.push(act(
                 "follow",
-                if replies.following {
-                    t!("chan-unfollow-thread")
-                } else {
-                    t!("chan-follow-thread")
-                },
+                label,
                 Box::new(move |this, _, cx| this.toggle_follow(follow_id.clone(), cx)),
             ));
         }
@@ -6509,10 +6517,13 @@ impl ChannelView {
     }
 
     fn toggle_follow(&mut self, id: SharedString, cx: &mut Context<Self>) {
-        let following_now = self
-            .shown_post(&id)
-            .and_then(|post| post.replies.as_ref())
-            .is_some_and(|summary| summary.following);
+        let following_now = self.shown_post(&id).is_some_and(|post| {
+            post.replies
+                .as_ref()
+                .map_or(post.follow_message == Some(true), |summary| {
+                    summary.following
+                })
+        });
         if self.refused_offline(
             if following_now {
                 "unfollow thread" // i18n-ignore: an offline key
@@ -6530,6 +6541,9 @@ impl ChannelView {
                 if let Some(summary) = post.replies.as_mut() {
                     summary.following = !summary.following;
                     following = Some(summary.following);
+                } else if let Some(follows) = post.follow_message.as_mut() {
+                    *follows = !*follows;
+                    following = Some(*follows);
                 }
             },
             cx,
@@ -8161,6 +8175,7 @@ mod tests {
             pinned: false,
             status: PostStatus::Sent,
             replies: None,
+            follow_message: None,
             root_id: "".into(),
             reply_to: None,
             files: vec![],

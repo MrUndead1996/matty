@@ -177,6 +177,7 @@ pub fn channel_model(
         if viewer.collapsed_threads && post.reply_count > 0 {
             shown.replies = Some(reply_summary(post, users, viewer, today));
         }
+        shown.follow_message = follow_message(post, viewer, ephemeral);
         rows.push(shown);
     }
     ChannelModel {
@@ -393,6 +394,7 @@ fn display_post(
             PostStatus::Sent
         },
         replies: None,
+        follow_message: None,
         root_id: post.root_id.clone().into(),
         reply_to: None,
         files: post
@@ -477,6 +479,7 @@ fn system_post(
         pinned: false,
         status: PostStatus::Sent,
         replies: None,
+        follow_message: None,
         root_id: "".into(),
         reply_to: None,
         files: Vec::new(),
@@ -725,7 +728,21 @@ pub fn listed_with_replies(
         let today = viewer.now.to_zoned(viewer.zone.clone()).date();
         listed.replies = Some(reply_summary(post, users, viewer, today));
     }
+    listed.follow_message = follow_message(post, viewer, false);
     listed
+}
+
+/// Whether the user follows an unanswered root post, for its menu's Follow
+/// message under collapsed reply threads; `None` where the menu offers no
+/// follow: replies, answered roots (their footer's thread has it), system
+/// and ephemeral posts.
+fn follow_message(post: &ApiPost, viewer: &Viewer<'_>, ephemeral: bool) -> Option<bool> {
+    (viewer.collapsed_threads
+        && post.root_id.is_empty()
+        && post.reply_count == 0
+        && post.kind.is_empty()
+        && !ephemeral)
+        .then(|| post.is_following.unwrap_or(false))
 }
 
 /// A followed thread as the Threads view lists it (#124): its root post,

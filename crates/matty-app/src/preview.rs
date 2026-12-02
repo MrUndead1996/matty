@@ -489,6 +489,7 @@ fn repeat(posts: &[Post], count: usize) -> Vec<Post> {
         .map(|(index, post)| Post {
             id: format!("{}-{index}", post.id).into(),
             replies: None,
+            follow_message: None,
             ..post.clone()
         })
         .collect()
@@ -759,6 +760,7 @@ pub fn channel(id: &str) -> Option<ChannelModel> {
         pinned: false,
         status: PostStatus::Sent,
         replies: None,
+        follow_message: None,
         root_id: "".into(),
         reply_to: None,
         files: vec![],
@@ -796,6 +798,7 @@ pub fn channel(id: &str) -> Option<ChannelModel> {
                     &["Lena Fischer", "Priya Nair", "Jonas Weber"],
                 ),
             ],
+            follow_message: None,
             replies: Some(ReplySummary {
                 count: 1,
                 last_time: hm("10:02"),
@@ -934,6 +937,7 @@ pub fn channel(id: &str) -> Option<ChannelModel> {
             )
         },
         Post {
+            follow_message: None,
             replies: Some(ReplySummary {
                 count: 3,
                 last_time: hm("08:13"),
@@ -970,6 +974,7 @@ pub fn channel(id: &str) -> Option<ChannelModel> {
                 reaction("🙏", 1, false, &["Priya Nair"]),
                 reaction("👍", 2, true, &["Arya", "Sam Okafor"]),
             ],
+            follow_message: None,
             replies: Some(ReplySummary {
                 count: 2,
                 last_time: hm("08:12"),
@@ -1492,6 +1497,7 @@ pub fn incoming(channel_id: &str) -> Vec<Post> {
         pinned: false,
         status: PostStatus::Sent,
         replies: None,
+        follow_message: None,
         root_id: "".into(),
         reply_to: None,
         files: vec![],
@@ -2019,6 +2025,7 @@ pub fn thread(channel_id: &str, post_id: &str) -> Option<ThreadModel> {
         pinned: false,
         status: PostStatus::Sent,
         replies: None,
+        follow_message: None,
         root_id: "".into(),
         reply_to: None,
         files: vec![],

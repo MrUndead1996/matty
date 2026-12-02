@@ -6017,6 +6017,7 @@ mod tests {
             pinned: false,
             status: crate::channel::PostStatus::Sent,
             replies: None,
+            follow_message: None,
             root_id: "".into(),
             reply_to: None,
             files: vec![],
