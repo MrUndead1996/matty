@@ -93,7 +93,8 @@ pub fn scheduled_rows() -> Vec<crate::scheduled::Row> {
         .iter()
         .map(|post| crate::scheduled::Row {
             post: post.clone(),
-            place: "#general".into(),
+            place: "general".into(),
+            direct: false,
         })
         .collect()
 }

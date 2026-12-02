@@ -231,19 +231,15 @@ impl MainWindow {
             .iter()
             .filter_map(|post| {
                 let row = live.row(&post.channel_id)?;
-                let channel = match row.kind {
-                    crate::sidebar::ChannelKind::Public | crate::sidebar::ChannelKind::Private => {
-                        format!("#{}", row.name)
-                    }
-                    _ => row.name.to_string(),
-                };
+                let direct = matches!(
+                    row.kind,
+                    crate::sidebar::ChannelKind::Direct { .. }
+                        | crate::sidebar::ChannelKind::Group { .. }
+                );
                 Some(crate::scheduled::Row {
                     post: post.clone(),
-                    place: if post.root_id.is_empty() {
-                        channel.into()
-                    } else {
-                        format!("Reply in {channel}").into()
-                    },
+                    place: row.name,
+                    direct,
                 })
             })
             .collect();

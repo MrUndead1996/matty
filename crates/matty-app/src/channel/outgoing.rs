@@ -503,7 +503,8 @@ mod tests {
                 list.set_rows(
                     vec![crate::scheduled::Row {
                         post,
-                        place: "#general".into(),
+                        place: "general".into(),
+                        direct: false,
                     }],
                     cx,
                 );
