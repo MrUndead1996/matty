@@ -4374,6 +4374,7 @@ impl MainWindow {
         cx: &mut Context<Self>,
     ) {
         match event {
+            RightPaneEvent::OpenScheduled => self.show_scheduled(cx),
             RightPaneEvent::Offline(action) => self.say_offline(action, cx),
             RightPaneEvent::Close => {
                 self.leave_thread();

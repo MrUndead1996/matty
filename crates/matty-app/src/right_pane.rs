@@ -423,6 +423,8 @@ pub enum RightPaneContent {
 /// What the pane asks the window to do.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RightPaneEvent {
+    /// See all on the thread's scheduled-messages note.
+    OpenScheduled,
     /// Offline, the user asked for this action (as sync names it), which
     /// needs the server; nothing changed, and the window says so (#163).
     Offline(&'static str),
@@ -1605,6 +1607,24 @@ impl RightPaneView {
             &self.lightbox,
             public_link.into_iter().chain([open]),
             window,
+            cx,
+        )
+    }
+
+    /// "Message scheduled for …" above the reply composer.
+    fn scheduled_hint(&self, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+        let RightPaneContent::Thread(thread) = self.content.as_ref()? else {
+            return None;
+        };
+        let view = cx.entity().downgrade();
+        crate::scheduled::composer_hint(
+            "right-pane.scheduled.all",
+            &thread.channel_id,
+            &thread.root.id,
+            move |_, cx| {
+                view.update(cx, |_, cx| cx.emit(RightPaneEvent::OpenScheduled))
+                    .ok();
+            },
             cx,
         )
     }
@@ -3909,6 +3929,7 @@ impl RightPaneView {
                         })
                         .px(theme.space(4.))
                         .pt(theme.space(1.))
+                        .children(self.scheduled_hint(cx))
                         .children(self.link.preview(
                             "right-pane.link-preview",
                             cx,

@@ -26,8 +26,17 @@ schedule-save = Save
 schedule-confirm = Schedule
 
 scheduled-in-channel = { $count ->
-    [one] { $count } scheduled message in this channel
-   *[other] { $count } scheduled messages in this channel
+    [one] { $count } scheduled message in this channel.
+   *[other] { $count } scheduled messages in this channel.
+}
+scheduled-in-thread = { $count ->
+    [one] { $count } scheduled message in this thread.
+   *[other] { $count } scheduled messages in this thread.
+}
+scheduled-one = { $day ->
+    [today] Message scheduled for today at { $time }.
+    [tomorrow] Message scheduled for tomorrow at { $time }.
+   *[other] Message scheduled for { $date } at { $time }.
 }
 scheduled-see-all = See all
 scheduled-send-at = { $day ->

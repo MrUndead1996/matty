@@ -56,10 +56,17 @@ impl Scheduled {
 
     /// How many are set for the channel's own composer (not its threads).
     pub fn count_in(channel_id: &str, cx: &App) -> usize {
+        Self::in_place(channel_id, "", cx).len()
+    }
+
+    /// The ones set for one composer: the channel's when `root_id` is
+    /// empty, else that thread's.
+    pub fn in_place(channel_id: &str, root_id: &str, cx: &App) -> Vec<ScheduledPost> {
         Self::read(cx)
             .iter()
-            .filter(|post| post.channel_id == channel_id && post.root_id.is_empty())
-            .count()
+            .filter(|post| post.channel_id == channel_id && post.root_id == root_id)
+            .cloned()
+            .collect()
     }
 }
 
@@ -261,23 +268,33 @@ pub fn composer_button(
     )
 }
 
-/// Above a channel's composer while it has scheduled messages: "2
-/// scheduled messages in this channel", with See all.
+/// Above a composer while it has scheduled messages, as the web app's:
+/// "Message scheduled for today at 14:30." for one, "2 scheduled messages
+/// in this channel." (or thread) for more, with See all. `root_id` is
+/// empty for the channel's own composer.
 pub fn composer_hint(
     id: &'static str,
     channel_id: &str,
+    root_id: &str,
     on_see_all: impl Fn(&mut Window, &mut App) + 'static,
     cx: &App,
 ) -> Option<AnyElement> {
     if !Features::read(cx).scheduled {
         return None;
     }
-    let count = Scheduled::count_in(channel_id, cx);
-    if count == 0 {
-        return None;
-    }
+    let text = match Scheduled::in_place(channel_id, root_id, cx).as_slice() {
+        [] => return None,
+        [one] => when(
+            one.scheduled_at,
+            &crate::clock::now(),
+            ClockFormat::current(cx),
+        )
+        .map(|(day, date, time)| t!("scheduled-one", day = day, date = date, time = time))
+        .unwrap_or_default(),
+        many if root_id.is_empty() => t!("scheduled-in-channel", count = many.len()),
+        many => t!("scheduled-in-thread", count = many.len()),
+    };
     let theme = UiTheme::read(cx);
-    let text = t!("scheduled-in-channel", count = count);
     Some(
         div()
             .pb(theme.space(1.5))

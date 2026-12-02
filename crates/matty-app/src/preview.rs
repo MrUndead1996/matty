@@ -53,8 +53,8 @@ pub fn composer_priority() -> crate::priority::Choice {
     }
 }
 
-/// The scheduled messages under `MATTY_PREVIEW=priority`: two in #general,
-/// tomorrow and Monday morning.
+/// The scheduled messages under `MATTY_PREVIEW=priority`: one in #general
+/// tomorrow, and a reply in Jonas's design doc thread on Monday morning.
 pub fn scheduled() -> std::sync::Arc<[matty_api::models::ScheduledPost]> {
     if !priority() {
         return std::sync::Arc::from([]);
@@ -80,7 +80,8 @@ pub fn scheduled() -> std::sync::Arc<[matty_api::models::ScheduledPost]> {
         matty_api::models::ScheduledPost {
             id: "s2".into(),
             channel_id: "general".into(),
-            message: "Weekly reminder: update your tickets before planning.".into(),
+            root_id: "p5".into(),
+            message: "Here it is: the design doc is pinned in #design.".into(),
             scheduled_at: at(1),
             ..Default::default()
         },

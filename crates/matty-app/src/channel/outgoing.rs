@@ -395,13 +395,15 @@ impl ChannelView {
         )
     }
 
-    /// "2 scheduled messages in this channel · See all" above the composer.
+    /// "Message scheduled for …" or "2 scheduled messages in this channel"
+    /// above the composer, with See all.
     pub(super) fn scheduled_hint(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let channel_id = self.model.as_ref()?.id.clone();
         let view = cx.entity().downgrade();
         crate::scheduled::composer_hint(
             "composer.scheduled.all",
             &channel_id,
+            "",
             move |_, cx| {
                 view.update(cx, |_, cx| cx.emit(ChannelEvent::OpenScheduled))
                     .ok();
