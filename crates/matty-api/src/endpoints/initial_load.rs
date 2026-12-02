@@ -424,9 +424,21 @@ impl Client {
         self.get(&format!("channels/{channel_id}/members/me")).await
     }
 
-    /// `GET channels/{channel_id}/stats`.
+    /// `GET channels/{channel_id}/stats`, and for a channel of more than
+    /// five people `channels/{channel_id}/timezones`, which the "Notify
+    /// everyone?" question counts as the web app does.
     pub async fn channel_stats(&self, channel_id: &str) -> Result<ChannelStats, ApiError> {
-        self.get(&format!("channels/{channel_id}/stats")).await
+        let mut stats: ChannelStats = self.get(&format!("channels/{channel_id}/stats")).await?;
+        if stats.member_count > 5 {
+            // Without the zones the question just leaves them out.
+            if let Ok(zones) = self
+                .get::<Vec<String>>(&format!("channels/{channel_id}/timezones"))
+                .await
+            {
+                stats.timezone_count = zones.len();
+            }
+        }
+        Ok(stats)
     }
 
     /// `GET users/{user_id}/image`, conditional on the cached `etag`. Cache

@@ -190,6 +190,7 @@ impl ChannelView {
         use gpui_kit::{ParentElement as _, Styled as _, div};
         let theme = UiTheme::read(cx).clone();
         let members = self.model.as_ref().map_or(0, |channel| channel.members);
+        let timezones = self.model.as_ref().map_or(0, |channel| channel.timezones);
         let groups = self
             .held_send
             .as_ref()
@@ -206,6 +207,16 @@ impl ChannelView {
                     "chan-groups-description",
                     mentions = names.join(", "),
                     count = people
+                ),
+            ),
+            // The web app also says how many time zones they are in, so
+            // nobody pings a team that is asleep without knowing.
+            None if timezones > 0 => (
+                t!("chan-wide-title"),
+                t!(
+                    "chan-wide-description-zones",
+                    count = members,
+                    zones = timezones
                 ),
             ),
             None => (

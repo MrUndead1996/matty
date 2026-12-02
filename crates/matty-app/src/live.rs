@@ -281,6 +281,8 @@ pub struct Details {
     pub pinned: usize,
     pub files: usize,
     pub guests: usize,
+    /// See [`crate::channel::ChannelModel::timezones`].
+    pub timezones: usize,
     /// See [`crate::channel::ChannelModel::rights`].
     pub rights: crate::channel::ChannelRights,
     /// See [`crate::channel::ChannelModel::delete_others`].
@@ -1638,6 +1640,7 @@ impl Live {
                 .map_or(pinned_loaded, |s| count(s.pinnedpost_count)),
             files: self.stats.as_ref().map_or(0, |s| count(s.files_count)),
             guests: self.stats.as_ref().map_or(0, |s| count(s.guest_count)),
+            timezones: self.stats.as_ref().map_or(0, |s| s.timezone_count),
             rights: self.rights(),
             delete_others: self.is_system_admin(),
             bookmarks: self.bookmarks_model(),
@@ -7401,6 +7404,7 @@ mod tests {
                 pinned: 1,
                 files: 0,
                 guests: 0,
+                timezones: 0,
                 rights: crate::channel::ChannelRights::default(),
                 delete_others: false,
                 bookmarks: None,

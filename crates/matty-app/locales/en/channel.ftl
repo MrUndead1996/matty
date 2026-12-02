@@ -269,6 +269,10 @@ chan-wide-description = { $count ->
         [one] @all, @channel and @here notify its { $count } member.
        *[other] @all, @channel and @here notify all { $count } members.
     }
+chan-wide-description-zones = { $zones ->
+        [one] @all, @channel and @here notify all { $count } members, in 1 time zone.
+       *[other] @all, @channel and @here notify all { $count } members, in { $zones } time zones.
+    }
 chan-wide-send = Send
 # Before a mention of user groups with more than five people between them.
 chan-groups-title = { $count ->

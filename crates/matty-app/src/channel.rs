@@ -1008,6 +1008,9 @@ pub struct ChannelModel {
     pub files: usize,
     /// How many guests are in it: the header says so, as Mattermost's does.
     pub guests: usize,
+    /// How many time zones its members are in, for "Notify everyone?";
+    /// 0 when unknown.
+    pub timezones: usize,
     pub favorite: bool,
     /// Muted channels fade in the sidebar and skip notifications.
     pub muted: bool,
@@ -3481,6 +3484,7 @@ impl ChannelView {
             model.pinned = details.pinned;
             model.files = details.files;
             model.guests = details.guests;
+            model.timezones = details.timezones;
             let menu_changed = model.rights != details.rights;
             model.rights = details.rights;
             model.delete_others = details.delete_others;
@@ -8822,6 +8826,7 @@ mod tests {
             pinned: 0,
             files: 0,
             guests: 0,
+            timezones: 0,
             favorite: false,
             muted: false,
             posts: vec![],
@@ -8920,6 +8925,7 @@ mod tests {
             pinned: 0,
             files: 0,
             guests: 0,
+            timezones: 0,
             favorite: false,
             muted: false,
             posts: vec![two, one],
@@ -9017,6 +9023,7 @@ mod tests {
             pinned: 0,
             files: 0,
             guests: 0,
+            timezones: 0,
             favorite: false,
             muted: false,
             posts: vec![post("1", "Today"), queued],
@@ -9139,6 +9146,7 @@ mod tests {
             pinned: 0,
             files: 0,
             guests: 0,
+            timezones: 0,
             favorite: false,
             muted: false,
             posts: vec![mine],
@@ -9238,6 +9246,7 @@ mod tests {
             pinned: 0,
             files: 0,
             guests: 0,
+            timezones: 0,
             favorite: false,
             muted: false,
             posts: vec![
@@ -9325,6 +9334,7 @@ mod tests {
             pinned: 0,
             files: 0,
             guests: 0,
+            timezones: 0,
             favorite: false,
             muted: false,
             posts: vec![
@@ -9390,6 +9400,7 @@ mod tests {
             pinned: 0,
             files: 0,
             guests: 0,
+            timezones: 0,
             favorite: false,
             muted: false,
             posts: vec![
@@ -9500,6 +9511,7 @@ mod tests {
             pinned: 0,
             files: 0,
             guests: 0,
+            timezones: 0,
             favorite: false,
             muted: false,
             posts: vec![post("1", "Today"), system("2")],
@@ -9590,6 +9602,7 @@ mod tests {
             pinned: 0,
             files: 0,
             guests: 0,
+            timezones: 0,
             favorite: false,
             muted: false,
             posts: vec![post("3", "Today"), post("4", "Today")],

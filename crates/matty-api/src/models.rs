@@ -598,6 +598,11 @@ pub struct ChannelStats {
     pub pinnedpost_count: i64,
     /// Files.
     pub files_count: i64,
+    /// How many time zones its members are in, from
+    /// `channels/{id}/timezones`; 0 when not asked (small channels) or
+    /// unknown.
+    #[serde(skip)]
+    pub timezone_count: usize,
 }
 
 /// `users/autocomplete`: users matching a typed name.

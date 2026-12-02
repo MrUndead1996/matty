@@ -201,6 +201,7 @@ pub fn channel_model(
         pinned: rows.iter().filter(|post| post.pinned).count(),
         files: 0,
         guests: 0,
+        timezones: 0,
         favorite: false,
         muted: row.muted,
         purpose: None,
