@@ -179,6 +179,8 @@ pub struct Live {
     /// were asked for (#208).
     team_roles: Option<HashMap<String, matty_api::models::TeamMember>>,
     asked_team_roles: bool,
+    /// The server's name, for the terms of service.
+    site_name: SharedString,
     /// Images from outside the server, in cards and inline, shared with
     /// the views (#159).
     remote_images: crate::remote_images::RemoteImages,
@@ -309,6 +311,14 @@ pub struct Update {
     pub remote_image: Option<String>,
     /// The user's signed-in sessions, for Security (#964).
     pub sessions: Option<std::sync::Arc<[matty_api::models::Session]>>,
+    /// The server's custom terms of service the user must accept before
+    /// going on, with the server's name; `Some(None)` once they have.
+    pub terms: Option<
+        Option<(
+            std::sync::Arc<matty_api::models::TermsOfService>,
+            SharedString,
+        )>,
+    >,
     /// Someone else removed you from a channel: its id, its name and theirs.
     pub removed_from: Option<(SharedString, SharedString, SharedString)>,
     /// How a password change went: `Ok`, or the server's reason.
@@ -959,6 +969,7 @@ impl Live {
                 asked_roles: std::collections::HashSet::new(),
                 team_roles: None,
                 asked_team_roles: false,
+                site_name: SharedString::default(),
                 remote_images,
                 full_images: HashMap::new(),
                 avatars,
@@ -3629,6 +3640,9 @@ impl Live {
                 update.offline_refused = Some(action);
             }
             ChangeSet::Sessions(sessions) => update.sessions = Some(sessions.clone()),
+            ChangeSet::Terms(terms) => {
+                update.terms = Some(terms.clone().map(|terms| (terms, self.site_name.clone())));
+            }
             ChangeSet::Gifs {
                 query,
                 offset,
@@ -4166,6 +4180,16 @@ impl Live {
             ChangeSet::Scheduled(posts) => update.scheduled = Some(posts.clone()),
             ChangeSet::Config(capabilities) => {
                 self.max_post_size = Some(capabilities.max_post_size);
+                self.site_name = capabilities
+                    .site_name
+                    .clone()
+                    .unwrap_or_else(|| "Mattermost".to_owned())
+                    .into();
+                // The official client checks on every start; so does this,
+                // and again whenever the config comes back.
+                if let Some(re_acceptance_days) = capabilities.custom_terms {
+                    self.send(Command::CheckTerms { re_acceptance_days });
+                }
                 if self.move_threads != capabilities.move_threads {
                     self.move_threads = capabilities.move_threads.clone();
                     if self.posts.is_some() {

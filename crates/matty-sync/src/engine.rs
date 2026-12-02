@@ -985,6 +985,22 @@ pub enum Command {
     /// The user's signed-in sessions (#964);
     /// [`ChangeSet::Sessions`](crate::ChangeSet::Sessions) answers.
     Sessions,
+    /// Whether the user still has to accept the server's custom terms of
+    /// service, which an acceptance older than `re_acceptance_days` (0:
+    /// never too old) needs again; [`ChangeSet::Terms`](crate::ChangeSet::Terms)
+    /// answers.
+    CheckTerms {
+        /// Days an acceptance lasts, from the server's config.
+        re_acceptance_days: u64,
+    },
+    /// Accepts or declines the terms `terms_id`;
+    /// [`ChangeSet::Terms`](crate::ChangeSet::Terms) answers `None`.
+    AnswerTerms {
+        /// The terms shown.
+        terms_id: String,
+        /// I Agree, or I Disagree.
+        accepted: bool,
+    },
     /// Signs one of the user's sessions out (#964); the sessions come back
     /// in [`ChangeSet::Sessions`](crate::ChangeSet::Sessions).
     RevokeSession {
@@ -1711,6 +1727,15 @@ impl std::fmt::Debug for Command {
                 .field("icon", &icon.as_ref().map(|(_, name)| name))
                 .finish(),
             Self::Sessions => f.write_str("Sessions"),
+            Self::CheckTerms { re_acceptance_days } => f
+                .debug_struct("CheckTerms")
+                .field("re_acceptance_days", re_acceptance_days)
+                .finish(),
+            Self::AnswerTerms { terms_id, accepted } => f
+                .debug_struct("AnswerTerms")
+                .field("terms_id", terms_id)
+                .field("accepted", accepted)
+                .finish(),
             Self::RevokeSession { session_id } => f
                 .debug_struct("RevokeSession")
                 .field("session_id", session_id)
@@ -3074,6 +3099,12 @@ impl Engine {
                     writes.push(Write::TeamIcon { team_id, icon });
                 }
                 Message::Command(Command::Sessions) => writes.push(Write::Sessions),
+                Message::Command(Command::CheckTerms { re_acceptance_days }) => {
+                    writes.push(Write::CheckTerms { re_acceptance_days });
+                }
+                Message::Command(Command::AnswerTerms { terms_id, accepted }) => {
+                    writes.push(Write::AnswerTerms { terms_id, accepted });
+                }
                 Message::Command(Command::RevokeSession { session_id }) => {
                     writes.push(Write::RevokeSession { session_id });
                 }
@@ -4979,6 +5010,7 @@ impl Engine {
             Loaded::Sessions(sessions) => {
                 dirty.direct.push(ChangeSet::Sessions(Arc::from(sessions)));
             }
+            Loaded::Terms(terms) => dirty.direct.push(ChangeSet::Terms(terms.map(Arc::new))),
             Loaded::PasswordChanged => dirty.direct.push(ChangeSet::PasswordChanged),
             Loaded::Deactivated => dirty.direct.push(ChangeSet::Deactivated),
             Loaded::MfaSecret(secret) => dirty.direct.push(ChangeSet::MfaSecret(Arc::new(secret))),

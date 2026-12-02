@@ -259,6 +259,9 @@ pub struct ServerCapabilities {
     /// `api.channel.bookmark.channel_bookmark.license.error` (recorded
     /// from 10.5, whose config still reports the flag on).
     pub channel_bookmarks: bool,
+    /// Custom terms of service everyone must accept (a licensed feature),
+    /// with how many days an acceptance lasts; 0 is for ever.
+    pub custom_terms: Option<u64>,
     /// Move Thread (the server's "Wrangler"): on behind the
     /// `MoveThreadsEnabled` feature flag, and only with a license.
     pub move_threads: Option<MoveThreads>,
@@ -607,6 +610,10 @@ impl ServerCapabilities {
                     Some(_) => flag(config, "FeatureFlagChannelBookmarks"),
                     None => version >= Version::new(10, 0, 0),
                 },
+            custom_terms: (licensed
+                && flag(license, "CustomTermsOfService")
+                && flag(config, "EnableCustomTermsOfService"))
+            .then(|| number(config, "CustomTermsOfServiceReAcceptancePeriod").unwrap_or(0)),
             move_threads: (licensed && flag(config, "FeatureFlagMoveThreadsEnabled")).then(|| {
                 MoveThreads {
                     permitted_roles: list(config, "WranglerPermittedWranglerRoles"),
@@ -672,6 +679,34 @@ mod tests {
             &load("license_client_enterprise.json"),
         )
         .unwrap()
+    }
+
+    #[test]
+    fn custom_terms_need_the_license_feature_and_the_setting() {
+        let read = |feature: &str, enabled: &str| {
+            let config = OldFormat::from([
+                ("Version".into(), serde_json::json!("10.5.0")),
+                (
+                    "EnableCustomTermsOfService".into(),
+                    serde_json::json!(enabled),
+                ),
+                (
+                    "CustomTermsOfServiceReAcceptancePeriod".into(),
+                    serde_json::json!("365"),
+                ),
+            ]);
+            let license = OldFormat::from([
+                ("IsLicensed".into(), serde_json::json!("true")),
+                ("CustomTermsOfService".into(), serde_json::json!(feature)),
+            ]);
+            ServerCapabilities::from_old_format(&config, &license)
+                .unwrap()
+                .custom_terms
+        };
+        assert_eq!(read("true", "true"), Some(365));
+        assert_eq!(read("false", "true"), None);
+        assert_eq!(read("true", "false"), None);
+        assert_eq!(team().custom_terms, None);
     }
 
     #[test]

@@ -61,3 +61,10 @@ login-continue-anyway = Continue anyway
 login-use-token = Use a personal access token instead
 login-browser-waiting-hint = Finish signing in in the browser window Matty opened. Matty continues on its own when you are done.
 login-footer = Matty is a native Mattermost client. Your password goes only to your server.
+
+## Custom terms of service (main_window/terms.rs), as the official client words them
+
+terms-title = Terms of Service
+terms-agree = I Agree
+terms-disagree = I Disagree
+terms-rejected = You must agree to the terms of use before accessing { $site }. Please contact your System Administrator for more details.

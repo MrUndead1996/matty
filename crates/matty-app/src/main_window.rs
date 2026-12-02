@@ -228,6 +228,7 @@ mod style_editor;
 mod style_library;
 mod style_preview;
 mod teams;
+mod terms;
 mod triage;
 
 /// A thread the user is about to move, once the switcher picked where.
@@ -434,6 +435,8 @@ pub struct MainWindow {
     /// "Move thread to …?", for the post and the channel the switcher
     /// picked, with that channel's name and whether access changes.
     move_thread_dialog: DialogHandle,
+    /// The server's custom terms of service, until the user accepts them.
+    terms: Option<terms::PendingTerms>,
     moving: std::rc::Rc<std::cell::RefCell<Option<MoveThread>>>,
     link_join_offer: Option<crate::links::JoinOffer>,
     /// A permalink's post to show once its channel, just joined, opens.
@@ -1760,6 +1763,7 @@ impl MainWindow {
             link_join: DialogHandle::new(false),
             forward,
             move_thread_dialog: DialogHandle::new(false),
+            terms: None,
             moving: Default::default(),
             link_join_offer: None,
             link_jump: None,
@@ -1913,6 +1917,8 @@ impl MainWindow {
             self.settings.read(cx).get().load_remote_images == RemoteImages::Ask,
         );
         self.live = Some(live);
+        // Another server's terms, if any, are its own to ask.
+        self.terms = None;
         crate::gifs::reset(cx);
         self.zone_checked = false;
         self.cache_limit_sent = None;
@@ -2754,6 +2760,9 @@ impl MainWindow {
         }
         if let Some(url) = update.remote_image.take() {
             crate::gifs::image_landed(&url, cx);
+        }
+        if let Some(terms) = update.terms.take() {
+            self.set_terms(terms, cx);
         }
         if let Some(sessions) = update.sessions.take() {
             self.security
@@ -5240,6 +5249,7 @@ impl MainWindow {
             crate::secrets::delete(&account);
         }
         self.live = None;
+        self.terms = None;
         self._live_task = None;
         self.selected_channel = None;
         self.sidebar.update(cx, |sidebar, cx| {
@@ -6469,6 +6479,9 @@ impl Render for MainWindow {
             .children(announcement)
             .children(banner)
             .child(match &self.login {
+                None if self.terms.is_some() => self
+                    .terms_page(cx)
+                    .unwrap_or_else(|| div().into_any_element()),
                 Some(login) => div()
                     .flex_1()
                     .min_h_0()

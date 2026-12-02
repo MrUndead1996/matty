@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use crate::{
     ApiError, Client,
-    models::{Session, User},
+    models::{Session, TermsOfService, User, UserTermsOfService},
 };
 
 /// The error id Mattermost uses when an MFA code is required or wrong. Matty
@@ -252,6 +252,40 @@ impl Client {
         self.post::<_, Value>(
             "users/tokens/revoke",
             &serde_json::json!({ "token_id": token_id }),
+        )
+        .await
+        .map(|_| ())
+    }
+
+    /// `GET terms_of_service`: the server's custom terms of service.
+    pub async fn terms_of_service(&self) -> Result<TermsOfService, ApiError> {
+        self.get("terms_of_service").await
+    }
+
+    /// `GET users/{user_id}/terms_of_service`: the terms the user last
+    /// accepted; `None` when they never accepted any (404).
+    pub async fn user_terms_of_service(
+        &self,
+        user_id: &str,
+    ) -> Result<Option<UserTermsOfService>, ApiError> {
+        match self.get(&format!("users/{user_id}/terms_of_service")).await {
+            Ok(accepted) => Ok(Some(accepted)),
+            Err(error) if error.is_not_found() => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// `POST users/{user_id}/terms_of_service`: accepts or declines the
+    /// terms `terms_id`.
+    pub async fn answer_terms_of_service(
+        &self,
+        user_id: &str,
+        terms_id: &str,
+        accepted: bool,
+    ) -> Result<(), ApiError> {
+        self.post::<_, Value>(
+            &format!("users/{user_id}/terms_of_service"),
+            &serde_json::json!({ "serviceTermsId": terms_id, "accepted": accepted }),
         )
         .await
         .map(|_| ())

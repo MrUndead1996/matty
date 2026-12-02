@@ -116,6 +116,26 @@ pub struct GroupMembers {
     pub total_member_count: i64,
 }
 
+/// The server's custom terms of service (`GET terms_of_service`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default)]
+pub struct TermsOfService {
+    /// Changes whenever an admin edits the terms.
+    pub id: String,
+    /// The terms, in Markdown.
+    pub text: String,
+}
+
+/// When a user accepted which terms (`GET users/{id}/terms_of_service`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default)]
+pub struct UserTermsOfService {
+    /// The terms accepted.
+    pub terms_of_service_id: String,
+    /// Milliseconds since the epoch.
+    pub create_at: i64,
+}
+
 /// A session, as `users/{id}/sessions` returns it.
 #[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
 #[serde(default)]

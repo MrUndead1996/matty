@@ -438,6 +438,11 @@ pub enum ChangeSet {
     /// The user's signed-in sessions, most recently active first: the
     /// answer to [`Command::Sessions`](crate::Command::Sessions).
     Sessions(Arc<[matty_api::models::Session]>),
+    /// The server's custom terms of service, which the user must accept
+    /// before going on, or `None` once they have: the answer to
+    /// [`Command::CheckTerms`](crate::Command::CheckTerms) and
+    /// [`Command::AnswerTerms`](crate::Command::AnswerTerms).
+    Terms(Option<Arc<matty_api::models::TermsOfService>>),
     /// [`Command::ChangePassword`](crate::Command::ChangePassword) worked.
     PasswordChanged,
     /// [`Command::DeactivateAccount`](crate::Command::DeactivateAccount)

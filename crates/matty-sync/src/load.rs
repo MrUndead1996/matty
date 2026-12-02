@@ -271,6 +271,8 @@ pub(crate) enum Loaded {
     TeamSettings(Box<matty_api::models::Team>),
     /// The user's signed-in sessions.
     Sessions(Vec<matty_api::models::Session>),
+    /// The terms the user must accept first, or `None` once they have.
+    Terms(Option<matty_api::models::TermsOfService>),
     /// The user's password changed.
     PasswordChanged,
     /// The user deactivated their account.

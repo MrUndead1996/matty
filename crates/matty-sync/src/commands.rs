@@ -265,6 +265,13 @@ pub(crate) enum Write {
         icon: Option<(Vec<u8>, String)>,
     },
     Sessions,
+    CheckTerms {
+        re_acceptance_days: u64,
+    },
+    AnswerTerms {
+        terms_id: String,
+        accepted: bool,
+    },
     RevokeSession {
         session_id: String,
     },
@@ -441,6 +448,8 @@ impl Write {
             Self::TeamIcon { icon: Some(_), .. } => "change the team icon",
             Self::TeamIcon { icon: None, .. } => "remove the team icon",
             Self::Sessions => "list your sessions",
+            Self::CheckTerms { .. } => "load the terms of service",
+            Self::AnswerTerms { .. } => "answer the terms of service",
             Self::RevokeSession { .. } => "sign out a session",
             Self::Password(_) => "change your password",
             Self::Deactivate => "deactivate your account",
@@ -549,6 +558,8 @@ impl Write {
             | Self::UserProp { .. }
             | Self::Picture(_)
             | Self::Sessions
+            | Self::CheckTerms { .. }
+            | Self::AnswerTerms { .. }
             | Self::Password(_)
             | Self::Deactivate
             | Self::MfaSecret
@@ -656,6 +667,28 @@ pub(crate) fn draft_write(synced: bool, draft: Draft) -> Option<Write> {
 }
 
 /// Makes the call and sends its result back.
+/// Whether the user must accept `terms` first, as the official client
+/// decides: they never accepted these terms (an admin's edit makes new
+/// ones), or their acceptance is older than `re_acceptance_days`.
+pub(crate) fn terms_needed(
+    terms: &matty_api::models::TermsOfService,
+    accepted: Option<&matty_api::models::UserTermsOfService>,
+    re_acceptance_days: u64,
+    now: i64,
+) -> bool {
+    if terms.id.is_empty() {
+        return false;
+    }
+    let Some(accepted) = accepted.filter(|accepted| accepted.terms_of_service_id == terms.id)
+    else {
+        return true;
+    };
+    let period = i64::try_from(re_acceptance_days)
+        .unwrap_or(i64::MAX / 86_400_000)
+        .saturating_mul(86_400_000);
+    period > 0 && now - accepted.create_at > period
+}
+
 pub(crate) async fn run(
     client: Client,
     user_id: String,
@@ -1523,6 +1556,25 @@ pub(crate) async fn run(
                 client.regenerate_invite_id(&team_id).await?,
             ))),
             Write::Sessions => Some(Loaded::Sessions(sessions(&client, &user_id).await?)),
+            Write::CheckTerms { re_acceptance_days } => {
+                let terms = client.terms_of_service().await?;
+                let accepted = client.user_terms_of_service(&user_id).await?;
+                let now = web_time::SystemTime::now()
+                    .duration_since(web_time::UNIX_EPOCH)
+                    .map_or(0, |since| {
+                        i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
+                    });
+                Some(Loaded::Terms(
+                    terms_needed(&terms, accepted.as_ref(), re_acceptance_days, now)
+                        .then_some(terms),
+                ))
+            }
+            Write::AnswerTerms { terms_id, accepted } => {
+                client
+                    .answer_terms_of_service(&user_id, &terms_id, accepted)
+                    .await?;
+                Some(Loaded::Terms(None))
+            }
             Write::RevokeSession { session_id } => {
                 client.revoke_session(&user_id, &session_id).await?;
                 Some(Loaded::Sessions(sessions(&client, &user_id).await?))
@@ -2044,6 +2096,48 @@ async fn integrations(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn terms_are_needed_until_accepted_and_again_once_too_old() {
+        use matty_api::models::{TermsOfService, UserTermsOfService};
+        let day = 86_400_000;
+        let terms = TermsOfService {
+            id: "t2".into(),
+            text: "Be kind.".into(),
+        };
+        let accepted = |id: &str, at: i64| UserTermsOfService {
+            terms_of_service_id: id.into(),
+            create_at: at,
+        };
+        assert!(terms_needed(&terms, None, 0, 10 * day));
+        // An admin edited the terms since.
+        assert!(terms_needed(
+            &terms,
+            Some(&accepted("t1", 9 * day)),
+            0,
+            10 * day
+        ));
+        assert!(!terms_needed(
+            &terms,
+            Some(&accepted("t2", day)),
+            0,
+            400 * day
+        ));
+        assert!(!terms_needed(
+            &terms,
+            Some(&accepted("t2", day)),
+            30,
+            20 * day
+        ));
+        assert!(terms_needed(
+            &terms,
+            Some(&accepted("t2", day)),
+            30,
+            40 * day
+        ));
+        // No terms written yet.
+        assert!(!terms_needed(&TermsOfService::default(), None, 0, day));
+    }
 
     fn draft(message: &str) -> Draft {
         Draft {
