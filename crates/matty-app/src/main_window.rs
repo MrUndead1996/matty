@@ -5870,6 +5870,9 @@ impl MainWindow {
     /// sidebar follows the server's answer.
     /// The account menu and the saved account follow the user's name.
     fn renamed(&mut self, display_name: String, username: String, cx: &mut Context<Self>) {
+        self.right_pane.update(cx, |pane, cx| {
+            pane.set_me_username(username.clone().into(), cx)
+        });
         self.account.update(cx, |view, cx| {
             let mut account = view.account().clone();
             account.display_name = display_name.clone().into();

@@ -150,6 +150,7 @@ pane-add-members = Add members
 pane-add = Add
 pane-all-members = Show all { $count } members
 pane-search-members = Search members
+pane-guests-only-removable = Everyone on the team is in this channel, so you can only remove guests.
 pane-channel-admins = Channel admins
 pane-channel-members = Members
 pane-make-admin = Make channel admin

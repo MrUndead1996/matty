@@ -927,6 +927,9 @@ pub struct ChannelRights {
     /// Membership follows linked LDAP or SAML groups: Add members finds
     /// only their members, and nobody but a bot is removed by hand.
     pub group_synced: bool,
+    /// Town Square: everyone on the team is in it, so only guests can be
+    /// removed (the server refuses anyone else).
+    pub guests_only_removable: bool,
 }
 
 /// What the post menus may offer beyond the user's own posts.
@@ -959,6 +962,7 @@ impl ChannelRights {
         no_group_mentions: false,
         flag: false,
         group_synced: false,
+        guests_only_removable: false,
     };
 }
 
@@ -979,6 +983,7 @@ impl Default for ChannelRights {
             no_group_mentions: false,
             flag: false,
             group_synced: false,
+            guests_only_removable: false,
         }
     }
 }

@@ -1783,6 +1783,7 @@ impl Live {
             no_group_mentions: !may("use_group_mentions"),
             flag: self.may_flag(),
             group_synced: self.group_synced(),
+            guests_only_removable: default,
         }
     }
 
@@ -7124,6 +7125,7 @@ mod tests {
             no_group_mentions: false,
             flag: false,
             group_synced: false,
+            guests_only_removable: false,
         };
         assert_eq!(live.details(0).rights, member_rights);
         // The server names the scheme's admin role on the membership.
@@ -7156,6 +7158,7 @@ mod tests {
                 no_group_mentions: false,
                 flag: false,
                 group_synced: false,
+                guests_only_removable: false,
             }
         );
         // A moderated channel: its scheme's member role has no

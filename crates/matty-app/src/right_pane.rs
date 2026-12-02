@@ -667,6 +667,9 @@ pub struct RightPaneView {
     menu: Entity<MenuState>,
     /// The current user's display name, for optimistic rows.
     me: SharedString,
+    /// The current user's username once the server named them, so the
+    /// member list leaves their own row alone.
+    me_username: SharedString,
     /// People the thread's authors are looked up in for their presence
     /// dots (#135); the window keeps it in step with the channel's.
     profiles: Vec<UserProfile>,
@@ -1324,6 +1327,7 @@ impl RightPaneView {
             loading_older: false,
             menu: cx.new(|cx| MenuState::new([], cx)),
             me: me.into(),
+            me_username: SharedString::default(),
             profiles: Vec::new(),
             people: crate::channel::PeopleAsk::default(),
             authors: crate::channel::PeopleAsk::default(),
@@ -3013,6 +3017,12 @@ impl RightPaneView {
             window,
             cx,
         ))
+    }
+
+    /// The signed-in user's username, from the server.
+    pub fn set_me_username(&mut self, username: SharedString, cx: &mut Context<Self>) {
+        self.me_username = username;
+        cx.notify();
     }
 
     fn pick_emoji(&mut self, name: SharedString, window: &mut Window, cx: &mut Context<Self>) {
@@ -5182,6 +5192,7 @@ impl RightPaneView {
             manage_members || matches!(channel.kind, crate::sidebar::ChannelKind::Group { .. });
         let view = cx.entity().downgrade();
         let me = self.me.clone();
+        let me_username = self.me_username.clone();
         let can_manage = channel.rights.roles;
         let manageable = is_channel && (can_manage || manage_members);
         let managing = manageable && self.managing_members.as_ref() == Some(&channel.id);
@@ -5288,18 +5299,36 @@ impl RightPaneView {
                         .mb(theme.space(1.)),
                 )
             })
+            .when(
+                managing && channel.rights.guests_only_removable,
+                |members| {
+                    members.child(
+                        div()
+                            .mb(theme.space(1.))
+                            .type_style(style::META, &theme)
+                            .text_color(theme.colors.muted_foreground)
+                            .child(t!("pane-guests-only-removable")),
+                    )
+                },
+            )
             .children(sections.into_iter().flat_map(|(title, profiles)| {
                 let rows: Vec<_> = profiles
                     .into_iter()
                     .map(|(profile, admin)| {
-                        let others = profile.display_name != me;
+                        let others = if me_username.is_empty() {
+                            profile.display_name != me
+                        } else {
+                            profile.username != me_username
+                        };
                         let roles = can_manage && others;
                         // In a group-synced channel people come and go
                         // with their groups; only bots are removed by hand.
                         let removable = manage_members
                             && others
                             && (!channel.rights.group_synced
-                                || profile.tag == Some(crate::profile::AuthorTag::Bot));
+                                || profile.tag == Some(crate::profile::AuthorTag::Bot))
+                            && (!channel.rights.guests_only_removable
+                                || profile.tag == Some(crate::profile::AuthorTag::Guest));
                         Self::member_row(profile, admin, (roles, removable), managing, &view, cx)
                             .into_any_element()
                     })
