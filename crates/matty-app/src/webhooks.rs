@@ -4,13 +4,73 @@
 //! load yet.
 
 use gpui_icons::{LucideIcon, lucide};
-use gpui_kit::{App, IntoElement as _, ParentElement as _, SharedString, Styled as _, div};
+use gpui_kit::{App, IntoElement, ParentElement as _, SharedString, Styled as _, div};
 
-use crate::style::{metrics, scaled};
+use crate::style::{self, TypeStyleExt as _, metrics, scaled};
+use crate::t;
 use crate::ui::{
     avatar::{Avatar, AvatarSize},
+    popover::popover_popup,
     theme::UiTheme,
 };
+
+/// The card a webhook post's name or picture opens: the name it posted
+/// as, and who made the integration, as the webapp's popover says it.
+pub fn card(
+    id: &SharedString,
+    webhook: &Webhook,
+    name: &SharedString,
+    creator: &SharedString,
+    cx: &App,
+) -> impl IntoElement + use<> {
+    let theme = UiTheme::read(cx).clone();
+    popover_popup(
+        gpui_kit::ElementId::Name(format!("webhook.{id}").into()),
+        t!("profile-card-label", name = name.to_string()),
+        cx,
+    )
+    .p(theme.space(4.))
+    .gap(theme.space(3.))
+    .w(scaled(&theme, 280.))
+    .child(
+        div()
+            .flex()
+            .items_center()
+            .gap(theme.space(3.))
+            .child(avatar(
+                format!("webhook.{id}.avatar").into(),
+                webhook,
+                name,
+                cx,
+            ))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(theme.space(1.5))
+                    .min_w_0()
+                    .child(
+                        div()
+                            .type_style(style::UI_STRONG, &theme)
+                            .text_color(theme.colors.popover_foreground)
+                            .truncate()
+                            .child(name.clone()),
+                    )
+                    .child(crate::profile::author_tag(
+                        crate::profile::AuthorTag::Bot,
+                        cx,
+                    )),
+            ),
+    )
+    .child(
+        div()
+            .type_style(style::META, &theme)
+            .text_color(theme.colors.muted_foreground)
+            .whitespace_normal()
+            .line_clamp(4)
+            .child(t!("webhook-made-by", username = creator.to_string())),
+    )
+}
 
 /// How a webhook's post shows its author.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

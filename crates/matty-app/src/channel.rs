@@ -5931,8 +5931,14 @@ impl ChannelView {
         cx: &mut Context<Self>,
     ) -> gpui_kit::AnyElement {
         if let Some(webhook) = &post.webhook {
-            let id = format!("post.{id}.avatar").into();
-            return crate::webhooks::avatar(id, webhook, &post.author, cx);
+            let avatar_id = format!("post.{id}.avatar").into();
+            let avatar = crate::webhooks::avatar(avatar_id, webhook, &post.author, cx);
+            return match profile {
+                Some(profile) => {
+                    Self::webhook_popover(&id, "avatar", post, webhook, avatar, profile, card, cx)
+                }
+                None => avatar,
+            };
         }
         let initial: String = post.author.chars().take(1).collect();
         let avatar = crate::avatars::with_picture(
@@ -5976,13 +5982,26 @@ impl ChannelView {
         card: usize,
         cx: &mut Context<Self>,
     ) -> Option<gpui_kit::AnyElement> {
-        if post.webhook.is_some() {
+        if let Some(webhook) = &post.webhook {
+            let name = match profile {
+                Some(profile) => Self::webhook_popover(
+                    id,
+                    "author",
+                    post,
+                    webhook,
+                    post.author.clone(),
+                    profile,
+                    card,
+                    cx,
+                ),
+                None => post.author.clone().into_any_element(),
+            };
             return Some(
                 div()
                     .flex()
                     .items_center()
                     .gap(UiTheme::read(cx).space(1.5))
-                    .child(post.author.clone())
+                    .child(name)
                     .child(crate::profile::author_tag(
                         crate::profile::AuthorTag::Bot,
                         cx,
@@ -6053,6 +6072,41 @@ impl ChannelView {
                 .ok();
         })
         .into_any_element()
+    }
+
+    /// `trigger` wrapped in a webhook post's card, which names the person
+    /// who made the integration (`profile`) rather than offering to message
+    /// them, as the webapp's does.
+    #[allow(clippy::too_many_arguments)]
+    fn webhook_popover(
+        id: &SharedString,
+        slot: &str,
+        post: &Post,
+        webhook: &crate::webhooks::Webhook,
+        trigger: impl IntoElement,
+        profile: &UserProfile,
+        card: usize,
+        _cx: &mut Context<Self>,
+    ) -> gpui_kit::AnyElement {
+        let (card_id, webhook, name, creator) = (
+            id.clone(),
+            webhook.clone(),
+            post.author.clone(),
+            profile.username.clone(),
+        );
+        let popover = hover_popover(
+            gpui_kit::ElementId::Name(format!("post.{id}.{slot}.{card}").into()),
+            post.author.clone(),
+        )
+        .trigger(trigger)
+        .content(move |_, cx| crate::webhooks::card(&card_id, &webhook, &name, &creator, cx));
+        div()
+            .id(gpui_kit::ElementId::Name(
+                format!("post.{id}.{slot}.click").into(),
+            ))
+            .on_click(|_, _, cx| cx.stop_propagation())
+            .child(popover)
+            .into_any_element()
     }
 
     /// `trigger` wrapped in the author's profile card: resting on it opens
@@ -6595,9 +6649,18 @@ impl ChannelView {
                     }
                     Some(Row::Post(post)) => {
                         let post = &channel.posts[*post];
-                        let profile = profiles
-                            .get(&post.author)
-                            .and_then(|&at| channel.profiles.get(at));
+                        // A webhook posts under its own name; its card
+                        // names the person who made it.
+                        let profile = if post.webhook.is_some() {
+                            channel
+                                .profiles
+                                .iter()
+                                .find(|profile| profile.user_id == post.author_id)
+                        } else {
+                            profiles
+                                .get(&post.author)
+                                .and_then(|&at| channel.profiles.get(at))
+                        };
                         view.update(cx, |this, cx| {
                             let editor = this
                                 .editing
