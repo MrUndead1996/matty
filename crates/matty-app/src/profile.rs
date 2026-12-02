@@ -45,7 +45,7 @@ pub struct UserProfile {
     /// First and last name, when set: the card's title whatever the
     /// name display setting, as in Mattermost.
     pub full_name: Option<SharedString>,
-    /// System Admin or Channel Admin beside the username, as Mattermost's
+    /// System Admin, Team Admin or Channel Admin beside the username, as Mattermost's
     /// card shows it.
     pub role: Option<AdminRole>,
     /// The signed-in user's own card: Edit profile instead of Mention and
@@ -57,6 +57,7 @@ pub struct UserProfile {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AdminRole {
     System,
+    Team,
     Channel,
 }
 
@@ -64,6 +65,7 @@ impl AdminRole {
     pub fn label(self) -> SharedString {
         match self {
             Self::System => t!("profile-role-system-admin"),
+            Self::Team => t!("profile-role-team-admin"),
             Self::Channel => t!("profile-role-channel-admin"),
         }
     }

@@ -102,6 +102,9 @@ pub struct Live {
     /// Whether joins and leaves show (#967), from the user's
     /// `advanced_settings/join_leave`.
     join_leave: bool,
+    /// Each team's admins, once asked for, for the Team Admin tag on
+    /// profile cards; an empty set while the answer is on its way.
+    team_admins: HashMap<String, std::collections::HashSet<String>>,
     /// How people's names read (#156), from settings.
     names: crate::settings::NameFormat,
     /// Not connected: an open channel with no posts may just not be saved
@@ -921,6 +924,7 @@ impl Live {
                 kept_unread: None,
                 archived: HashMap::new(),
                 join_leave: true,
+                team_admins: HashMap::new(),
                 names: crate::settings::NameFormat::default(),
                 offline: crate::offline(),
                 zone: crate::clock::zone(),
@@ -1602,6 +1606,15 @@ impl Live {
             me.roles.split_whitespace().for_each(&mut add);
         }
         names
+    }
+
+    /// The open channel's team, once its channel loaded; empty for a
+    /// direct message.
+    fn open_team(&self) -> Option<&str> {
+        self.channel
+            .as_ref()
+            .map(|channel| channel.team_id.as_str())
+            .filter(|team| !team.is_empty())
     }
 
     /// The user's membership in the open channel's team, once known.
@@ -2868,6 +2881,12 @@ impl Live {
             {
                 Some(crate::profile::AdminRole::System)
             } else if self
+                .open_team()
+                .and_then(|team| self.team_admins.get(team))
+                .is_some_and(|admins| admins.contains(&user.id))
+            {
+                Some(crate::profile::AdminRole::Team)
+            } else if self
                 .members
                 .as_ref()
                 .is_some_and(|members| members.admins.contains(&user.id))
@@ -3750,6 +3769,13 @@ impl Live {
                 update.refused = Some(crate::t!("profile-save-failed", error = said));
             }
             ChangeSet::Channel { channel, member } if self.is_open(&channel.id) => {
+                if !channel.team_id.is_empty() && !self.team_admins.contains_key(&channel.team_id) {
+                    self.team_admins
+                        .insert(channel.team_id.clone(), Default::default());
+                    self.send(Command::TeamAdmins {
+                        team_id: channel.team_id.clone(),
+                    });
+                }
                 let was_archived = self.channel.as_ref().map(|old| old.delete_at != 0);
                 self.channel = Some(channel.clone());
                 // Archived or restored while open (#965): the composer
@@ -3847,11 +3873,20 @@ impl Live {
                 let link = self.invite_link(invite_id);
                 update.team_invitees = Some((team_id.clone().into(), link, people));
             }
+            ChangeSet::TeamAdmins { team_id, admins } => {
+                self.team_admins
+                    .insert(team_id.clone(), admins.iter().cloned().collect());
+                if self.open_team() == Some(team_id.as_str()) {
+                    update.profiles = Some(self.profiles());
+                }
+            }
             ChangeSet::TeamPeople {
                 team_id,
                 users,
                 admins,
             } => {
+                self.team_admins
+                    .insert(team_id.clone(), admins.iter().cloned().collect());
                 for user in users.iter() {
                     self.avatars.learn(&user.id, user.last_picture_update);
                     self.users.insert(user.id.clone(), user.clone());

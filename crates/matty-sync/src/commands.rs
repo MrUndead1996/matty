@@ -234,6 +234,9 @@ pub(crate) enum Write {
     TeamSettings {
         team_id: String,
     },
+    TeamAdmins {
+        team_id: String,
+    },
     TeamPeople {
         team_id: String,
     },
@@ -423,6 +426,7 @@ impl Write {
             Self::AddMembers { .. } => "add members",
             Self::TeamNonMembers { .. } => "find people to invite",
             Self::TeamSettings { .. } => "load team settings",
+            Self::TeamAdmins { .. } => "load team admins",
             Self::TeamPeople { .. } => "load team members",
             Self::TeamAdmin { admin: true, .. } => "make team admin",
             Self::TeamAdmin { admin: false, .. } => "remove team admin",
@@ -566,6 +570,7 @@ impl Write {
             | Self::LeaveTeam { team_id }
             | Self::TeamNonMembers { team_id }
             | Self::TeamSettings { team_id }
+            | Self::TeamAdmins { team_id }
             | Self::TeamPeople { team_id }
             | Self::TeamAdmin { team_id, .. }
             | Self::RemoveFromTeam { team_id, .. }
@@ -1459,6 +1464,18 @@ pub(crate) async fn run(
                     invite_id,
                     users,
                 })
+            }
+            Write::TeamAdmins { team_id } => {
+                let mut admins = Vec::new();
+                for page in 0..PEOPLE_PAGES {
+                    let batch = client.team_admin_users(&team_id, page, PAGE).await?;
+                    let last = batch.len() < PAGE as usize;
+                    admins.extend(batch.into_iter().map(|user| user.id));
+                    if last {
+                        break;
+                    }
+                }
+                Some(Loaded::TeamAdmins { team_id, admins })
             }
             Write::TeamPeople { team_id } => Some(team_people(&client, team_id).await?),
             Write::TeamAdmin {

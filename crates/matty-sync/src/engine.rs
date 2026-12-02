@@ -920,6 +920,13 @@ pub enum Command {
         /// The team.
         team_id: String,
     },
+    /// The ids of a team's admins, for the Team Admin tag on profile
+    /// cards; [`ChangeSet::TeamAdmins`](crate::ChangeSet::TeamAdmins)
+    /// answers.
+    TeamAdmins {
+        /// The team.
+        team_id: String,
+    },
     /// A team's people and admins (#988);
     /// [`ChangeSet::TeamPeople`](crate::ChangeSet::TeamPeople) answers.
     TeamPeople {
@@ -1648,6 +1655,10 @@ impl std::fmt::Debug for Command {
                 .finish(),
             Self::TeamSettings { team_id } => f
                 .debug_struct("TeamSettings")
+                .field("team_id", team_id)
+                .finish(),
+            Self::TeamAdmins { team_id } => f
+                .debug_struct("TeamAdmins")
                 .field("team_id", team_id)
                 .finish(),
             Self::TeamPeople { team_id } => f
@@ -3011,6 +3022,9 @@ impl Engine {
                 }
                 Message::Command(Command::TeamSettings { team_id }) => {
                     writes.push(Write::TeamSettings { team_id });
+                }
+                Message::Command(Command::TeamAdmins { team_id }) => {
+                    writes.push(Write::TeamAdmins { team_id });
                 }
                 Message::Command(Command::TeamPeople { team_id }) => {
                     writes.push(Write::TeamPeople { team_id });
@@ -4914,6 +4928,12 @@ impl Engine {
                     team_id,
                     invite_id,
                     users: Arc::from(users),
+                });
+            }
+            Loaded::TeamAdmins { team_id, admins } => {
+                dirty.direct.push(ChangeSet::TeamAdmins {
+                    team_id,
+                    admins: Arc::from(admins),
                 });
             }
             Loaded::TeamPeople {

@@ -21,6 +21,7 @@ profile-view = View profile
 # Picks a channel for the person on the card to join.
 profile-add-to-channel = Add to channel
 profile-role-system-admin = System Admin
+profile-role-team-admin = Team Admin
 profile-role-channel-admin = Channel Admin
 profile-position = Position
 profile-time-zone = Time zone

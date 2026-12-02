@@ -389,6 +389,26 @@ impl Client {
         .await
     }
 
+    /// `GET users?in_team=&team_roles=team_admin`: one page of a team's
+    /// admins, for the Team Admin tag on profile cards.
+    pub async fn team_admin_users(
+        &self,
+        team_id: &str,
+        page: u32,
+        per_page: u32,
+    ) -> Result<Vec<User>, ApiError> {
+        self.get_query(
+            "users",
+            &[
+                ("in_team", team_id.to_owned()),
+                ("team_roles", "team_admin".to_owned()),
+                ("page", page.to_string()),
+                ("per_page", per_page.to_string()),
+            ],
+        )
+        .await
+    }
+
     /// `GET users?active=true`: one page of everyone active on the server,
     /// for starting a direct message where any two people may talk.
     pub async fn active_users(&self, page: u32, per_page: u32) -> Result<Vec<User>, ApiError> {

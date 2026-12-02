@@ -411,6 +411,14 @@ pub enum ChangeSet {
         /// The people.
         users: Arc<[User]>,
     },
+    /// The ids of a team's admins: the answer to
+    /// [`Command::TeamAdmins`](crate::Command::TeamAdmins).
+    TeamAdmins {
+        /// The team.
+        team_id: String,
+        /// Its admins' ids.
+        admins: Arc<[String]>,
+    },
     /// A team's people and which are its admins, for Team members: the
     /// answer to [`Command::TeamPeople`](crate::Command::TeamPeople) and to
     /// changing them.

@@ -256,6 +256,11 @@ pub(crate) enum Loaded {
         invite_id: String,
         users: Vec<User>,
     },
+    /// A team's admins' ids.
+    TeamAdmins {
+        team_id: String,
+        admins: Vec<String>,
+    },
     /// A team's people and its admins' ids.
     TeamPeople {
         team_id: String,
