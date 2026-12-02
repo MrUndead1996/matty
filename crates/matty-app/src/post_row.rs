@@ -59,6 +59,11 @@ pub(crate) trait PostHost: Sized + 'static {
         at: Option<Point<Pixels>>,
         cx: &mut Context<Self>,
     );
+    /// Whether the user may react to posts here; a moderated channel can
+    /// take that away.
+    fn may_react(&self) -> bool {
+        true
+    }
     /// Whether the pane's post menu or a post's reaction picker is open,
     /// which hides the toolbar's tooltips so they don't sit over it.
     fn post_menu_open(&self, cx: &App) -> bool;
@@ -678,6 +683,7 @@ pub(crate) fn hover_actions<H: PostHost>(
     let menu_open = view
         .upgrade()
         .is_some_and(|host| host.read(cx).post_menu_open(cx));
+    let may_react = view.upgrade().is_none_or(|host| host.read(cx).may_react());
     let ephemeral = post.status == PostStatus::Ephemeral;
     let sent = post.status == PostStatus::Sent;
     let tipped = |part: &str, label: SharedString, icon: LucideIcon, cx: &App| {
@@ -719,7 +725,8 @@ pub(crate) fn hover_actions<H: PostHost>(
         );
         let (react_view, react_id) = (view.clone(), id.clone());
         let selector = format!("{}.{id}.react", H::PREFIX);
-        let picker = crate::priority::Features::read(cx).can_react_anew(post.reactions.len());
+        let picker =
+            may_react && crate::priority::Features::read(cx).can_react_anew(post.reactions.len());
         actions = actions
             // Quick reactions add emoji the post may not have yet.
             .when(picker, |actions| actions.children(quick))

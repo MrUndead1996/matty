@@ -158,13 +158,21 @@ impl ChannelView {
         if !Features::read(cx).confirm_channel_wide {
             return false;
         }
-        if mentions_channel_wide(text) {
+        let rights = self
+            .model
+            .as_ref()
+            .map(|channel| channel.rights)
+            .unwrap_or_default();
+        // Mentions moderation took away notify nobody, so there is nothing
+        // to confirm, as in the official client.
+        if mentions_channel_wide(text) && !rights.no_channel_mentions {
             return self
                 .model
                 .as_ref()
                 .is_some_and(|channel| channel.members > CHANNEL_WIDE_ASK_ABOVE);
         }
-        groups_to_ask_about(text, crate::user_groups::UserGroups::read(cx)).is_some()
+        !rights.no_group_mentions
+            && groups_to_ask_about(text, crate::user_groups::UserGroups::read(cx)).is_some()
     }
 
     pub(super) fn channel_wide_dialog(

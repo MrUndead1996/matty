@@ -1733,6 +1733,9 @@ impl Live {
             leave: !default,
             read_only: !may("create_post"),
             move_thread: self.may_move_threads(),
+            no_reactions: !may("add_reaction"),
+            no_channel_mentions: !may("use_channel_mentions"),
+            no_group_mentions: !may("use_group_mentions"),
         }
     }
 
@@ -6575,6 +6578,9 @@ mod tests {
                 "channel_user",
                 &[
                     "create_post",
+                    "add_reaction",
+                    "use_channel_mentions",
+                    "use_group_mentions",
                     "manage_private_channel_members",
                     "manage_private_channel_properties",
                     "delete_public_channel",
@@ -6604,6 +6610,9 @@ mod tests {
             leave: true,
             read_only: false,
             move_thread: false,
+            no_reactions: false,
+            no_channel_mentions: false,
+            no_group_mentions: false,
         };
         assert_eq!(live.details(0).rights, member_rights);
         // The server names the scheme's admin role on the membership.
@@ -6631,6 +6640,9 @@ mod tests {
                 leave: true,
                 read_only: false,
                 move_thread: false,
+                no_reactions: false,
+                no_channel_mentions: false,
+                no_group_mentions: false,
             }
         );
         // A moderated channel: its scheme's member role has no
@@ -6641,12 +6653,15 @@ mod tests {
             &["manage_public_channel_members"],
         )]));
         assert!(live.details(0).rights.read_only);
+        assert!(live.details(0).rights.no_reactions);
+        assert!(live.details(0).rights.no_channel_mentions);
         assert_eq!(
             live.closed_note("c1").as_deref(),
             Some("This channel is read-only. Only members with permission can post here.")
         );
         live.apply(&member("channel_user", false));
         assert!(!live.details(0).rights.read_only);
+        assert!(!live.details(0).rights.no_reactions);
         assert_eq!(live.closed_note("c1"), None);
         live.apply(&ChangeSet::Users(Arc::from(vec![User {
             id: "me".into(),

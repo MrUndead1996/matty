@@ -865,6 +865,14 @@ pub struct ChannelRights {
     /// Thread feature is on (it needs a license) and lets this user move
     /// threads out of this kind of channel.
     pub move_thread: bool,
+    /// Nobody but admins may react here: a moderated channel took
+    /// `add_reaction` from its members' role.
+    pub no_reactions: bool,
+    /// @channel, @all and @here notify nobody here (moderation took
+    /// `use_channel_mentions`), so sending them asks nothing.
+    pub no_channel_mentions: bool,
+    /// Group mentions notify nobody here (`use_group_mentions`).
+    pub no_group_mentions: bool,
 }
 
 /// What the post menus may offer beyond the user's own posts.
@@ -874,6 +882,8 @@ struct PostRights {
     delete_others: bool,
     /// Move a thread to another channel.
     move_thread: bool,
+    /// React to posts.
+    react: bool,
 }
 
 impl ChannelRights {
@@ -888,6 +898,9 @@ impl ChannelRights {
         leave: false,
         read_only: false,
         move_thread: false,
+        no_reactions: false,
+        no_channel_mentions: false,
+        no_group_mentions: false,
     };
 }
 
@@ -903,6 +916,9 @@ impl Default for ChannelRights {
             leave: true,
             read_only: false,
             move_thread: false,
+            no_reactions: false,
+            no_channel_mentions: false,
+            no_group_mentions: false,
         }
     }
 }
@@ -1971,6 +1987,12 @@ impl PostHost for ChannelView {
         self.picker_edits = edits && self.picker_open;
     }
 
+    fn may_react(&self) -> bool {
+        self.model
+            .as_ref()
+            .is_none_or(|model| !model.rights.no_reactions)
+    }
+
     fn post_menu_open(&self, cx: &App) -> bool {
         // A post's reaction picker counts too: its button's tooltip would
         // sit over it.
@@ -2813,12 +2835,17 @@ impl ChannelView {
 
     /// The post `id` in the model.
     fn post_rights(&self) -> PostRights {
-        self.model
-            .as_ref()
-            .map_or_else(PostRights::default, |model| PostRights {
+        self.model.as_ref().map_or_else(
+            || PostRights {
+                react: true,
+                ..PostRights::default()
+            },
+            |model| PostRights {
                 delete_others: model.delete_others,
                 move_thread: model.rights.move_thread,
-            })
+                react: !model.rights.no_reactions,
+            },
+        )
     }
 
     fn shown_post(&self, id: &str) -> Option<&Post> {
@@ -4433,6 +4460,9 @@ impl ChannelView {
     }
 
     fn toggle_reaction(&mut self, id: SharedString, emoji: SharedString, cx: &mut Context<Self>) {
+        if !self.may_react() {
+            return;
+        }
         let mine = self.shown_post(&id).is_some_and(|post| {
             post.reactions
                 .iter()
@@ -4889,7 +4919,8 @@ impl ChannelView {
                 }),
             ),
         ];
-        if crate::priority::Features::read(cx).can_react_anew(post.reactions.len()) {
+        if rights.react && crate::priority::Features::read(cx).can_react_anew(post.reactions.len())
+        {
             // The picker opens where the menu was, not at the composer.
             let view = view.clone();
             items.push(
@@ -6355,7 +6386,7 @@ impl ChannelView {
         profile: Option<&UserProfile>,
         editor: Option<&crate::post_row::EditBox>,
         highlight: MessageHighlight,
-        (away, previews_collapsed, profile_card): (bool, bool, usize),
+        (away, previews_collapsed, profile_card, no_reactions): (bool, bool, usize, bool),
         menus: &crate::interactive::Menus,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
@@ -6381,7 +6412,7 @@ impl ChannelView {
                 editor,
                 above_body,
                 embeds: Some((menus, previews_collapsed)),
-                reactable: true,
+                reactable: !no_reactions,
             },
             cx,
         )
@@ -6821,7 +6852,12 @@ impl ChannelView {
                                 profile,
                                 editor.as_ref(),
                                 highlight,
-                                (away, previews_collapsed, this.profile_cards),
+                                (
+                                    away,
+                                    previews_collapsed,
+                                    this.profile_cards,
+                                    !this.may_react(),
+                                ),
                                 &this.action_menus,
                                 cx,
                             )
