@@ -1379,15 +1379,7 @@ impl MainWindow {
                         this.apply_update(update, window, cx);
                     }
                 }
-                ChannelEvent::Forward(post) => {
-                    // After the menu has closed and handed focus back, so
-                    // the switcher's field keeps it.
-                    let post = post.clone();
-                    let switcher = this.switcher.clone();
-                    window.on_next_frame(move |window, cx| {
-                        switcher.update(cx, |switcher, cx| switcher.open_forward(post, window, cx));
-                    });
-                }
+                ChannelEvent::Forward(post) => this.start_forward(post.clone(), window, cx),
             },
         )
         .detach();
@@ -2199,11 +2191,57 @@ impl MainWindow {
             .map_or_else(|| "the channel".into(), |row| row.name.clone())
     }
 
+    /// Forwards `post`: the switcher picks where, except for a message
+    /// from a private channel or conversation, which the official client
+    /// only lets go back into the same one, since nobody else could open
+    /// the quoted card.
+    fn start_forward(&mut self, post: SharedString, window: &mut Window, cx: &mut Context<Self>) {
+        let channel = self
+            .live
+            .as_ref()
+            .and_then(|live| live.post_channel(&post))
+            .map(SharedString::from);
+        let row = channel.as_ref().and_then(|channel| {
+            self.sidebar
+                .read(cx)
+                .model()
+                .categories
+                .iter()
+                .flat_map(|category| category.rows.iter())
+                .find(|row| row.id == *channel)
+                .cloned()
+        });
+        if let (Some(channel), Some(row)) = (channel, row) {
+            let note = match row.kind {
+                crate::sidebar::ChannelKind::Public => None,
+                crate::sidebar::ChannelKind::Private => Some(crate::t!(
+                    "forward-private-channel",
+                    name = row.name.to_string()
+                )),
+                crate::sidebar::ChannelKind::Direct { .. }
+                | crate::sidebar::ChannelKind::Group { .. } => {
+                    Some(crate::t!("forward-private-conversation"))
+                }
+            };
+            if note.is_some() {
+                self.ask_forward(post, channel, note, window, cx);
+                return;
+            }
+        }
+        // After the menu has closed and handed focus back, so the
+        // switcher's field keeps it.
+        let switcher = self.switcher.clone();
+        window.on_next_frame(move |window, cx| {
+            switcher.update(cx, |switcher, cx| switcher.open_forward(post, window, cx));
+        });
+    }
+
     /// Asks for an optional comment before forwarding `post` to `to`.
     fn ask_forward(
         &mut self,
         post: SharedString,
         to: SharedString,
+        note: Option<SharedString>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -2215,7 +2253,9 @@ impl MainWindow {
                 .timer(std::time::Duration::from_millis(200))
                 .await;
             forward
-                .update_in(cx, |view, window, cx| view.open(post, to, name, window, cx))
+                .update_in(cx, |view, window, cx| {
+                    view.open(post, to, name, note, window, cx)
+                })
                 .ok();
         })
         .detach();
@@ -3974,13 +4014,7 @@ impl MainWindow {
                     });
                 }
             }
-            RightPaneEvent::Forward(post) => {
-                let post = post.clone();
-                let switcher = self.switcher.clone();
-                window.on_next_frame(move |window, cx| {
-                    switcher.update(cx, |switcher, cx| switcher.open_forward(post, window, cx));
-                });
-            }
+            RightPaneEvent::Forward(post) => self.start_forward(post.clone(), window, cx),
             RightPaneEvent::Remind { post, at } => self.remind(post, *at, cx),
             RightPaneEvent::SearchMore => {
                 if let Some(model) = self.live.as_mut().and_then(|live| live.search_more()) {

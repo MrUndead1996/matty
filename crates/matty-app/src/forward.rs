@@ -27,6 +27,9 @@ struct Target {
     post: SharedString,
     to: SharedString,
     name: SharedString,
+    /// Why the forward stays where the message is, for one from a private
+    /// channel or conversation.
+    note: Option<SharedString>,
 }
 
 /// The forward dialog's body; the window wraps it in `dialog`.
@@ -69,16 +72,22 @@ impl ForwardView {
     }
 
     /// Opens the dialog for forwarding `post` to the channel `to`, called
-    /// `name`, with an empty comment.
+    /// `name`, with an empty comment; `note` replaces the description.
     pub fn open(
         &mut self,
         post: SharedString,
         to: SharedString,
         name: SharedString,
+        note: Option<SharedString>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.target = Some(Target { post, to, name });
+        self.target = Some(Target {
+            post,
+            to,
+            name,
+            note,
+        });
         self.comment
             .update(cx, |comment, cx| comment.set_value("", window, cx));
         self.handle.open(window, cx);
@@ -124,7 +133,14 @@ impl Render for ForwardView {
             .flex_col()
             .gap(theme.space(2.))
             .child(dialog_title("forward.title", cx).child(title))
-            .child(dialog_description("forward.description", cx).child(t!("forward-description")))
+            .child(
+                dialog_description("forward.description", cx).child(
+                    self.target
+                        .as_ref()
+                        .and_then(|target| target.note.clone())
+                        .unwrap_or_else(|| t!("forward-description")),
+                ),
+            )
             .child(Input::new(&self.comment).aria_label(t!("forward-comment")))
             .child(
                 div()

@@ -88,7 +88,7 @@ impl MainWindow {
             }
             SwitcherEvent::Search(query) => self.search(query.clone(), window, cx),
             SwitcherEvent::Forward { post, channel } => {
-                self.ask_forward(post.clone(), channel.clone(), window, cx)
+                self.ask_forward(post.clone(), channel.clone(), None, window, cx)
             }
             SwitcherEvent::AddTo { user, channel } => self.add_to_channel(user, channel, cx),
             SwitcherEvent::OpenLink(url) => self.open_message_link(url.clone(), window, cx),
