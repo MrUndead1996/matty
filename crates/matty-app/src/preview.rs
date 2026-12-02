@@ -738,6 +738,7 @@ pub fn channel(id: &str) -> Option<ChannelModel> {
         .find(|row| row.id.as_ref() == id)?;
     let post = |id: &str, author: &str, time: &str, day: &str, body: &str| Post {
         burn: None,
+        remote: false,
         webhook: None,
         tag: None,
         author_status: None,
@@ -1484,6 +1485,7 @@ pub fn incoming(channel_id: &str) -> Vec<Post> {
     }
     let post = |id: &str, author: &str, time: &str, body: &str| Post {
         burn: None,
+        remote: false,
         webhook: None,
         tag: None,
         author_status: None,
@@ -2018,6 +2020,7 @@ pub fn thread(channel_id: &str, post_id: &str) -> Option<ThreadModel> {
         .clone();
     let reply = |id: &str, author: &str, time: &str, body: &str, continues: bool| Post {
         burn: None,
+        remote: false,
         webhook: None,
         tag: None,
         author_status: None,

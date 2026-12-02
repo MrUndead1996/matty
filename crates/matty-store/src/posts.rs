@@ -52,9 +52,9 @@ pub fn insert_posts(conn: &Connection, posts: &[Post]) -> Result<()> {
     let mut upsert = conn.prepare_cached(
         "INSERT INTO posts (id, channel_id, user_id, root_id, create_at, update_at, edit_at,
              delete_at, kind, message, reply_count, is_pinned, pending_post_id, props, metadata,
-             touched_at, last_reply_at, participants, is_following)
+             touched_at, last_reply_at, participants, is_following, remote_id)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,
-             ?18, ?19)
+             ?18, ?19, ?20)
          ON CONFLICT (id) DO UPDATE SET
              channel_id = excluded.channel_id, user_id = excluded.user_id,
              root_id = excluded.root_id, create_at = excluded.create_at,
@@ -63,7 +63,7 @@ pub fn insert_posts(conn: &Connection, posts: &[Post]) -> Result<()> {
              message = excluded.message, reply_count = excluded.reply_count,
              is_pinned = excluded.is_pinned, pending_post_id = excluded.pending_post_id,
              props = excluded.props, metadata = excluded.metadata,
-             touched_at = excluded.touched_at,
+             touched_at = excluded.touched_at, remote_id = excluded.remote_id,
              -- Only collapsed-threads fetches carry these; others keep them.
              last_reply_at = MAX(last_reply_at, excluded.last_reply_at),
              participants = CASE WHEN excluded.participants = '[]' THEN participants
@@ -127,7 +127,8 @@ pub fn insert_posts(conn: &Connection, posts: &[Post]) -> Result<()> {
             now,
             post.last_reply_at,
             json(&participant_ids(post)),
-            post.is_following
+            post.is_following,
+            post.remote_id
         ])?;
         clear_reactions.execute([&post.id])?;
         clear_files.execute([&post.id])?;
@@ -221,7 +222,7 @@ pub enum Window {
 
 const POST_COLUMNS: &str = "id, channel_id, user_id, root_id, create_at, update_at, edit_at,
     delete_at, kind, message, reply_count, is_pinned, pending_post_id, props, metadata,
-    last_reply_at, participants, is_following";
+    last_reply_at, participants, is_following, remote_id";
 
 /// A root's repliers as stored: their ids, in the server's order.
 fn participant_ids(post: &Post) -> Vec<&str> {
@@ -264,6 +265,7 @@ fn post_from_row(row: &Row<'_>) -> rusqlite::Result<Post> {
         last_reply_at: row.get(15)?,
         participants: id_users(from_json(&row.get::<_, String>(16)?)),
         is_following: row.get(17)?,
+        remote_id: row.get(18)?,
         ..Post::default()
     })
 }

@@ -6530,6 +6530,7 @@ mod tests {
     fn shown(id: &str, body: &str) -> Post {
         Post {
             burn: None,
+            remote: false,
             webhook: None,
             tag: None,
             author_status: None,

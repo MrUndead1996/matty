@@ -54,6 +54,10 @@ pub struct Post {
     pub participants: Vec<User>,
     /// Whether the user follows the thread, when the server says.
     pub is_following: Option<bool>,
+    /// The server a shared channel brought this post from, or empty for
+    /// one written here.
+    #[serde(deserialize_with = "null_as_default")]
+    pub remote_id: String,
     /// Data the server attaches for rendering.
     pub metadata: PostMetadata,
 }

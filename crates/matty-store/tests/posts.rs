@@ -659,3 +659,17 @@ fn acknowledgements_are_kept_in_the_posts_metadata() {
     elsewhere.post_id = "missing".into();
     assert!(!posts::set_acknowledgement(conn, &elsewhere, true).unwrap());
 }
+
+#[test]
+fn a_shared_channel_post_keeps_where_it_came_from() {
+    let store = Store::open_in_memory().unwrap();
+    let conn = store.conn();
+    let remote = Post {
+        remote_id: "r1".into(),
+        ..post("a", "c", 10)
+    };
+    posts::insert_posts(conn, &[remote, post("b", "c", 20)]).unwrap();
+    let stored = posts::posts_window(conn, "c", Window::Latest, 10, false).unwrap();
+    let remote_ids: Vec<&str> = stored.iter().map(|p| p.remote_id.as_str()).collect();
+    assert_eq!(remote_ids, ["r1", ""]);
+}

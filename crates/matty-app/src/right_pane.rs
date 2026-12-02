@@ -1681,6 +1681,7 @@ impl RightPaneView {
         );
         let reply = Post {
             burn: None,
+            remote: false,
             webhook: None,
             tag: None,
             author_status: None,
@@ -2225,7 +2226,11 @@ impl RightPaneView {
         let place: SharedString = thread
             .map(|thread| thread.place())
             .unwrap_or_else(|| t!("pane-discard-place"));
-        let popup = delete_popup("thread.discard", unsent, &place, 0, cx);
+        let remote = self
+            .discarding
+            .as_ref()
+            .and_then(|id| crate::channel::Remote::of(self.reply_post(id)?));
+        let popup = delete_popup("thread.discard", unsent, &place, 0, remote, cx);
         let view = cx.entity().downgrade();
         alert_dialog("thread.discard", &self.discard, popup, window, cx).on_ok(move |_, _, cx| {
             view.update(cx, |this, cx| {
@@ -5909,6 +5914,7 @@ mod tests {
     fn post(id: &str) -> Post {
         Post {
             burn: None,
+            remote: false,
             webhook: None,
             tag: None,
             author_status: None,

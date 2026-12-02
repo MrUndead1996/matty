@@ -370,6 +370,7 @@ fn display_post(
     };
     Post {
         burn,
+        remote: !post.remote_id.is_empty(),
         author_status: known
             .filter(|_| !from_system && webhook_name(post).is_none())
             .and_then(crate::custom_status::StatusLine::of),
@@ -478,6 +479,7 @@ fn system_post(
 ) -> Post {
     Post {
         burn: None,
+        remote: false,
         webhook: None,
         tag: None,
         author_status: None,

@@ -506,11 +506,30 @@ fn delete_description(place: &str, replies: usize) -> SharedString {
     )
 }
 
+/// A post that came from another workspace through a shared channel, which
+/// deleting here leaves in place there.
+#[derive(Clone, Copy)]
+pub(crate) enum Remote {
+    Message,
+    Reply,
+}
+
+impl Remote {
+    pub(crate) fn of(post: &Post) -> Option<Self> {
+        post.remote.then_some(if post.root_id.is_empty() {
+            Self::Message
+        } else {
+            Self::Reply
+        })
+    }
+}
+
 pub(crate) fn delete_popup(
     prefix: &str,
     unsent: bool,
     place: &str,
     replies: usize,
+    remote: Option<Remote>,
     cx: &App,
 ) -> impl IntoElement + use<> {
     let theme = UiTheme::read(cx).clone();
@@ -533,6 +552,18 @@ pub(crate) fn delete_popup(
     dialog_popup(id("popup"), label, cx)
         .child(dialog_title(id("title"), cx).child(title))
         .child(dialog_description(id("description"), cx).child(description))
+        .when_some(remote.filter(|_| !unsent), |this, remote| {
+            this.child(
+                crate::ui::alert::Alert::new(id("shared"))
+                    .variant(crate::ui::alert::AlertVariant::Warning)
+                    .icon(gpui_icons::LucideIcon::TriangleAlert)
+                    .title(t!("chan-delete-shared-title"))
+                    .description(match remote {
+                        Remote::Message => t!("chan-delete-shared-message"),
+                        Remote::Reply => t!("chan-delete-shared-reply"),
+                    }),
+            )
+        })
         .child(
             div()
                 .flex()
@@ -737,6 +768,9 @@ pub struct Post {
     /// A burn-on-read message (licensed servers): hidden until the reader
     /// reveals it, then gone once its time runs out.
     pub burn: Option<Burn>,
+    /// Came from another workspace through a shared channel, so deleting
+    /// it here leaves the other workspace's copy.
+    pub remote: bool,
 }
 
 /// Where a burn-on-read message stands for the viewer.
@@ -4158,6 +4192,7 @@ impl ChannelView {
         let last = model.posts.last();
         let post = Post {
             burn: burn.then_some(Burn::Mine),
+            remote: false,
             webhook: None,
             tag: None,
             author_status: None,
@@ -5107,7 +5142,16 @@ impl ChannelView {
                         .map(|summary| summary.count)
                 })
                 .unwrap_or(0);
-            delete_popup("post.delete", unsent, &channel, replies, cx)
+            let remote = self.deleting.as_ref().and_then(|id| {
+                Remote::of(
+                    self.model
+                        .as_ref()?
+                        .posts
+                        .iter()
+                        .find(|post| &post.id == id)?,
+                )
+            });
+            delete_popup("post.delete", unsent, &channel, replies, remote, cx)
         };
         let view = cx.entity().downgrade();
         alert_dialog_with("post.delete", &self.delete, popup, window, cx).on_ok(
@@ -8627,6 +8671,7 @@ mod tests {
     fn post(id: &str, day: &str) -> Post {
         Post {
             burn: None,
+            remote: false,
             webhook: None,
             tag: None,
             author_status: None,
