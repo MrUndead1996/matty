@@ -131,6 +131,8 @@ pub struct AccountView {
     status_picker_open: bool,
     /// When the status clears.
     status_duration: Entity<SelectState>,
+    /// When a status with "Choose date and time" clears.
+    status_end: Entity<crate::ui::date_time_picker::DateTimeState>,
     /// The statuses the user set lately, newest first, from the server.
     recent: Vec<StatusLine>,
     sign_out: DialogHandle,
@@ -161,7 +163,14 @@ impl AccountView {
             )
         });
         let custom_end = crate::when::state(cx);
+        let status_end = crate::when::state(cx);
         let subscriptions = vec![
+            // The picker shows while "Choose date and time" is picked.
+            cx.observe(&status_duration, |_, _, cx| cx.notify()),
+            cx.subscribe(
+                &status_end,
+                |_, _, _: &crate::ui::date_time_picker::DateTimeEvent, cx| cx.notify(),
+            ),
             cx.subscribe_in(
                 &status_input,
                 window,
@@ -205,6 +214,7 @@ impl AccountView {
             sign_out: DialogHandle::new(false),
             custom: DialogHandle::new(false),
             custom_end,
+            status_end,
             focus_status_input: false,
             _subscriptions: subscriptions,
         };
@@ -322,15 +332,33 @@ impl AccountView {
     }
 
     pub(crate) fn open_status(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (emoji, text, duration) = match &self.account.status {
-            Some(status) => (status.emoji.clone(), status.text.clone(), status.duration),
+        let (emoji, text, duration, until) = match &self.account.status {
+            Some(status) => (
+                status.emoji.clone(),
+                status.text.clone(),
+                status.duration,
+                status.until,
+            ),
             None => (
                 DEFAULT_EMOJI.into(),
                 SharedString::default(),
                 Duration::Today,
+                None,
             ),
         };
         self.fill_status(emoji, text, duration, window, cx);
+        let now = crate::clock::now();
+        let at = until
+            .filter(|_| duration == Duration::DateAndTime)
+            .and_then(|at| jiff::Timestamp::from_second(at).ok())
+            .map(|at| at.to_zoned(now.time_zone().clone()));
+        crate::when::reset(
+            &self.status_end,
+            at.as_ref(),
+            &now,
+            ClockFormat::current(cx),
+            cx,
+        );
         self.status.open(window, cx);
         self.focus_status_input = true;
         cx.notify();
@@ -375,9 +403,13 @@ impl AccountView {
             .value()
             .map(|name| Duration::from_server(name))
             .unwrap_or_default();
-        let status = (!text.is_empty()).then(|| {
-            custom_status::to_server(&self.status_emoji, &text, duration, &crate::clock::now())
-        });
+        let now = crate::clock::now();
+        let picked = crate::when::picked(&self.status_end, &now, cx);
+        if duration == Duration::DateAndTime && picked.is_none() && !text.is_empty() {
+            return;
+        }
+        let status = (!text.is_empty())
+            .then(|| custom_status::to_server(&self.status_emoji, &text, duration, picked, &now));
         // An emptied field clears the status, as Clear does.
         if status.is_some() || self.account.status.is_some() {
             self.set_status(status, cx);
@@ -717,6 +749,12 @@ impl AccountView {
                     .overflow_hidden()
                     .child(EmojiPicker::new(&picker).bordered(false))
             });
+        let picks_date = self
+            .status_duration
+            .read(cx)
+            .value()
+            .is_some_and(|name| Duration::from_server(name) == Duration::DateAndTime);
+        let picked_end = crate::when::picked(&self.status_end, &crate::clock::now(), cx);
         // With nothing typed, the recent statuses and Mattermost's
         // suggestions offer a one-click start.
         let empty = self.status_input.read(cx).value().trim().is_empty();
@@ -724,7 +762,15 @@ impl AccountView {
             .recent
             .iter()
             .take(5)
-            .map(|status| (status.emoji.clone(), status.text.clone(), status.duration))
+            // A recent picked date has passed or means nothing now; it
+            // comes back as Today, as a start.
+            .map(|status| {
+                let duration = match status.duration {
+                    Duration::DateAndTime => Duration::Today,
+                    duration => duration,
+                };
+                (status.emoji.clone(), status.text.clone(), duration)
+            })
             .collect();
         let recent_count = offers.len();
         for (emoji, text, duration) in custom_status::suggestions() {
@@ -819,6 +865,12 @@ impl AccountView {
                         Select::new(&self.status_duration).aria_label(t!("status-clear-after")),
                     )),
             )
+            .when(picks_date, |popup| {
+                popup.child(
+                    DateTimePicker::new("account.status.when", &self.status_end)
+                        .aria_label(t!("status-clears-at")),
+                )
+            })
             .child(
                 div()
                     .flex()
@@ -848,6 +900,7 @@ impl AccountView {
                         Button::new("account.status.save")
                             .variant(ButtonVariant::Default)
                             .label(t!("account-done"))
+                            .disabled(picks_date && picked_end.is_none())
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.save_status(window, cx);
                             })),

@@ -69,6 +69,9 @@ status-1h = 1 hour
 status-4h = 4 hours
 status-today = Today
 status-this-week = This week
+status-date-and-time = Custom
+# The date and time picker under Clear after.
+status-clears-at = Clears at
 status-meeting = In a meeting
 status-lunch = Out for lunch
 status-sick = Out sick

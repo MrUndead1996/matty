@@ -102,16 +102,20 @@ pub enum Duration {
     FourHours,
     Today,
     ThisWeek,
+    /// A date and time the user picks, as the webapp's "Custom Date and
+    /// Time".
+    DateAndTime,
 }
 
 impl Duration {
-    pub const ALL: [Duration; 6] = [
+    pub const ALL: [Duration; 7] = [
         Self::DontClear,
         Self::ThirtyMinutes,
         Self::OneHour,
         Self::FourHours,
         Self::Today,
         Self::ThisWeek,
+        Self::DateAndTime,
     ];
 
     pub fn from_server(name: &str) -> Self {
@@ -129,6 +133,7 @@ impl Duration {
             Self::FourHours => "four_hours",
             Self::Today => "today",
             Self::ThisWeek => "this_week",
+            Self::DateAndTime => "date_and_time",
         }
     }
 
@@ -140,12 +145,14 @@ impl Duration {
             Self::FourHours => t!("status-4h"),
             Self::Today => t!("status-today"),
             Self::ThisWeek => t!("status-this-week"),
+            Self::DateAndTime => t!("status-date-and-time"),
         }
     }
 
     /// When a status set at `now` with this preset clears: the end of the
     /// day or of the week (Sunday) in the user's own zone, which follows
-    /// daylight saving; `None` for Don't clear.
+    /// daylight saving; `None` for Don't clear, and for a picked date and
+    /// time, which the caller has.
     pub fn ends(self, now: &jiff::Zoned) -> Option<jiff::Timestamp> {
         let after = |span: jiff::Span| now.checked_add(span).ok().map(|end| end.timestamp());
         let end_of = |date: jiff::civil::Date| {
@@ -155,7 +162,7 @@ impl Duration {
                 .map(|end| end.timestamp())
         };
         match self {
-            Self::DontClear => None,
+            Self::DontClear | Self::DateAndTime => None,
             Self::ThirtyMinutes => after(jiff::Span::new().minutes(30)),
             Self::OneHour => after(jiff::Span::new().hours(1)),
             Self::FourHours => after(jiff::Span::new().hours(4)),
@@ -173,16 +180,24 @@ impl Duration {
 }
 
 /// What a user picked in the status dialog, as the server takes it, with
-/// its end worked out from `now`.
-pub fn to_server(emoji: &str, text: &str, duration: Duration, now: &jiff::Zoned) -> CustomStatus {
+/// its end worked out from `now`, or `picked` (seconds since the epoch)
+/// for [`Duration::DateAndTime`].
+pub fn to_server(
+    emoji: &str,
+    text: &str,
+    duration: Duration,
+    picked: Option<i64>,
+    now: &jiff::Zoned,
+) -> CustomStatus {
+    let end = match duration {
+        Duration::DateAndTime => picked.and_then(|at| jiff::Timestamp::from_second(at).ok()),
+        _ => duration.ends(now),
+    };
     CustomStatus {
         emoji: emoji.to_string(),
         text: text.to_string(),
         duration: duration.server_name().to_string(),
-        expires_at: duration
-            .ends(now)
-            .map(|end| end.to_string())
-            .unwrap_or_default(),
+        expires_at: end.map(|end| end.to_string()).unwrap_or_default(),
     }
 }
 
@@ -282,9 +297,28 @@ mod tests {
             Duration::ThisWeek.ends(&sunday).unwrap().to_string(),
             "2026-10-25T22:59:59.999Z"
         );
-        let sent = to_server("calendar", "In a meeting", Duration::OneHour, &now);
+        let sent = to_server("calendar", "In a meeting", Duration::OneHour, None, &now);
         assert_eq!(sent.duration, "one_hour");
         assert_eq!(sent.expires_at, "2026-10-23T14:20:00Z");
+    }
+
+    #[test]
+    fn a_picked_date_and_time_is_sent_as_it_is() {
+        let now = zoned("2026-10-23T15:20:00+02:00[Europe/Berlin]");
+        let picked = "2026-10-24T08:30:00Z".parse::<jiff::Timestamp>().unwrap();
+        let sent = to_server(
+            "calendar",
+            "Offsite",
+            Duration::DateAndTime,
+            Some(picked.as_second()),
+            &now,
+        );
+        assert_eq!(sent.duration, "date_and_time");
+        assert_eq!(sent.expires_at, "2026-10-24T08:30:00Z");
+        assert_eq!(
+            Duration::from_server("date_and_time"),
+            Duration::DateAndTime
+        );
     }
 
     #[test]
