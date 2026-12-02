@@ -104,7 +104,7 @@ pub struct AppField {
     /// The key its value goes under.
     pub name: String,
     /// `text`, `static_select`, `dynamic_select`, `bool`, `user`,
-    /// `channel`, `markdown` or `radio`.
+    /// `channel`, `markdown`, `radio`, `date` or `datetime`.
     #[serde(rename = "type")]
     pub kind: String,
     /// Whether it must be filled.
@@ -133,6 +133,13 @@ pub struct AppField {
     pub min_length: i64,
     /// See [`min_length`](Self::min_length).
     pub max_length: i64,
+    /// For `date` and `datetime`: the earliest day, as a dialog's
+    /// `min_date` reads it.
+    #[serde(deserialize_with = "null_as_default")]
+    pub min_date: String,
+    /// See [`min_date`](Self::min_date): the latest day.
+    #[serde(deserialize_with = "null_as_default")]
+    pub max_date: String,
     /// For `dynamic_select`: the call that finds its options as the user
     /// types. Without it, the form's submit call answers at its path
     /// plus `/lookup`.

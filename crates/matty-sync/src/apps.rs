@@ -513,6 +513,8 @@ fn element(field: &AppField) -> DialogElement {
         "channel" => ("select", "", "channels"),
         "dynamic_select" => ("select", "", DYNAMIC),
         "bool" => ("bool", "", ""),
+        "date" => ("date", "", ""),
+        "datetime" => ("datetime", "", ""),
         _ => match field.subtype.as_str() {
             "textarea" => ("textarea", "", ""),
             "email" | "number" | "password" | "tel" | "url" => ("text", field.subtype.as_str(), ""),
@@ -532,6 +534,8 @@ fn element(field: &AppField) -> DialogElement {
         max_length: field.max_length,
         data_source: data_source.to_owned(),
         options,
+        min_date: field.min_date.clone(),
+        max_date: field.max_date.clone(),
     }
 }
 

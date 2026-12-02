@@ -53,7 +53,8 @@ pub struct DialogElement {
     pub display_name: String,
     /// The key its value is submitted under.
     pub name: String,
-    /// `text`, `textarea`, `select`, `bool` or `radio`.
+    /// `text`, `textarea`, `select`, `bool`, `radio`, or (Mattermost 11)
+    /// `date` or `datetime`.
     #[serde(rename = "type")]
     pub kind: String,
     /// For `text` and `textarea`: `email`, `number`, `password`, `tel`,
@@ -78,6 +79,14 @@ pub struct DialogElement {
     /// For `select` and `radio`.
     #[serde(deserialize_with = "null_as_default")]
     pub options: Vec<PostActionOption>,
+    /// For `date` and `datetime`: the earliest day that may be picked, as
+    /// `2026-12-02`, `today`, `tomorrow`, `yesterday`, or days, weeks or
+    /// months from today such as `+3d`, `-1w` or `+2m`.
+    #[serde(deserialize_with = "text_or_default")]
+    pub min_date: String,
+    /// See [`min_date`](Self::min_date): the latest day.
+    #[serde(deserialize_with = "text_or_default")]
+    pub max_date: String,
 }
 
 /// A `default` the integration may send as a string, a number or a bool.

@@ -574,13 +574,52 @@ fn thread_actions() -> Vec<crate::interactive::ActionCard> {
 /// carry buttons (#211); `MATTY_PREVIEW=dialog` also opens the
 /// integration's dialog over it.
 pub fn start_thread() -> Option<SharedString> {
-    matches!(value().as_deref(), Some("thread-actions" | "dialog")).then(|| "p3b".into())
+    matches!(
+        value().as_deref(),
+        Some("thread-actions" | "dialog" | "dialog-dates")
+    )
+    .then(|| "p3b".into())
 }
 
 /// The dialog Build Bot opens from Approve under `MATTY_PREVIEW=dialog`
-/// (#211): one field of each kind.
+/// (#211): one field of each kind. `MATTY_PREVIEW=dialog-dates` opens one
+/// with Mattermost 11's date and date-and-time fields instead.
 pub fn dialog() -> Option<std::sync::Arc<matty_api::models::OpenDialogRequest>> {
     use matty_api::models::{Dialog, DialogElement, OpenDialogRequest, PostActionOption};
+    if value().as_deref() == Some("dialog-dates") {
+        return Some(std::sync::Arc::new(OpenDialogRequest {
+            trigger_id: "preview".into(),
+            url: "https://ci.example.com/dialog".into(),
+            dialog: Dialog {
+                callback_id: "freeze-1482".into(),
+                title: "Plan the release".into(),
+                introduction_text: "Pick when the branch freezes and when 1482 ships.".into(),
+                elements: vec![
+                    DialogElement {
+                        display_name: "Code freeze".into(),
+                        name: "freeze".into(),
+                        kind: "date".into(),
+                        default: "tomorrow".into(),
+                        min_date: "today".into(),
+                        max_date: "+2w".into(),
+                        help_text: "Within the next two weeks.".into(),
+                        ..DialogElement::default()
+                    },
+                    DialogElement {
+                        display_name: "Ship at".into(),
+                        name: "ship_at".into(),
+                        kind: "datetime".into(),
+                        min_date: "today".into(),
+                        ..DialogElement::default()
+                    },
+                ],
+                submit_label: "Plan".into(),
+                notify_on_cancel: false,
+                state: String::new(),
+                icon_url: String::new(),
+            },
+        }));
+    }
     if value().as_deref() != Some("dialog") {
         return None;
     }

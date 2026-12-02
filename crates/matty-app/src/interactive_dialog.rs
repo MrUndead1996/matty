@@ -8,6 +8,7 @@
 //! integration when it asked to hear. An App form's dynamic selects look
 //! their options up as the user types ([`lookup`]).
 
+mod dates;
 mod lookup;
 
 use std::collections::HashMap;
@@ -250,6 +251,10 @@ enum Control {
     Radio(Option<SharedString>),
     /// A dynamic select, whose options an App looks up (#226).
     Lookup(lookup::Lookup),
+    /// A day on a calendar (Mattermost 11).
+    Date(Entity<crate::ui::calendar::CalendarState>),
+    /// A day and a time (Mattermost 11).
+    DateTime(Entity<crate::ui::date_time_picker::DateTimeState>),
 }
 
 struct DialogField {
@@ -307,6 +312,13 @@ impl DialogField {
                 "true" | "1" | "yes" | "on"
             )),
             "radio" => Control::Radio((!default.is_empty()).then_some(default)),
+            "date" => Control::Date(dates::date_state(&element, &crate::clock::now(), cx)),
+            "datetime" => Control::DateTime(dates::datetime_state(
+                &element,
+                &crate::clock::now(),
+                crate::settings::ClockFormat::current(cx),
+                cx,
+            )),
             // `text`, and any type this Matty does not know yet.
             _ => Control::Text(cx.new(|cx| {
                 InputState::new(window, cx)
@@ -326,6 +338,12 @@ impl DialogField {
             Control::Bool(checked) => FieldValue::Bool(*checked),
             Control::Radio(choice) => FieldValue::Choice(choice.clone()),
             Control::Lookup(lookup) => FieldValue::Choice(lookup.state.read(cx).value().cloned()),
+            Control::Date(state) => FieldValue::Text(dates::date_text(state, cx)),
+            Control::DateTime(state) => FieldValue::Text(dates::datetime_text(
+                state,
+                crate::clock::now().time_zone(),
+                cx,
+            )),
         }
     }
 
@@ -641,6 +659,45 @@ impl InteractiveDialogView {
                     (None, None) => field,
                 };
                 field.into_any_element()
+            }
+            Control::Date(state) => {
+                let picker = crate::ui::date_picker::DatePicker::new(id("date"), state)
+                    .placeholder(if element.placeholder.is_empty() {
+                        crate::t!("dialog-date-placeholder")
+                    } else {
+                        element.placeholder.clone().into()
+                    })
+                    .aria_label(label.clone());
+                let field = Field::from_control(id("date-field"), picker)
+                    .label(label)
+                    .required(required)
+                    .disabled(disabled);
+                match (error, help) {
+                    (Some(error), _) => field.error(error),
+                    (None, Some(help)) => field.description(help),
+                    (None, None) => field,
+                }
+                .into_any_element()
+            }
+            Control::DateTime(state) => {
+                let picker =
+                    crate::ui::date_time_picker::DateTimePicker::new(id("datetime"), state)
+                        .placeholder(if element.placeholder.is_empty() {
+                            crate::t!("dialog-datetime-placeholder")
+                        } else {
+                            element.placeholder.clone().into()
+                        })
+                        .aria_label(label.clone());
+                let field = Field::from_control(id("datetime-field"), picker)
+                    .label(label)
+                    .required(required)
+                    .disabled(disabled);
+                match (error, help) {
+                    (Some(error), _) => field.error(error),
+                    (None, Some(help)) => field.description(help),
+                    (None, None) => field,
+                }
+                .into_any_element()
             }
             Control::Bool(checked) => {
                 let name = element.name.clone();
