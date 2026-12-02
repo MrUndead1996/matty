@@ -5810,6 +5810,7 @@ mod tests {
                         email: None,
                         last_active: None,
                         full_name: None,
+                        role: None,
                     }],
                     cx,
                 );

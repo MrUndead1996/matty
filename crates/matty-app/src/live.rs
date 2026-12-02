@@ -2801,6 +2801,21 @@ impl Live {
             )
             .filter(|name| !name.is_empty())
             .map(Into::into),
+            role: if user
+                .roles
+                .split_whitespace()
+                .any(|role| role == "system_admin")
+            {
+                Some(crate::profile::AdminRole::System)
+            } else if self
+                .members
+                .as_ref()
+                .is_some_and(|members| members.admins.contains(&user.id))
+            {
+                Some(crate::profile::AdminRole::Channel)
+            } else {
+                None
+            },
         }
     }
 
@@ -6400,6 +6415,31 @@ mod tests {
         let town = live.details(0).rights;
         assert!(!town.leave && !town.archive && !town.convert);
         assert!(town.edit && town.members);
+    }
+
+    #[test]
+    fn the_profile_card_names_system_and_channel_admins() {
+        use crate::profile::AdminRole;
+        let mut live = live();
+        let person = |id: &str, roles: &str| User {
+            id: id.into(),
+            roles: roles.into(),
+            ..User::default()
+        };
+        assert_eq!(
+            live.profile(&person("a", "system_user system_admin")).role,
+            Some(AdminRole::System)
+        );
+        assert_eq!(live.profile(&person("c", "system_user")).role, None);
+        live.members = Some(Members {
+            user_ids: vec!["c".into(), "m".into()],
+            admins: ["c".to_owned()].into(),
+        });
+        assert_eq!(
+            live.profile(&person("c", "system_user")).role,
+            Some(AdminRole::Channel)
+        );
+        assert_eq!(live.profile(&person("m", "system_user")).role, None);
     }
 
     #[test]

@@ -7758,6 +7758,7 @@ mod tests {
             email: None,
             last_active: None,
             full_name: None,
+            role: None,
         };
         let member = person("ada");
         let mut people = PeopleAsk::default();
@@ -7825,6 +7826,7 @@ mod tests {
             email: None,
             last_active: None,
             full_name: None,
+            role: None,
         };
         let shown = |format, query: &str| {
             people_suggestions(std::iter::once(&profile(format)), query, 8)
@@ -7861,6 +7863,7 @@ mod tests {
         // Shown by username, the full name says who it is, and matches.
         let named = UserProfile {
             full_name: Some("Ada Lovelace".into()),
+            role: None,
             ..profile(NameFormat::Username)
         };
         let found = people_suggestions(std::iter::once(&named), "love", 8);
@@ -8006,6 +8009,7 @@ mod tests {
             email: None,
             last_active: None,
             full_name: None,
+            role: None,
         };
         let model = ChannelModel {
             link: None,

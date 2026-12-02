@@ -1825,6 +1825,7 @@ pub fn profiles() -> Vec<UserProfile> {
         email: Some(format!("{username}@example.com").into()),
         last_active: None,
         full_name: Some(display_name.into()),
+        role: None,
     };
     vec![
         profile(

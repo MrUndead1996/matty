@@ -45,6 +45,25 @@ pub struct UserProfile {
     /// First and last name, when set: the card's title whatever the
     /// name display setting, as in Mattermost.
     pub full_name: Option<SharedString>,
+    /// System Admin or Channel Admin beside the username, as Mattermost's
+    /// card shows it.
+    pub role: Option<AdminRole>,
+}
+
+/// An admin role the profile card names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AdminRole {
+    System,
+    Channel,
+}
+
+impl AdminRole {
+    pub fn label(self) -> SharedString {
+        match self {
+            Self::System => t!("profile-role-system-admin"),
+            Self::Channel => t!("profile-role-channel-admin"),
+        }
+    }
 }
 
 /// The kind of account a name belongs to, when it is not a member's.
@@ -82,6 +101,10 @@ impl AuthorTag {
 
 /// The small BOT or GUEST tag after a name.
 pub fn author_tag(tag: AuthorTag, cx: &App) -> impl IntoElement + use<> {
+    tag_chip(tag.label(), cx)
+}
+
+fn tag_chip(label: SharedString, cx: &App) -> gpui_kit::Div {
     let theme = UiTheme::read(cx);
     div()
         .flex_shrink_0()
@@ -91,7 +114,7 @@ pub fn author_tag(tag: AuthorTag, cx: &App) -> impl IntoElement + use<> {
         .text_color(theme.colors.muted_foreground)
         .text_size(theme.text(10.))
         .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-        .child(tag.label())
+        .child(label)
 }
 
 /// The time now in `zone`, the way the user's clock setting prints times;
@@ -337,7 +360,8 @@ fn identity(
                         .type_style(style::META, &theme)
                         .text_color(theme.colors.muted_foreground)
                         .child(format!("@{}", profile.username))
-                        .children(profile.tag.map(|tag| author_tag(tag, cx))),
+                        .children(profile.tag.map(|tag| author_tag(tag, cx)))
+                        .children(profile.role.map(|role| tag_chip(role.label(), cx))),
                 )
                 .children(
                     profile
