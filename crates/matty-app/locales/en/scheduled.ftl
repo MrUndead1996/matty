@@ -4,6 +4,10 @@
 schedule-message = Schedule message
 schedule-preset-tomorrow = Tomorrow at { $time }
 schedule-preset-monday = Monday at { $time }
+# Offered on a Monday, for the Monday a week away.
+schedule-preset-next-monday = Next Monday at { $time }
+# Heads the last custom time picked, offered again while it is ahead.
+schedule-recent = Recently used custom time
 schedule-custom-time = Custom time…
 # $day is today, tomorrow or other; $date is set for other.
 schedule-when = { $day ->

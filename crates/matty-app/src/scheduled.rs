@@ -62,6 +62,14 @@ impl Scheduled {
     }
 }
 
+/// The last custom time picked for a new scheduled message, which the send
+/// menu offers again while it is still ahead, as the web app's "Recently
+/// used custom time" does.
+#[derive(Default)]
+struct RecentCustomTime(Option<i64>);
+
+impl Global for RecentCustomTime {}
+
 /// A ready-made time in the composer's schedule menu.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Preset {
@@ -95,9 +103,14 @@ pub fn presets(now: &Zoned, clock: ClockFormat) -> Vec<Preset> {
         && Some(date) != tomorrow
         && let Some(at) = dnd::local_end(date, 9 * 60, now.time_zone())
     {
+        let label = if today.weekday() == jiff::civil::Weekday::Monday {
+            t!("schedule-preset-next-monday", time = nine.clone())
+        } else {
+            t!("schedule-preset-monday", time = nine.clone())
+        };
         presets.push(Preset {
             id: "monday",
-            label: t!("schedule-preset-monday", time = nine.clone()),
+            label,
             at: at * 1000,
         });
     }
@@ -151,8 +164,16 @@ pub fn menu_items(
     cx: &App,
 ) -> Vec<MenuItem> {
     let now = crate::clock::now();
+    let clock = ClockFormat::current(cx);
+    let presets = presets(&now, clock);
+    let recent = cx
+        .try_global::<RecentCustomTime>()
+        .and_then(|recent| recent.0)
+        .filter(|at| {
+            *at > now.timestamp().as_millisecond() && presets.iter().all(|preset| preset.at != *at)
+        });
     let mut items = vec![MenuItem::label("schedule.heading", t!("schedule-message"))];
-    for preset in presets(&now, ClockFormat::current(cx)) {
+    for preset in presets {
         let (pick, at) = (pick.clone(), preset.at);
         items.push(
             MenuItem::new(
@@ -160,6 +181,18 @@ pub fn menu_items(
                 preset.label,
             )
             .on_click(move |_, window, cx| pick(Some(at), window, cx)),
+        );
+    }
+    if let Some(at) = recent {
+        let pick = pick.clone();
+        items.push(MenuItem::separator());
+        items.push(MenuItem::label(
+            "schedule.recent-heading",
+            t!("schedule-recent"),
+        ));
+        items.push(
+            MenuItem::new("schedule.recent", when_label(at, &now, clock))
+                .on_click(move |_, window, cx| pick(Some(at), window, cx)),
         );
     }
     items.push(
@@ -340,6 +373,9 @@ impl ScheduleDialog {
             return;
         }
         self.handle.close(window, cx);
+        if !self.reminder && message.is_none() {
+            cx.set_global(RecentCustomTime(Some(at)));
+        }
         cx.emit(ScheduleDialogEvent::Confirm { at, message });
     }
 }
@@ -739,6 +775,13 @@ mod tests {
         // On a Sunday, Monday is tomorrow: offered once.
         let sunday = zoned("2026-11-08T15:00:00+00:00[UTC]");
         assert_eq!(presets(&sunday, ClockFormat::TwentyFourHour).len(), 1);
+        // On a Monday, the Monday offered is a week away.
+        let monday = zoned("2026-11-09T15:00:00+00:00[UTC]");
+        let labels: Vec<_> = presets(&monday, ClockFormat::TwentyFourHour)
+            .into_iter()
+            .map(|preset| preset.label)
+            .collect();
+        assert_eq!(labels, ["Tomorrow at 09:00", "Next Monday at 09:00"]);
     }
 
     #[test]
