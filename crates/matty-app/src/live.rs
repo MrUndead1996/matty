@@ -87,6 +87,11 @@ pub struct Live {
     primary_team: Option<String>,
     /// See [`matty_api::capabilities::ServerCapabilities::synced_profile`].
     synced_profile: matty_api::capabilities::SyncedProfile,
+    /// What the server's config allows, before [`Self::user_features`]
+    /// applies the user's roles.
+    server_features: Option<crate::priority::Features>,
+    /// The user's own roles make them a guest (`system_guest`).
+    me_guest: bool,
     /// What reporting asks, by team; none where it is off.
     flagging: HashMap<String, Option<Arc<matty_api::models::FlagConfig>>>,
     /// Teams already asked about.
@@ -975,6 +980,8 @@ impl Live {
                 shared_channel_dms: false,
                 primary_team: None,
                 synced_profile: Default::default(),
+                server_features: None,
+                me_guest: false,
                 flagging: HashMap::new(),
                 asked_flagging: Default::default(),
                 thread: None,
@@ -1302,6 +1309,10 @@ impl Live {
     fn take_me(&mut self, user: &User, update: &mut Update) {
         if user.id == self.me.0 {
             self.me.1 = user.username.clone();
+            self.me_guest = user
+                .roles
+                .split_whitespace()
+                .any(|role| role == "system_guest");
             update.me = Some((crate::transcript::display_name(user), user.username.clone()));
             let now = jiff::Timestamp::now();
             let recent = user
@@ -3098,6 +3109,12 @@ impl Live {
 
     /// The team on screen.
     /// The signed-in user, once sync has loaded them.
+    /// What the server allows this user, once its config came.
+    fn user_features(&self) -> Option<crate::priority::Features> {
+        self.server_features
+            .map(|features| features.for_user(self.me_guest))
+    }
+
     /// Which of the user's profile fields their sign-in service owns.
     pub fn profile_locks(&self) -> matty_api::capabilities::ProfileLocks {
         self.synced_profile
@@ -4366,6 +4383,8 @@ impl Live {
             ChangeSet::Me(user) => {
                 self.avatars.learn(&user.id, user.last_picture_update);
                 self.take_me(user, &mut update);
+                // Whether the user is a guest changes what they may send.
+                update.features = self.user_features();
                 if self.posts.is_some() {
                     update.channel = self.channel_update();
                 }
@@ -4538,7 +4557,8 @@ impl Live {
                     }
                 }
                 update.max_file_size = Some(capabilities.max_file_size);
-                update.features = Some(crate::priority::Features::of(capabilities));
+                self.server_features = Some(crate::priority::Features::of(capabilities));
+                update.features = self.user_features();
                 update.help_links = Some(capabilities.help_links.clone());
                 update.about = Some(crate::about::ServerAbout::of(&self.server, capabilities));
                 update.announcement = Some(capabilities.announcement.clone());

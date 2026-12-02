@@ -108,6 +108,8 @@ impl Live {
             shared_channel_dms: self.shared_channel_dms,
             primary_team: self.primary_team.clone(),
             synced_profile: self.synced_profile,
+            server_features: self.server_features,
+            me_guest: self.me_guest,
             flagging: self.flagging.clone(),
             asked_flagging: self.asked_flagging.clone(),
             thread: None,

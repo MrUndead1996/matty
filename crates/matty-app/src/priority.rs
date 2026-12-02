@@ -37,6 +37,9 @@ pub struct Features {
     pub acks: bool,
     /// "Send persistent notifications" on urgent posts.
     pub persistent: bool,
+    /// ... for a guest, who needs `AllowPersistentNotificationsForGuests`
+    /// instead; see [`Features::for_user`].
+    pub persistent_guests: bool,
     /// Scheduled messages.
     pub scheduled: bool,
     /// How often a persistent notification repeats, in minutes.
@@ -145,6 +148,7 @@ impl Features {
             labels: capabilities.post_priority,
             acks: capabilities.post_acknowledgements,
             persistent: capabilities.persistent_notifications,
+            persistent_guests: capabilities.persistent_notifications_for_guests,
             scheduled: capabilities.scheduled_posts,
             interval_minutes: capabilities.persistent_notification_interval_minutes,
             max_count: capabilities.persistent_notification_max_count,
@@ -194,12 +198,22 @@ impl Features {
         }
     }
 
+    /// What a user may use: a guest sends persistent notifications only
+    /// where the server allows guests to, as in the web app.
+    pub fn for_user(mut self, guest: bool) -> Self {
+        if guest {
+            self.persistent = self.persistent_guests;
+        }
+        self
+    }
+
     /// Everything on, for the preview fixtures.
     pub fn all() -> Self {
         Self {
             labels: true,
             acks: true,
             persistent: true,
+            persistent_guests: true,
             scheduled: true,
             interval_minutes: 5,
             max_count: 6,
@@ -770,5 +784,21 @@ mod tests {
             Shown::of(&PostMetadata::default(), "me", |_| String::new()),
             None
         );
+    }
+
+    #[test]
+    fn guests_send_persistent_notifications_only_where_allowed() {
+        let features = Features {
+            persistent: true,
+            persistent_guests: false,
+            ..Features::default()
+        };
+        assert!(features.for_user(false).persistent);
+        assert!(!features.for_user(true).persistent);
+        let open = Features {
+            persistent_guests: true,
+            ..features
+        };
+        assert!(open.for_user(true).persistent);
     }
 }

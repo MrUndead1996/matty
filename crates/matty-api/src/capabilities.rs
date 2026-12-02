@@ -181,6 +181,9 @@ pub struct ServerCapabilities {
     /// Urgent posts can repeat their notification until acknowledged:
     /// acknowledgements are on and `AllowPersistentNotifications`.
     pub persistent_notifications: bool,
+    /// ... and guests may send them too
+    /// (`AllowPersistentNotificationsForGuests`).
+    pub persistent_notifications_for_guests: bool,
     /// How often a persistent notification repeats, in minutes.
     pub persistent_notification_interval_minutes: u64,
     /// How many times a persistent notification repeats at most.
@@ -718,6 +721,9 @@ impl ServerCapabilities {
             persistent_notifications: post_acknowledgements
                 && paid
                 && flag(config, "AllowPersistentNotifications"),
+            persistent_notifications_for_guests: post_acknowledgements
+                && paid
+                && flag(config, "AllowPersistentNotificationsForGuests"),
             persistent_notification_interval_minutes: number(
                 config,
                 "PersistentNotificationIntervalMinutes",
