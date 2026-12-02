@@ -871,10 +871,10 @@ pub enum Command {
         /// The category.
         category_id: String,
     },
-    /// Moves a channel to the top of another category.
+    /// Moves channels to the top of another category, in this order.
     MoveToCategory {
-        /// The channel.
-        channel_id: String,
+        /// The channels: one from a row's menu, or all the picked ones.
+        channel_ids: Vec<String>,
         /// Where it goes.
         category_id: String,
     },
@@ -1612,11 +1612,11 @@ impl std::fmt::Debug for Command {
                 .field("category_id", category_id)
                 .finish(),
             Self::MoveToCategory {
-                channel_id,
+                channel_ids,
                 category_id,
             } => f
                 .debug_struct("MoveToCategory")
-                .field("channel_id", channel_id)
+                .field("channel_ids", channel_ids)
                 .field("category_id", category_id)
                 .finish(),
             Self::PatchChannel { channel_id, .. } => f
@@ -2869,13 +2869,18 @@ impl Engine {
                     }
                 }
                 Message::Command(Command::MoveToCategory {
-                    channel_id,
+                    channel_ids,
                     category_id,
                 }) => {
+                    // Several move in one write per category: separate
+                    // moves would each start from the same cached
+                    // categories and undo one another.
                     if let Some(mut category) = sidebar::category(&tx, &category_id)? {
                         let team_id = category.team_id.clone();
-                        category.channel_ids.retain(|id| *id != channel_id);
-                        category.channel_ids.insert(0, channel_id.clone());
+                        category.channel_ids.retain(|id| !channel_ids.contains(id));
+                        category
+                            .channel_ids
+                            .splice(0..0, channel_ids.iter().cloned());
                         writes.push(category_write(self.me.as_deref(), category));
                         // The server leaves the channel where it was too
                         // when it moves into a built-in category, so the
@@ -2886,9 +2891,9 @@ impl Engine {
                                 continue;
                             }
                             if let Some(mut other) = sidebar::category(&tx, &id)?
-                                && other.channel_ids.contains(&channel_id)
+                                && other.channel_ids.iter().any(|id| channel_ids.contains(id))
                             {
-                                other.channel_ids.retain(|other| *other != channel_id);
+                                other.channel_ids.retain(|id| !channel_ids.contains(id));
                                 writes.push(category_write(self.me.as_deref(), other));
                             }
                         }

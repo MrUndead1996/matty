@@ -196,7 +196,7 @@ async fn categories_are_created_renamed_moved_into_and_deleted_on_the_server() {
         name: "Ours".into(),
     });
     sync.send(Command::MoveToCategory {
-        channel_id: "c1".into(),
+        channel_ids: vec!["c1".into()],
         category_id: "mine".into(),
     });
     sync.send(Command::DeleteCategory {

@@ -987,7 +987,7 @@ impl MainWindow {
                 ChannelEvent::MoveToCategory(category_id) => {
                     if let (Some(id), Some(live)) = (this.selected_channel.clone(), &this.live) {
                         live.send(matty_sync::Command::MoveToCategory {
-                            channel_id: id.to_string(),
+                            channel_ids: vec![id.to_string()],
                             category_id: category_id.to_string(),
                         });
                     }
@@ -1576,12 +1576,12 @@ impl MainWindow {
                         return;
                     }
                     SidebarEvent::MoveToCategory {
-                        channel_id,
+                        channel_ids,
                         category_id,
                     } => {
                         if let Some(live) = &this.live {
                             live.send(matty_sync::Command::MoveToCategory {
-                                channel_id: channel_id.to_string(),
+                                channel_ids: channel_ids.iter().map(ToString::to_string).collect(),
                                 category_id: category_id.to_string(),
                             });
                         }

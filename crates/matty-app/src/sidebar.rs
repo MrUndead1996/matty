@@ -401,6 +401,10 @@ impl SidebarModel {
         })
     }
 
+    fn row(&self, id: &str) -> Option<&ChannelRow> {
+        self.rows().find(|row| row.id.as_ref() == id)
+    }
+
     fn row_mut(&mut self, id: &str) -> Option<&mut ChannelRow> {
         self.categories
             .iter_mut()
@@ -667,9 +671,10 @@ pub enum SidebarEvent {
     /// "Create new category" from the plus menu, or "New category…" in a
     /// row's Move to menu, which moves that channel into it (#208).
     NewCategory { channel_id: Option<SharedString> },
-    /// "Move to" a category from a row's menu.
+    /// "Move to" a category from a row's menu: that row, or all the
+    /// picked ones.
     MoveToCategory {
-        channel_id: SharedString,
+        channel_ids: Vec<SharedString>,
         category_id: SharedString,
     },
     /// "Rename category" from a custom category's menu.
@@ -733,6 +738,9 @@ pub struct SidebarView {
     peek: Option<Peek>,
     /// The row whose card Space asked for, opened in the next frame.
     peek_request: std::cell::RefCell<Option<SharedString>>,
+    /// Rows picked with Ctrl (Cmd on macOS) and a click, as in Mattermost:
+    /// a picked row's menu moves or marks them all at once.
+    picked: Vec<SharedString>,
     /// The sidebar floats over the content under the pane headers, peeked
     /// at while hidden: it is not the window's top edge then.
     floating: bool,
@@ -808,6 +816,7 @@ impl SidebarView {
             pills: Default::default(),
             peek: None,
             peek_request: Default::default(),
+            picked: Vec::new(),
             floating: false,
         }
     }
@@ -1072,7 +1081,7 @@ impl SidebarView {
                         format!("sidebar.row.move.{}", category.id),
                         category.name.clone(),
                         SidebarEvent::MoveToCategory {
-                            channel_id: row.id.clone(),
+                            channel_ids: vec![row.id.clone()],
                             category_id: category.id.clone(),
                         },
                     )
@@ -1265,7 +1274,11 @@ impl SidebarView {
         else {
             return;
         };
-        let items = self.row_items(&row, cx);
+        let items = if self.picked.len() > 1 && self.picked.contains(id) {
+            self.picked_items(cx)
+        } else {
+            self.row_items(&row, cx)
+        };
         self.row_menu.update(cx, |menu, cx| {
             menu.set_items(items, cx);
             menu.open_at(Some(at), window, cx);
@@ -1274,6 +1287,102 @@ impl SidebarView {
 
     pub fn model(&self) -> &SidebarModel {
         &self.model
+    }
+
+    /// Ctrl or Cmd and a click picks `id`, or puts it back: the first
+    /// pick takes the open channel with it, as Mattermost's does.
+    fn toggle_picked(&mut self, id: &SharedString, cx: &mut Context<Self>) {
+        if self.picked.is_empty()
+            && let Some(open) = self.model.selected.clone()
+            && &open != id
+            && self.model.row(&open).is_some()
+        {
+            self.picked.push(open);
+        }
+        if let Some(at) = self.picked.iter().position(|picked| picked == id) {
+            self.picked.remove(at);
+        } else {
+            self.picked.push(id.clone());
+        }
+        cx.notify();
+    }
+
+    /// The menu of a picked row while several are picked: how many, then
+    /// what applies to them all.
+    fn picked_items(&self, cx: &Context<Self>) -> Vec<MenuItem> {
+        let view = cx.weak_entity();
+        let rows: Vec<ChannelRow> = self
+            .picked
+            .iter()
+            .filter_map(|id| self.model.row(id).cloned())
+            .collect();
+        let unread: Vec<SharedString> = rows
+            .iter()
+            .filter(|row| row.unread)
+            .map(|row| row.id.clone())
+            .collect();
+        let mut items = vec![
+            MenuItem::new(
+                "sidebar.picked.count",
+                t!("sidebar-picked", count = rows.len()),
+            )
+            .disabled(true),
+            MenuItem::separator(),
+        ];
+        items.push({
+            let view = view.clone();
+            MenuItem::new("sidebar.picked.read", t!("sidebar-mark-read"))
+                .disabled(unread.is_empty())
+                .on_click(move |_, _, cx| {
+                    view.update(cx, |this, cx| {
+                        for id in &unread {
+                            this.mark_read(id, cx);
+                        }
+                        this.picked.clear();
+                        cx.emit(SidebarEvent::MarkCategoryRead(unread.clone()));
+                        cx.notify();
+                    })
+                    .ok();
+                })
+        });
+        let targets: Vec<MenuItem> = self
+            .model
+            .categories
+            .iter()
+            .filter(|category| {
+                rows.iter().all(|row| category.kind.takes(&row.kind))
+                    && !rows
+                        .iter()
+                        .all(|row| category.rows.iter().any(|other| other.id == row.id))
+            })
+            .map(|category| {
+                let (view, category_id) = (view.clone(), category.id.clone());
+                let ids: Vec<SharedString> = rows.iter().map(|row| row.id.clone()).collect();
+                MenuItem::new(
+                    SharedString::from(format!("sidebar.picked.move.{}", category.id)),
+                    category.name.clone(),
+                )
+                .on_click(move |_, _, cx| {
+                    view.update(cx, |this, cx| {
+                        this.picked.clear();
+                        cx.emit(SidebarEvent::MoveToCategory {
+                            channel_ids: ids.clone(),
+                            category_id: category_id.clone(),
+                        });
+                        cx.notify();
+                    })
+                    .ok();
+                })
+            })
+            .collect();
+        if !targets.is_empty() {
+            items.push(MenuItem::submenu(
+                "sidebar.picked.move",
+                t!("sidebar-move-to"),
+                targets,
+            ));
+        }
+        items
     }
 
     /// Makes the header's team name the team and server switcher.
@@ -2041,7 +2150,8 @@ impl SidebarView {
     fn row(&self, row: &ChannelRow, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let theme = UiTheme::read(cx).clone();
         let palette = Palette::read(cx);
-        let selected = self.model.selected.as_ref() == Some(&row.id);
+        let selected = self.model.selected.as_ref() == Some(&row.id)
+            || self.picked.iter().any(|picked| picked == &row.id);
         let strong = row.unread && !row.muted;
         let id = row.id.clone();
         let mut item = SidebarItem::new(element_id("sidebar.channel", &row.id), row.name.clone())
@@ -2057,6 +2167,11 @@ impl SidebarView {
             .type_style(if strong { style::UI_STRONG } else { style::UI }, &theme)
             .on_activate(
                 cx.listener(move |this, event: &gpui_kit::ClickEvent, window, cx| {
+                    if !event.is_keyboard() && event.modifiers().secondary(cx) {
+                        this.toggle_picked(&id, cx);
+                        return;
+                    }
+                    this.picked.clear();
                     this.model.selected = Some(id.clone());
                     cx.emit(SidebarEvent::Select(id.clone()));
                     // A click lands in the composer, as in Mattermost, so the

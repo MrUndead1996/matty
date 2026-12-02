@@ -30,6 +30,8 @@ sidebar-move-up = Move up
 sidebar-move-down = Move down
 sidebar-new-category = New category…
 sidebar-move-to = Move to
+# The menu of channels picked with Ctrl or Cmd and a click.
+sidebar-picked = { $count } selected
 sidebar-rename-category = Rename category
 sidebar-category-up = Move category up
 sidebar-category-down = Move category down
