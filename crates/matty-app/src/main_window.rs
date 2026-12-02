@@ -6677,6 +6677,7 @@ impl Render for MainWindow {
             .text_color(theme.colors.foreground)
             .font_family(theme.fonts.body.clone())
             .type_style(style::UI, &theme)
+            .color_emoji()
             // Signed in, the sidebar and the pane headers are the window's
             // top edge (spec §1); the sign-in card keeps a bar for the
             // window controls.

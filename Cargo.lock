@@ -1935,7 +1935,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -2565,7 +2565,7 @@ dependencies = [
  "log",
  "presser",
  "thiserror 2.0.21",
- "windows 0.62.2",
+ "windows 0.58.0",
 ]
 
 [[package]]
@@ -3032,7 +3032,7 @@ dependencies = [
 [[package]]
 name = "gpui-pre"
 version = "0.3.12"
-source = "git+https://github.com/karyalabs/zed?branch=crates%2Fgpui-pre-0.3.12-perf#74f7381f184fa7c2370ecf0f291072146dc7cd93"
+source = "git+https://github.com/karyalabs/zed?branch=crates%2Fgpui-pre-0.3.12-perf#5be569820351e29061d8947baac9b17eb94b9f4c"
 dependencies = [
  "accesskit",
  "anyhow",
@@ -3103,7 +3103,7 @@ dependencies = [
 [[package]]
 name = "gpui-pre-apple"
 version = "0.3.12"
-source = "git+https://github.com/karyalabs/zed?branch=crates%2Fgpui-pre-0.3.12-perf#74f7381f184fa7c2370ecf0f291072146dc7cd93"
+source = "git+https://github.com/karyalabs/zed?branch=crates%2Fgpui-pre-0.3.12-perf#5be569820351e29061d8947baac9b17eb94b9f4c"
 dependencies = [
  "anyhow",
  "async-task",
@@ -3262,7 +3262,7 @@ dependencies = [
 [[package]]
 name = "gpui-pre-macos"
 version = "0.3.12"
-source = "git+https://github.com/karyalabs/zed?branch=crates%2Fgpui-pre-0.3.12-perf#74f7381f184fa7c2370ecf0f291072146dc7cd93"
+source = "git+https://github.com/karyalabs/zed?branch=crates%2Fgpui-pre-0.3.12-perf#5be569820351e29061d8947baac9b17eb94b9f4c"
 dependencies = [
  "accesskit",
  "accesskit_macos",
@@ -3472,8 +3472,7 @@ dependencies = [
 [[package]]
 name = "gpui-pre-wgpu"
 version = "0.3.12"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dc76608d385f6d0dcbad44504b1bf669dac3b7d7ffa2885acdb7c1c358caf852"
+source = "git+https://github.com/karyalabs/zed?branch=crates%2Fgpui-pre-0.3.12-perf#5be569820351e29061d8947baac9b17eb94b9f4c"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -3874,7 +3873,7 @@ dependencies = [
  "js-sys",
  "log",
  "wasm-bindgen",
- "windows-core 0.62.2",
+ "windows-core 0.58.0",
 ]
 
 [[package]]
@@ -6566,7 +6565,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -7217,7 +7216,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -7284,7 +7283,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -8171,7 +8170,7 @@ dependencies = [
  "getrandom 0.4.3",
  "once_cell",
  "rustix",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -9455,7 +9454,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]

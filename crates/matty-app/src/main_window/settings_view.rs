@@ -434,7 +434,8 @@ impl Render for SettingsView {
             .bg(theme.colors.background)
             .text_color(theme.colors.foreground)
             .font_family(theme.fonts.body.clone())
-            .type_style(style::UI, &theme);
+            .type_style(style::UI, &theme)
+            .color_emoji();
         match self.host {
             Host::Window => root
                 .child(

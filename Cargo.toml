@@ -86,13 +86,15 @@ matty-spell = { path = "crates/matty-spell" }
 
 # GPUI comes from Karya Labs' fork (karyalabs/zed): the same gpui-pre crates,
 # names and versions, with patches: 10-bit and HDR video surfaces on macOS,
-# and redraws scoped to the views a click, tooltip or focus change affects.
+# redraws scoped to the views a click, tooltip or focus change affects, and
+# color emoji from a fallback emoji font on Linux (karyalabs/zed#9).
 # Only the crates the fork changes are listed; the rest stay on crates.io. A
 # gpui-pre pin bump also moves this branch; see docs/PINS.md.
 [patch.crates-io]
 gpui-pre = { git = "https://github.com/karyalabs/zed", branch = "crates/gpui-pre-0.3.12-perf" }
 gpui-pre-apple = { git = "https://github.com/karyalabs/zed", branch = "crates/gpui-pre-0.3.12-perf" }
 gpui-pre-macos = { git = "https://github.com/karyalabs/zed", branch = "crates/gpui-pre-0.3.12-perf" }
+gpui-pre-wgpu = { git = "https://github.com/karyalabs/zed", branch = "crates/gpui-pre-0.3.12-perf" }
 
 [workspace.lints.rust]
 missing_docs = "warn"

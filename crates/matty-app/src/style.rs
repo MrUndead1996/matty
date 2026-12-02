@@ -461,9 +461,44 @@ pub trait TypeStyleExt: Styled + Sized {
             .line_height(theme.text(style.line))
             .font_weight(style.weight)
     }
+
+    /// Draws emoji the body font lacks, such as ✅, ❤ or ⚠, from the
+    /// platform's color emoji font, as Mattermost shows them. Without this
+    /// the system's own fallback order can pick a black and white symbol
+    /// font first: on Linux, DejaVu Sans and FreeSans come before Noto
+    /// Color Emoji.
+    fn color_emoji(mut self) -> Self {
+        self.text_style().font_fallbacks = Some(emoji_fallbacks());
+        self
+    }
 }
 
 impl<T: Styled> TypeStyleExt for T {}
+
+/// The color emoji fonts each platform ships, best first. Families that
+/// are not installed are skipped when the font loads.
+fn emoji_fallbacks() -> gpui_kit::FontFallbacks {
+    static FALLBACKS: std::sync::OnceLock<gpui_kit::FontFallbacks> = std::sync::OnceLock::new();
+    FALLBACKS
+        .get_or_init(|| {
+            let families: &[&str] = if cfg!(target_os = "macos") {
+                &["Apple Color Emoji"]
+            } else if cfg!(target_os = "windows") {
+                &["Segoe UI Emoji"]
+            } else {
+                &[
+                    "Noto Color Emoji",
+                    "Twemoji",
+                    "JoyPixels",
+                    "Apple Color Emoji",
+                ]
+            };
+            gpui_kit::FontFallbacks::from_fonts(
+                families.iter().map(|family| family.to_string()).collect(),
+            )
+        })
+        .clone()
+}
 
 /// Layout metrics from DESIGN.md §4, in px at zoom 1. Callers multiply by
 /// the theme's spacing unit through [`scaled`] so zoom applies.
