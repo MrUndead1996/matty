@@ -122,6 +122,9 @@ pub struct SecurityView {
     tokens: Option<Tokens>,
     token_description: Entity<InputState>,
     deactivation: Deactivation,
+    /// Only multi-factor setup shows: the server requires it before
+    /// anything else works (#1284).
+    mfa_only: bool,
     focus_first: bool,
     _subscriptions: Vec<Subscription>,
 }
@@ -234,6 +237,7 @@ impl SecurityView {
             tokens: None,
             token_description,
             deactivation: Deactivation::Idle,
+            mfa_only: false,
             focus_first: false,
             _subscriptions: subscriptions,
         }
@@ -267,10 +271,20 @@ impl SecurityView {
         self.token_description
             .update(cx, |input, cx| input.set_value("", window, cx));
         self.deactivation = Deactivation::Idle;
+        self.mfa_only = false;
         self.clear(window, cx);
         self.dialog.open(window, cx);
         self.focus_first = password;
         cx.notify();
+    }
+
+    /// Opens on multi-factor setup alone, already asking for a secret: the
+    /// server refuses everything else until it is on (#1284).
+    pub fn open_mfa_setup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open(true, Some((false, true)), false, window, cx);
+        self.mfa_only = true;
+        self.focus_first = false;
+        self.start_mfa(cx);
     }
 
     pub fn set_sessions(&mut self, sessions: Arc<[Session]>, cx: &mut Context<Self>) {
@@ -420,6 +434,10 @@ impl SecurityView {
                 self.mfa_error = None;
                 self.mfa_code
                     .update(cx, |input, cx| input.set_value("", window, cx));
+                // Set up as the server required: nothing more to do here.
+                if on && self.mfa_only {
+                    self.dialog.close(window, cx);
+                }
             }
             Err(error) => {
                 if matches!(self.mfa, Some(Mfa::Starting)) {
@@ -1177,19 +1195,25 @@ fn device(session: &Session) -> SharedString {
 impl Render for SecurityView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = UiTheme::read(cx).clone();
-        let password = self.password.then(|| self.password_section(cx));
+        let full = !self.mfa_only;
+        let password = (full && self.password).then(|| self.password_section(cx));
         let mfa = self.mfa.clone().map(|mfa| self.mfa_section(&mfa, cx));
         let tokens = self
             .tokens
             .as_ref()
+            .filter(|_| full)
             .map(|tokens| self.tokens_section(tokens, cx));
-        let sessions = self.sessions_section(cx);
-        let deactivate = crate::priority::Features::read(cx)
-            .deactivation
+        let sessions = full.then(|| self.sessions_section(cx));
+        let deactivate = (full && crate::priority::Features::read(cx).deactivation)
             .then(|| self.deactivate_section(cx));
-        let popup = dialog_popup("security.popup", t!("security-title"), cx)
-            .child(dialog_title("security.title", cx).child(t!("security-title")))
-            .child(dialog_description("security.description", cx).child(t!("security-hint")))
+        let (title, hint) = if full {
+            (t!("security-title"), t!("security-hint"))
+        } else {
+            (t!("mfa-setup-title"), t!("mfa-setup-hint"))
+        };
+        let popup = dialog_popup("security.popup", title.clone(), cx)
+            .child(dialog_title("security.title", cx).child(title))
+            .child(dialog_description("security.description", cx).child(hint))
             .child(
                 div()
                     .pt(theme.space(2.))
@@ -1199,7 +1223,7 @@ impl Render for SecurityView {
                     .children(password)
                     .children(mfa)
                     .children(tokens)
-                    .child(sessions)
+                    .children(sessions)
                     .children(deactivate),
             )
             .child(

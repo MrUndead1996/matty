@@ -1,6 +1,7 @@
 //! A licensed server's custom terms of service: until the user accepts
 //! them, the workspace gives way to the terms with I Agree and I Disagree,
-//! as in the official client. Disagreeing signs out.
+//! as in the official client. Disagreeing signs out. Required multi-factor
+//! setup (#1284) takes the workspace's place the same way.
 
 use std::sync::Arc;
 
@@ -147,5 +148,64 @@ impl MainWindow {
                 )
                 .into_any_element(),
         )
+    }
+
+    /// In place of the workspace while the server requires multi-factor
+    /// authentication the user has not set up (#1284), as the official
+    /// client's setup page: set it up, or sign out.
+    pub(super) fn mfa_setup_page(&self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = UiTheme::read(cx).clone();
+        div()
+            .id("mfa-setup")
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(theme.colors.background)
+            .child(
+                div()
+                    .w_full()
+                    .max_w(gpui_kit::px(440.))
+                    .px(theme.space(6.))
+                    .flex()
+                    .flex_col()
+                    .gap(theme.space(4.))
+                    .child(
+                        div()
+                            .type_style(style::PAGE_TITLE, &theme)
+                            .text_color(theme.colors.foreground)
+                            .child(t!("mfa-setup-title")),
+                    )
+                    .child(
+                        div()
+                            .text_color(theme.colors.muted_foreground)
+                            .child(t!("mfa-setup-text")),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .gap(theme.space(2.))
+                            .child(
+                                Button::new("mfa-setup.start")
+                                    .label(t!("mfa-setup-start"))
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.security
+                                            .update(cx, |view, cx| view.open_mfa_setup(window, cx))
+                                    })),
+                            )
+                            .child(
+                                Button::new("mfa-setup.sign-out")
+                                    .variant(ButtonVariant::Outline)
+                                    .label(t!("mfa-setup-sign-out"))
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.mfa_setup = false;
+                                        this.sign_out(window, cx)
+                                    })),
+                            ),
+                    ),
+            )
+            .into_any_element()
     }
 }

@@ -2063,6 +2063,9 @@ struct Session {
     /// it has. Dropping them left those tiles blank for the whole run (#881).
     waiting_images: Vec<(String, ImageSize)>,
     load: JoinHandle<()>,
+    /// The load stopped at the server's multi-factor requirement; it runs
+    /// again once the user turns MFA on.
+    mfa_blocked: bool,
     /// The WebSocket; dropping it closes the connection.
     socket: WsClient,
     /// The socket has been connected before, so the next connect is a
@@ -2317,6 +2320,7 @@ impl Engine {
                         prefetch: None,
                         waiting_images: Vec::new(),
                         load,
+                        mfa_blocked: false,
                         socket,
                         was_connected: false,
                         online: true,
@@ -5141,6 +5145,34 @@ impl Engine {
                 sidebar::upsert_users(self.store.conn(), std::slice::from_ref(&me))?;
                 dirty.direct.push(ChangeSet::Users(Arc::from(vec![me])));
                 dirty.direct.push(ChangeSet::Mfa(active));
+                // MFA was what kept the account from loading: load it now.
+                if let Some(session) = self.session.as_mut()
+                    && active
+                    && session.mfa_blocked
+                {
+                    session.mfa_blocked = false;
+                    session.load.abort();
+                    session.load = matty_api::rt::spawn(load::run(
+                        session.client.clone(),
+                        self.loaded.clone(),
+                    ));
+                    dirty
+                        .direct
+                        .push(ChangeSet::Connection(Connection::Loading));
+                }
+            }
+            Loaded::MfaRequired(me) => {
+                tracing::warn!("the server requires multi-factor authentication");
+                if let Some(session) = self.session.as_mut() {
+                    // Setting MFA up writes as this user.
+                    session.user_id = me.id.clone();
+                    session.mfa_blocked = true;
+                }
+                sidebar::upsert_users(self.store.conn(), std::slice::from_ref(&me))?;
+                dirty.direct.push(ChangeSet::Users(Arc::from(vec![me])));
+                dirty
+                    .direct
+                    .push(ChangeSet::Connection(Connection::MfaRequired));
             }
             Loaded::AccessTokens { created, tokens } => {
                 dirty.direct.push(ChangeSet::AccessTokens {

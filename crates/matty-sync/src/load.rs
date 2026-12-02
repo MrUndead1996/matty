@@ -65,6 +65,9 @@ pub(crate) enum Loaded {
     Failed(String),
     /// The server refused the session token.
     Expired,
+    /// The server requires multi-factor authentication and the user has
+    /// not set it up (#1284): it refuses everything else until they do.
+    MfaRequired(matty_api::models::User),
     /// Custom emoji.
     Emoji(Vec<Emoji>),
     /// The groups `@name` mentions, and the ids of those the user is in.
@@ -468,6 +471,10 @@ pub(crate) async fn fetch(
     }
 }
 
+/// The error a server that enforces multi-factor authentication answers
+/// every call with until the user sets it up.
+const MFA_REQUIRED: &str = "api.context.mfa_required.app_error";
+
 /// Loads the account, then every team, drafts, scheduled messages and
 /// custom emoji at once, and statuses once the teams are in.
 pub(crate) async fn run(client: Client, results: UnboundedSender<Loaded>) {
@@ -481,6 +488,18 @@ pub(crate) async fn run(client: Client, results: UnboundedSender<Loaded>) {
         Ok(account) => account,
         Err(matty_api::ApiError::Server { status: 401, .. }) => {
             let _ = results.send(Loaded::Expired);
+            return;
+        }
+        // The server still answers `users/me`, so the setup knows whose.
+        Err(error) if error.id() == Some(MFA_REQUIRED) => {
+            match client.me().await {
+                Ok(me) => {
+                    let _ = results.send(Loaded::MfaRequired(me));
+                }
+                Err(error) => {
+                    let _ = results.send(Loaded::Failed(error.to_string()));
+                }
+            }
             return;
         }
         Err(error) => {

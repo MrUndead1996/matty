@@ -444,6 +444,9 @@ pub struct MainWindow {
     move_thread_dialog: DialogHandle,
     /// The server's custom terms of service, until the user accepts them.
     terms: Option<terms::PendingTerms>,
+    /// The server requires multi-factor authentication, which the user
+    /// has not turned on yet (#1284).
+    mfa_setup: bool,
     moving: std::rc::Rc<std::cell::RefCell<Option<MoveThread>>>,
     link_join_offer: Option<crate::links::JoinOffer>,
     /// A permalink's post to show once its channel, just joined, opens.
@@ -1816,6 +1819,7 @@ impl MainWindow {
             burning: Default::default(),
             move_thread_dialog: DialogHandle::new(false),
             terms: None,
+            mfa_setup: false,
             moving: Default::default(),
             link_join_offer: None,
             link_jump: None,
@@ -1971,6 +1975,7 @@ impl MainWindow {
         self.live = Some(live);
         // Another server's terms, if any, are its own to ask.
         self.terms = None;
+        self.mfa_setup = false;
         crate::gifs::reset(cx);
         self.zone_checked = false;
         self.cache_limit_sent = None;
@@ -2973,7 +2978,16 @@ impl MainWindow {
             self.security
                 .update(cx, |view, cx| view.set_mfa_secret(secret, window, cx));
         }
+        if update.mfa_required {
+            self.mfa_setup = true;
+            cx.notify();
+        }
         if let Some(result) = update.mfa.take() {
+            // Turned on: the account loads now, so the setup page goes.
+            if self.mfa_setup && result == Ok(true) {
+                self.mfa_setup = false;
+                cx.notify();
+            }
             self.security
                 .update(cx, |view, cx| view.mfa_changed(result, window, cx));
         }
@@ -5455,6 +5469,7 @@ impl MainWindow {
         }
         self.live = None;
         self.terms = None;
+        self.mfa_setup = false;
         self._live_task = None;
         self.selected_channel = None;
         self.sidebar.update(cx, |sidebar, cx| {
@@ -6685,6 +6700,7 @@ impl Render for MainWindow {
             .children(announcement)
             .children(banner)
             .child(match &self.login {
+                None if self.mfa_setup => self.mfa_setup_page(cx),
                 None if self.terms.is_some() => self
                     .terms_page(cx)
                     .unwrap_or_else(|| div().into_any_element()),

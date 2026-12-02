@@ -493,6 +493,9 @@ pub struct Update {
     /// The server refused the saved session; the window asks the user to
     /// sign in again.
     pub expired: bool,
+    /// The server requires multi-factor authentication before anything
+    /// loads (#1284): the window asks the user to set it up.
+    pub mfa_required: bool,
     /// A draft as sync stores it now, or `None` once deleted (#114).
     pub draft: Option<(
         crate::composer_draft::DraftKey,
@@ -3843,7 +3846,15 @@ impl Live {
             ChangeSet::PasswordChanged => update.password_changed = Some(Ok(())),
             ChangeSet::Deactivated => update.deactivated = Some(Ok(())),
             ChangeSet::MfaSecret(secret) => update.mfa_secret = Some(secret.clone()),
-            ChangeSet::Mfa(on) => update.mfa = Some(Ok(*on)),
+            ChangeSet::Mfa(on) => {
+                // Pictures the server refused while it required MFA (#1284).
+                if *on {
+                    self.avatars.retry_failed();
+                    self.emoji_images.retry_failed();
+                    self.team_icons.retry_failed();
+                }
+                update.mfa = Some(Ok(*on));
+            }
             ChangeSet::AccessTokens { created, tokens } => {
                 update.access_tokens = Some(Ok(AccessTokens {
                     created: created.clone(),
@@ -4495,6 +4506,7 @@ impl Live {
                     update.connection = Some(connection_state(state));
                 }
                 Connection::Failed { .. } => update.connection = Some(ConnectionState::Offline),
+                Connection::MfaRequired => update.mfa_required = true,
                 Connection::SignedOut => update.signed_out = true,
                 _ => {}
             },
@@ -5400,6 +5412,15 @@ mod tests {
         expected.extend(newest.iter().cloned());
         assert_eq!(shown(&with_unread, 20, Some("d5")), expected);
         assert_eq!(shown(&dms, 10_000, None).len(), 30);
+    }
+
+    #[test]
+    fn a_required_mfa_setup_is_not_offline() {
+        let mut live = live();
+        let update = live.apply(&ChangeSet::Connection(Connection::MfaRequired));
+        assert!(update.mfa_required);
+        assert_eq!(update.connection, None, "no offline banner");
+        assert!(!update.expired);
     }
 
     #[test]

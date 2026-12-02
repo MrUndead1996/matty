@@ -700,6 +700,9 @@ pub enum Connection {
     /// The server refused the session token: it expired or was revoked,
     /// so the user has to sign in again.
     Expired,
+    /// The server requires multi-factor authentication, which the user
+    /// has not set up (#1284). The account loads once they turn it on.
+    MfaRequired,
     /// [`Command::SignOut`](crate::Command::SignOut) finished: the session
     /// is gone here and, when the server could be reached, there too.
     SignedOut,
