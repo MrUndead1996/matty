@@ -80,3 +80,7 @@ sidebar-peek-mentions = { $count ->
 sidebar-peek-unread = unread
 sidebar-peek-read = Mark read
 sidebar-peek-open = Open
+# Someone else removed you from a channel.
+removed-title = Removed from { $channel }
+removed-detail = { $remover } removed you from { $channel }.
+removed-someone = Someone

@@ -2598,6 +2598,25 @@ impl MainWindow {
             self.security
                 .update(cx, |view, cx| view.set_sessions(sessions, cx));
         }
+        if let Some((id, channel, remover)) = update.removed_from.take() {
+            // As in the web app, the channel you were in closes.
+            if self.selected_channel.as_ref() == Some(&id) {
+                self.drop_channel(id, window, cx);
+            }
+            self.toasts.update(cx, |toasts, cx| {
+                toasts.push(
+                    "removed-from-channel",
+                    Notice::new(crate::t!("removed-title", channel = channel.to_string()))
+                        .description(crate::t!(
+                            "removed-detail",
+                            remover = remover.to_string(),
+                            channel = channel.to_string()
+                        ))
+                        .timeout(std::time::Duration::from_secs(8)),
+                    cx,
+                );
+            });
+        }
         if let Some(result) = update.password_changed.take() {
             self.security
                 .update(cx, |view, cx| view.password_changed(result, window, cx));

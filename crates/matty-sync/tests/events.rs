@@ -397,7 +397,7 @@ async fn channel_changes() {
         "posts stay"
     );
 
-    let (_, store, _dir) = run(vec![
+    let (seen, store, _dir) = run(vec![
         // Someone else leaving changes nothing; the user leaving removes it.
         event(WsEvent::UserRemoved {
             user_id: "u2".into(),
@@ -413,6 +413,24 @@ async fn channel_changes() {
     .await;
     assert!(sidebar::channel(store.conn(), "c1").unwrap().is_none());
     assert!(sidebar::channel(store.conn(), "dm").unwrap().is_some());
+    let removed = |seen: &[ChangeSet]| {
+        seen.iter()
+            .any(|c| matches!(c, ChangeSet::RemovedFromChannel { .. }))
+    };
+    assert!(!removed(&seen), "leaving yourself is no news");
+
+    // Removed by someone else: the app hears the channel's name and who.
+    let (seen, _, _dir) = run(vec![event(WsEvent::UserRemoved {
+        user_id: ME.into(),
+        channel_id: "c1".into(),
+        remover_id: "u2".into(),
+    })])
+    .await;
+    assert!(seen.iter().any(|c| matches!(
+        c,
+        ChangeSet::RemovedFromChannel { channel_id, name, remover_id }
+            if channel_id == "c1" && name == "c1" && remover_id == "u2"
+    )));
 }
 
 #[tokio::test]

@@ -303,6 +303,8 @@ pub struct Update {
     pub remote_image: Option<String>,
     /// The user's signed-in sessions, for Security (#964).
     pub sessions: Option<std::sync::Arc<[matty_api::models::Session]>>,
+    /// Someone else removed you from a channel: its id, its name and theirs.
+    pub removed_from: Option<(SharedString, SharedString, SharedString)>,
     /// How a password change went: `Ok`, or the server's reason.
     pub password_changed: Option<Result<(), SharedString>>,
     /// How deactivating the account went: `Ok` (sign out now), or the
@@ -3552,6 +3554,22 @@ impl Live {
                 offset,
                 page,
             } => update.gifs = Some((query.clone(), *offset, page.clone())),
+            ChangeSet::RemovedFromChannel {
+                channel_id,
+                name,
+                remover_id,
+            } => {
+                let remover = self
+                    .users
+                    .get(remover_id)
+                    .map(|user| crate::transcript::display_name_as(user, self.names))
+                    .unwrap_or_else(|| crate::t!("removed-someone").to_string());
+                update.removed_from = Some((
+                    channel_id.clone().into(),
+                    name.clone().into(),
+                    remover.into(),
+                ));
+            }
             ChangeSet::PasswordChanged => update.password_changed = Some(Ok(())),
             ChangeSet::Deactivated => update.deactivated = Some(Ok(())),
             ChangeSet::MfaSecret(secret) => update.mfa_secret = Some(secret.clone()),

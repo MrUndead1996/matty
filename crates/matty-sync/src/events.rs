@@ -191,9 +191,20 @@ pub(crate) fn apply(
         WsEvent::UserRemoved {
             user_id,
             channel_id,
-            ..
+            remover_id,
         } => {
             if me_is(&user_id) {
+                // Someone else took you out: the app says who (#958).
+                if !remover_id.is_empty()
+                    && !me_is(&remover_id)
+                    && let Some(channel) = sidebar::channel(conn, &channel_id)?
+                {
+                    dirty.direct.push(ChangeSet::RemovedFromChannel {
+                        channel_id: channel_id.clone(),
+                        name: channel.display_name,
+                        remover_id,
+                    });
+                }
                 touch_channel(conn, &channel_id, dirty)?;
                 sidebar::delete_channel(conn, &channel_id)?;
             }

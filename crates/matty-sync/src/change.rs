@@ -161,6 +161,15 @@ pub enum ChangeSet {
     /// People whose posts are on screen, each once per subscriber as they
     /// become known: from the cache at once, from the server when missing.
     Users(Arc<[User]>),
+    /// Someone else removed you from a channel, now gone from the sidebar.
+    RemovedFromChannel {
+        /// The channel.
+        channel_id: String,
+        /// The channel's display name, read before it was forgotten.
+        name: String,
+        /// Who removed you.
+        remover_id: String,
+    },
     /// An open channel as stored: name, header and purpose, with the
     /// user's membership (notification properties). Sent when it opens and
     /// when either changes.
