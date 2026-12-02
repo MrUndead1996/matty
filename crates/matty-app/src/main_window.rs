@@ -1463,6 +1463,15 @@ impl MainWindow {
                     SidebarEvent::Leave(id) => return this.leave_channel(id.clone(), window, cx),
                     SidebarEvent::PopOut(id) => return this.pop_out_channel(id.clone(), cx),
                     SidebarEvent::CopyLink(id) => return this.copy_channel_link(id, cx),
+                    SidebarEvent::AddMembers(id) => {
+                        if this.selected_channel.as_ref() != Some(id) {
+                            this.open_channel(id.clone(), window, cx);
+                        }
+                        let id = id.clone();
+                        return this
+                            .channel
+                            .update(cx, |view, cx| view.add_members_to(id, window, cx));
+                    }
                     SidebarEvent::OpenInSplit(id) => {
                         return this.open_in_split(id.clone(), window, cx);
                     }

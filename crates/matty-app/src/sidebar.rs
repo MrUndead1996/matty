@@ -632,6 +632,8 @@ pub enum SidebarEvent {
     Select(SharedString),
     /// "Copy link" from a row's menu (#754).
     CopyLink(SharedString),
+    /// "Add members" from a channel row's menu.
+    AddMembers(SharedString),
     /// "New message" from the sidebar's plus menu.
     NewMessage,
     /// "Browse channels" from the sidebar's plus menu.
@@ -974,6 +976,13 @@ impl SidebarView {
             t!("sidebar-copy-link"),
             SidebarEvent::CopyLink(row.id.clone()),
         ));
+        if !direct && row.handle.as_deref() != Some(DEFAULT_CHANNEL) {
+            items.push(emit(
+                "sidebar.row.add-members",
+                t!("sidebar-add-members"),
+                SidebarEvent::AddMembers(row.id.clone()),
+            ));
+        }
         items.push(emit(
             "sidebar.row.split",
             t!("sidebar-open-split"),

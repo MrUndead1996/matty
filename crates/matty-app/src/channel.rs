@@ -1713,6 +1713,9 @@ pub struct ChannelView {
     edit: Entity<ChannelEditView>,
     notifications: Entity<NotificationsView>,
     add_members: Entity<AddMembersView>,
+    /// A channel whose Add members dialog opens once it has loaded, for
+    /// the sidebar's row menu.
+    add_members_for: Option<SharedString>,
     leave: DialogHandle,
     /// Asks before @all, @channel or @here notifies a big channel (#960),
     /// holding the message until the answer.
@@ -2351,6 +2354,7 @@ impl ChannelView {
             edit,
             notifications,
             add_members,
+            add_members_for: None,
             leave: DialogHandle::new(false),
             channel_wide: DialogHandle::new(false),
             held_send: None,
@@ -2463,6 +2467,7 @@ impl ChannelView {
             }
         }
         self.refresh_header_menu(model.as_ref(), cx);
+        let add_members = self.add_members_for.take();
         let count = self.rows.len();
         self.list = cx.new(|cx| MessageListState::new(count, cx));
         self.unseen = 0;
@@ -2513,6 +2518,9 @@ impl ChannelView {
         self.model = model.map(Rc::new);
         self.index_profiles();
         self.apply_pending_jump(cx);
+        if let Some(id) = add_members {
+            self.add_members_to(id, window, cx);
+        }
         cx.notify();
     }
 
@@ -5102,6 +5110,21 @@ impl ChannelView {
 
     /// Opens Add members. Connected, it lists who the server says is not
     /// in the channel yet; the preview offers its people.
+    /// Opens Add members for channel `id` now, or once it has loaded.
+    pub fn add_members_to(
+        &mut self,
+        id: SharedString,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.model.as_ref().is_some_and(|model| model.id == id) {
+            self.add_members_for = None;
+            self.open_add_members(window, cx);
+        } else {
+            self.add_members_for = Some(id);
+        }
+    }
+
     pub fn open_add_members(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(model) = self.model.as_ref() else {
             return;
