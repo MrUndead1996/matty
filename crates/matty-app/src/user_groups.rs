@@ -18,7 +18,7 @@ use crate::style::{self, TypeStyleExt as _, metrics, scaled};
 use crate::t;
 use crate::ui::{
     avatar::{Avatar, AvatarSize},
-    button::{Button, ButtonVariant},
+    button::{Button, ButtonSize, ButtonVariant},
     checkbox::Checkbox,
     composer::ComposerSuggestion,
     dialog::{DialogHandle, dialog_description, dialog_title},
@@ -108,6 +108,8 @@ pub enum UserGroupsEvent {
     Open(Group),
     /// "Create group" (#1068).
     Create,
+    /// Join (`true`) or leave a custom group (#1277).
+    Membership { group_id: String, join: bool },
 }
 
 /// "User groups…" (#1063): every group `@name` mentions, or only the
@@ -183,6 +185,10 @@ impl UserGroupsView {
     fn row(&self, group: &Group, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let theme = UiTheme::read(cx).clone();
         let chosen = group.clone();
+        // Only custom groups take members from the app; the others follow
+        // the directory they were synced from.
+        let membership = (group.source == "custom").then(|| UserGroups::is_mine(cx, &group.id));
+        let group_id = group.id.clone();
         div()
             .id(gpui_kit::ElementId::Name(
                 format!("user-groups.{}", group.name).into(),
@@ -242,6 +248,43 @@ impl UserGroupsView {
                     .text_color(theme.colors.muted_foreground)
                     .child(t!("user-groups-members", count = group.member_count)),
             )
+            .when_some(membership, |row, mine| {
+                row.child(
+                    // A click on the button must not also open the group.
+                    div()
+                        .id(gpui_kit::ElementId::Name(
+                            format!("user-groups.{}.membership-cell", group.name).into(),
+                        ))
+                        .flex_shrink_0()
+                        .on_click(|_, _, cx| cx.stop_propagation())
+                        .child(
+                            Button::new(gpui_kit::ElementId::Name(
+                                format!("user-groups.{}.membership", group.name).into(),
+                            ))
+                            .variant(ButtonVariant::Outline)
+                            .size(ButtonSize::Sm)
+                            .label(if mine {
+                                t!("user-groups-leave")
+                            } else {
+                                t!("user-groups-join")
+                            })
+                            .aria_label(if mine {
+                                t!("user-groups-leave-named", name = group.display_name.clone())
+                            } else {
+                                t!("user-groups-join-named", name = group.display_name.clone())
+                            })
+                            .on_click(cx.listener(
+                                move |_, _, _, cx| {
+                                    cx.stop_propagation();
+                                    cx.emit(UserGroupsEvent::Membership {
+                                        group_id: group_id.clone(),
+                                        join: !mine,
+                                    });
+                                },
+                            )),
+                        ),
+                )
+            })
     }
 }
 

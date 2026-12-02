@@ -672,6 +672,17 @@ impl MainWindow {
                 crate::user_groups::UserGroupsEvent::Create => {
                     this.edit_group(None, Vec::new(), window, cx)
                 }
+                crate::user_groups::UserGroupsEvent::Membership { group_id, join } => {
+                    if let Some(live) = &this.live {
+                        let group_id = group_id.clone();
+                        let user_ids = vec![live.my_id().to_owned()];
+                        live.send(matty_sync::Command::ChangeGroup(if *join {
+                            matty_sync::GroupChange::AddMembers { group_id, user_ids }
+                        } else {
+                            matty_sync::GroupChange::RemoveMembers { group_id, user_ids }
+                        }));
+                    }
+                }
             },
         )
         .detach();

@@ -2982,6 +2982,11 @@ impl Live {
     }
 
     /// The server's address, for telling its links from others.
+    /// The signed-in user's id.
+    pub fn my_id(&self) -> &str {
+        &self.me.0
+    }
+
     pub fn server(&self) -> &str {
         &self.server
     }
