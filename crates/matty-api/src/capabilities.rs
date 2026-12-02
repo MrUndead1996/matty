@@ -121,6 +121,12 @@ pub struct ServerCapabilities {
     pub version: Version,
     /// Server build number.
     pub build_number: Option<String>,
+    /// When the server was built, as it words it.
+    pub build_date: Option<String>,
+    /// The commit the server was built from.
+    pub build_hash: Option<String>,
+    /// An Enterprise Edition build, licensed or not.
+    pub enterprise_ready: bool,
     /// The site name the admin set.
     pub site_name: Option<String>,
     /// AD/LDAP sign-in is on.
@@ -423,6 +429,9 @@ impl ServerCapabilities {
         Ok(Self {
             version,
             build_number: text(config, "BuildNumber").map(str::to_string),
+            build_date: text(config, "BuildDate").map(str::to_string),
+            build_hash: text(config, "BuildHash").map(str::to_string),
+            enterprise_ready: flag(config, "BuildEnterpriseReady"),
             site_name: text(config, "SiteName").map(str::to_string),
             ldap: flag(config, "EnableLdap"),
             ldap_login_label: text(config, "LdapLoginFieldName").map(str::to_string),
@@ -595,6 +604,19 @@ mod tests {
             &load("license_client_enterprise.json"),
         )
         .unwrap()
+    }
+
+    #[test]
+    fn the_build_is_read_for_about() {
+        let team = team();
+        assert_eq!(team.build_number.as_deref(), Some("13456"));
+        assert_eq!(
+            team.build_date.as_deref(),
+            Some("Mon Oct 13 12:00:00 UTC 2026")
+        );
+        assert_eq!(team.build_hash.as_deref(), Some("0123456789abcdef"));
+        assert!(!team.enterprise_ready);
+        assert!(enterprise().enterprise_ready);
     }
 
     #[test]

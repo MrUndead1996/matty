@@ -292,6 +292,7 @@ pub struct MainWindow {
     team_settings: Entity<crate::team_settings::TeamSettingsView>,
     integrations: Entity<crate::integrations::IntegrationsView>,
     file_preview: Entity<crate::file_preview::FilePreviewView>,
+    about: Entity<crate::about::AboutView>,
     team_members: Entity<crate::team_members::TeamMembersView>,
     user_groups: Entity<crate::user_groups::UserGroupsView>,
     group_editor: Entity<crate::user_groups::GroupEditorView>,
@@ -625,6 +626,7 @@ impl MainWindow {
             .detach();
         let team_settings = cx.new(|cx| crate::team_settings::TeamSettingsView::new(window, cx));
         let file_preview = cx.new(|_| crate::file_preview::FilePreviewView::new());
+        let about = cx.new(|_| crate::about::AboutView::new());
         cx.subscribe_in(&team_settings, window, Self::on_team_settings_event)
             .detach();
         let team_members = cx.new(|cx| crate::team_members::TeamMembersView::new(window, cx));
@@ -1669,6 +1671,7 @@ impl MainWindow {
             team_settings,
             integrations,
             file_preview,
+            about,
             team_members,
             user_groups,
             group_editor,
@@ -2890,6 +2893,10 @@ impl MainWindow {
         if let Some(announcement) = update.announcement.take() {
             self.announcement = announcement;
             cx.notify();
+        }
+        if let Some(about) = update.about.take() {
+            cx.set_global(about);
+            self.account.update(cx, |view, cx| view.refresh_items(cx));
         }
         if let Some(links) = update.help_links.take() {
             cx.set_global(crate::account::ServerHelp(links));
@@ -5915,6 +5922,13 @@ impl MainWindow {
                 cx,
             ))
             .child(dialog(
+                "about",
+                &self.about.read(cx).handle().clone(),
+                dialog_popup("about.popup", crate::t!("about-label"), cx).child(self.about.clone()),
+                window,
+                cx,
+            ))
+            .child(dialog(
                 "file-preview",
                 &self.file_preview.read(cx).handle().clone(),
                 dialog_popup("file-preview.popup", crate::t!("file-preview-label"), cx)
@@ -6065,6 +6079,11 @@ impl Render for MainWindow {
             .on_action(cx.listener(|this, _: &ZoomIn, _, cx| this.zoom(Some(ZOOM_STEP), cx)))
             .on_action(cx.listener(|this, _: &ZoomOut, _, cx| this.zoom(Some(-ZOOM_STEP), cx)))
             .on_action(cx.listener(|this, _: &ResetZoom, _, cx| this.zoom(None, cx)))
+            .on_action(
+                cx.listener(|this, _: &crate::about::ShowAbout, window, cx| {
+                    this.about.update(cx, |about, cx| about.open(window, cx));
+                }),
+            )
             .on_action(cx.listener(|this, _: &ShowShortcuts, window, cx| {
                 this.open_settings(settings_pages::Section::Keyboard, window, cx)
             }))

@@ -1043,7 +1043,9 @@ fn help_item(cx: &App) -> MenuItem {
         .try_global::<ServerHelp>()
         .map(|help| help.0.clone())
         .unwrap_or_default();
-    if !links.any() {
+    let about = cx.try_global::<crate::about::ServerAbout>();
+    let any_link = links.any();
+    if !any_link && about.is_none() {
         return shortcuts("account.help", t!("account-help"));
     }
     let mut items = vec![shortcuts(
@@ -1072,6 +1074,20 @@ fn help_item(cx: &App) -> MenuItem {
         if let Some(link) = link {
             items.push(MenuItem::new(id, label).on_click(move |_, _, cx| cx.open_url(&link)));
         }
+    }
+    if let Some(about) = about {
+        if any_link {
+            items.push(MenuItem::separator());
+        }
+        items.push(
+            MenuItem::new(
+                "account.help.about",
+                t!("account-help-about", site = about.site.to_string()),
+            )
+            .on_click(|_, window, cx| {
+                window.dispatch_action(Box::new(crate::about::ShowAbout), cx);
+            }),
+        );
     }
     MenuItem::submenu("account.help", t!("account-help-menu"), items)
 }

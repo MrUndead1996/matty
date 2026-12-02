@@ -423,6 +423,8 @@ pub struct Update {
     pub features: Option<crate::priority::Features>,
     /// The help pages the server links to, when the config arrived.
     pub help_links: Option<matty_api::HelpLinks>,
+    /// The server's version and build, for About.
+    pub about: Option<crate::about::ServerAbout>,
     /// The system console's announcement banner, when the config arrived:
     /// `Some(None)` once an admin turned it off.
     pub announcement: Option<Option<matty_api::capabilities::Announcement>>,
@@ -3993,6 +3995,7 @@ impl Live {
                 update.max_file_size = Some(capabilities.max_file_size);
                 update.features = Some(crate::priority::Features::of(capabilities));
                 update.help_links = Some(capabilities.help_links.clone());
+                update.about = Some(crate::about::ServerAbout::of(&self.server, capabilities));
                 update.announcement = Some(capabilities.announcement.clone());
                 self.threads_choice = Some(matches!(
                     capabilities.collapsed_threads,
