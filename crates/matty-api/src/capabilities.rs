@@ -162,6 +162,9 @@ pub struct ServerCapabilities {
     pub svgs: bool,
     /// People may make their own user groups (`EnableCustomGroups`).
     pub custom_groups: bool,
+    /// People can be invited as guests (`EnableGuestAccounts` with a
+    /// license that has `GuestAccounts`).
+    pub guest_invites: bool,
     /// Join and leave messages show for an account that never chose
     /// (`EnableJoinLeaveMessageByDefault`; on when the server is silent).
     pub join_leave_default: bool,
@@ -591,6 +594,9 @@ impl ServerCapabilities {
             link_previews: flag(config, "EnableLinkPreviews"),
             svgs: flag(config, "EnableSVGs"),
             custom_groups: flag(config, "EnableCustomGroups"),
+            guest_invites: licensed
+                && flag(license, "GuestAccounts")
+                && flag(config, "EnableGuestAccounts"),
             join_leave_default: text(config, "EnableJoinLeaveMessageByDefault") != Some("false"),
             unread_section_default: text(config, "ExperimentalGroupUnreadChannels")
                 == Some("default_on"),
@@ -882,6 +888,28 @@ mod tests {
         assert_eq!(read("false", "true"), None);
         assert_eq!(read("true", "false"), None);
         assert_eq!(team().custom_terms, None);
+    }
+
+    #[test]
+    fn guest_invites_need_the_license_feature_and_the_setting() {
+        let read = |licensed: &str, feature: &str, enabled: &str| {
+            let config = OldFormat::from([
+                ("Version".into(), serde_json::json!("10.5.0")),
+                ("EnableGuestAccounts".into(), serde_json::json!(enabled)),
+            ]);
+            let license = OldFormat::from([
+                ("IsLicensed".into(), serde_json::json!(licensed)),
+                ("GuestAccounts".into(), serde_json::json!(feature)),
+            ]);
+            ServerCapabilities::from_old_format(&config, &license)
+                .unwrap()
+                .guest_invites
+        };
+        assert!(read("true", "true", "true"));
+        assert!(!read("true", "true", "false"));
+        assert!(!read("true", "false", "true"));
+        assert!(!read("false", "true", "true"));
+        assert!(!team().guest_invites);
     }
 
     #[test]

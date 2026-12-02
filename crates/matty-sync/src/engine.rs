@@ -1098,6 +1098,9 @@ pub enum Command {
         team_id: String,
         /// The addresses.
         emails: Vec<String>,
+        /// Invite them as guests of these channels (#1275); empty invites
+        /// them as members.
+        guest_channels: Vec<String>,
     },
     /// Adds people to a channel; the counts come back in
     /// [`ChangeSet::Stats`](crate::ChangeSet::Stats).
@@ -1849,10 +1852,15 @@ impl std::fmt::Debug for Command {
                 .field("team_id", team_id)
                 .field("user_ids", user_ids)
                 .finish(),
-            Self::InviteByEmail { team_id, emails } => f
+            Self::InviteByEmail {
+                team_id,
+                emails,
+                guest_channels,
+            } => f
                 .debug_struct("InviteByEmail")
                 .field("team_id", team_id)
                 .field("emails", &emails.len())
+                .field("guest_channels", guest_channels)
                 .finish(),
             Self::AddMembers {
                 channel_id,
@@ -3244,8 +3252,16 @@ impl Engine {
                 Message::Command(Command::AddTeamMembers { team_id, user_ids }) => {
                     writes.push(Write::AddTeamMembers { team_id, user_ids });
                 }
-                Message::Command(Command::InviteByEmail { team_id, emails }) => {
-                    writes.push(Write::InviteByEmail { team_id, emails });
+                Message::Command(Command::InviteByEmail {
+                    team_id,
+                    emails,
+                    guest_channels,
+                }) => {
+                    writes.push(Write::InviteByEmail {
+                        team_id,
+                        emails,
+                        guest_channels,
+                    });
                 }
                 Message::Command(Command::AddMembers {
                     channel_id,

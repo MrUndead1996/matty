@@ -4525,6 +4525,27 @@ impl Live {
         }
     }
 
+    /// The public and private channels the user is in on `team_id`, by
+    /// name: what a guest invite can let someone into (#1275).
+    pub fn team_channels(&self, team_id: &str) -> Vec<crate::directory::GuestChannel> {
+        let mut channels: Vec<crate::directory::GuestChannel> = self
+            .sections
+            .get(team_id)
+            .into_iter()
+            .flat_map(|sections| sections.iter())
+            .flat_map(|section| section.channels.iter())
+            .filter(|channel| matches!(channel.kind.as_str(), "O" | "P"))
+            .map(|channel| crate::directory::GuestChannel {
+                id: channel.id.clone().into(),
+                name: channel.display_name.clone().into(),
+                private: channel.kind == "P",
+            })
+            .collect();
+        channels.sort_by_key(|channel| (channel.name.to_lowercase(), channel.id.clone()));
+        channels.dedup_by(|a, b| a.id == b.id);
+        channels
+    }
+
     fn shown_categories(&self) -> Option<Vec<Category>> {
         let sections = self.sections.get(self.team.as_ref()?)?;
         Some(self.categories(sections))
@@ -5331,6 +5352,33 @@ mod tests {
         expected.extend(newest.iter().cloned());
         assert_eq!(shown(&with_unread, 20, Some("d5")), expected);
         assert_eq!(shown(&dms, 10_000, None).len(), 30);
+    }
+
+    #[test]
+    fn guests_can_be_invited_to_the_teams_channels_once_each() {
+        let mut live = live();
+        let _ = live.apply(&ChangeSet::Sidebar {
+            team_id: "t".into(),
+            sections: Arc::from([
+                section("favorites", vec![channel("b", "P", 0, 0)]),
+                section(
+                    "channels",
+                    vec![
+                        channel("b", "P", 0, 0),
+                        channel("a", "O", 0, 0),
+                        channel("d", "D", 0, 0),
+                        channel("g", "G", 0, 0),
+                    ],
+                ),
+            ]),
+        });
+        let channels = live.team_channels("t");
+        let names: Vec<_> = channels
+            .iter()
+            .map(|c| (c.id.as_ref(), c.private))
+            .collect();
+        assert_eq!(names, [("a", false), ("b", true)]);
+        assert!(live.team_channels("other").is_empty());
     }
 
     #[test]

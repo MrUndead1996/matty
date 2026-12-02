@@ -1243,6 +1243,9 @@ pub enum AddMembersEvent {
     InviteToTeam {
         people: Vec<UserProfile>,
         emails: Vec<String>,
+        /// Invite the emails as guests of these channels (#1275); empty
+        /// invites them as members.
+        guest_channels: Vec<String>,
     },
     /// A user group was picked (#1069): its people, once the server says
     /// who they are, get ticked.
@@ -1252,6 +1255,14 @@ pub enum AddMembersEvent {
     InviteToTeamInstead,
 }
 
+/// A channel Invite people can let guests into (#1275).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GuestChannel {
+    pub id: SharedString,
+    pub name: SharedString,
+    pub private: bool,
+}
+
 /// What Invite people knows about the team it adds to (#962).
 #[derive(Clone, Debug, Default)]
 struct TeamInvite {
@@ -1259,6 +1270,13 @@ struct TeamInvite {
     link: Option<SharedString>,
     copied: bool,
     emails: Option<Entity<InputState>>,
+    /// The team's channels a guest can be let into (#1275); empty when
+    /// guests can't be invited.
+    channels: Vec<GuestChannel>,
+    /// Inviting guests rather than members.
+    as_guest: bool,
+    /// The channels ticked for the guests.
+    guest_channels: Vec<SharedString>,
 }
 
 /// The "Add members" dialog: a searchable, multi-select people list.
@@ -1320,6 +1338,7 @@ impl AddMembersView {
         &mut self,
         team: SharedString,
         profiles: Option<Vec<UserProfile>>,
+        channels: Vec<GuestChannel>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -1328,13 +1347,168 @@ impl AddMembersView {
         self._emails_subscription =
             Some(cx.subscribe(&emails, |_, _, _: &InputEvent, cx| cx.notify()));
         self.open(team, profiles, window, cx);
+        let features = crate::priority::Features::read(cx);
+        // Without email invitations the server refuses every address,
+        // guests' too.
+        let email_invites = features.email_invites;
+        let guest_invites = features.guest_invites && email_invites;
         self.team = Some(TeamInvite {
-            // Without email invitations the server refuses every address.
-            emails: crate::priority::Features::read(cx)
-                .email_invites
-                .then_some(emails),
+            emails: email_invites.then_some(emails),
+            channels: if guest_invites { channels } else { Vec::new() },
             ..TeamInvite::default()
         });
+    }
+
+    fn inviting_guests(&self) -> bool {
+        self.team.as_ref().is_some_and(|team| team.as_guest)
+    }
+
+    /// Switches Invite people between members and guests (#1275).
+    fn set_as_guest(&mut self, as_guest: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(team) = self.team.as_mut() else {
+            return;
+        };
+        if team.as_guest == as_guest {
+            return;
+        }
+        team.as_guest = as_guest;
+        let placeholder = if as_guest {
+            t!("invite-guest-search-channels")
+        } else {
+            t!("directory-search-people")
+        };
+        self.search.update(cx, |search, cx| {
+            search.set_value("", window, cx);
+            search.set_placeholder(placeholder, window, cx);
+        });
+        cx.notify();
+    }
+
+    /// "Invite as: Member | Guest", as the official client offers it.
+    fn invite_as(&self, as_guest: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let theme = UiTheme::read(cx).clone();
+        let view = cx.weak_entity();
+        div()
+            .flex()
+            .items_center()
+            .gap(theme.space(3.))
+            .child(
+                div()
+                    .type_style(style::UI, &theme)
+                    .text_color(theme.colors.muted_foreground)
+                    .child(t!("invite-as")),
+            )
+            .child(
+                crate::ui::toggle_group::ToggleGroup::new("invite.as")
+                    .aria_label(t!("invite-as"))
+                    .segmented(true)
+                    .value([SharedString::from(if as_guest {
+                        "guest"
+                    } else {
+                        "member"
+                    })])
+                    .item(
+                        crate::ui::toggle_group::ToggleGroupItem::new("invite.as.member", "member")
+                            .child(t!("invite-as-member")),
+                    )
+                    .item(
+                        crate::ui::toggle_group::ToggleGroupItem::new("invite.as.guest", "guest")
+                            .child(t!("invite-as-guest")),
+                    )
+                    .on_change(move |next, window, cx| {
+                        let Some(value) = next.first() else {
+                            return;
+                        };
+                        let as_guest = value.as_ref() == "guest";
+                        view.update(cx, |this, cx| this.set_as_guest(as_guest, window, cx))
+                            .ok();
+                    }),
+            )
+    }
+
+    fn toggle_guest_channel(&mut self, channel_id: SharedString, cx: &mut Context<Self>) {
+        let Some(team) = self.team.as_mut() else {
+            return;
+        };
+        match team.guest_channels.iter().position(|id| *id == channel_id) {
+            Some(index) => {
+                team.guest_channels.remove(index);
+            }
+            None => team.guest_channels.push(channel_id),
+        }
+        cx.notify();
+    }
+
+    fn guest_channel_row(
+        &self,
+        channel: &GuestChannel,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let theme = UiTheme::read(cx).clone();
+        let (id, name) = (&channel.id, &channel.name);
+        let checked = self
+            .team
+            .as_ref()
+            .is_some_and(|team| team.guest_channels.contains(id));
+        let (row_id, box_id) = (id.clone(), id.clone());
+        let box_view = cx.weak_entity();
+        div()
+            .id(gpui_kit::ElementId::Name(
+                format!("invite.guest-channel.{id}").into(),
+            ))
+            .h(scaled(&theme, metrics::ROW_HEIGHT + 8.))
+            .flex_shrink_0()
+            .px(theme.space(2.))
+            .mx(theme.space(-2.))
+            .rounded(theme.radius.md)
+            .flex()
+            .items_center()
+            .gap(theme.space(3.))
+            .cursor_pointer()
+            .hover(|style| style.bg(theme.colors.accent))
+            .on_click(
+                cx.listener(move |this, _, _, cx| this.toggle_guest_channel(row_id.clone(), cx)),
+            )
+            .child(
+                // The row toggles on a click too; a click on the box must
+                // not reach it, or the box toggles twice.
+                div()
+                    .id(gpui_kit::ElementId::Name(
+                        format!("invite.guest-channel.{id}.checkbox-cell").into(),
+                    ))
+                    .on_click(|_, _, cx| cx.stop_propagation())
+                    .child(
+                        Checkbox::new(gpui_kit::ElementId::Name(
+                            format!("invite.guest-channel.{id}.checkbox").into(),
+                        ))
+                        .checked(checked)
+                        .aria_label(name.clone())
+                        .on_change(move |_, _, cx| {
+                            box_view
+                                .update(cx, |this, cx| {
+                                    this.toggle_guest_channel(box_id.clone(), cx)
+                                })
+                                .ok();
+                        }),
+                    ),
+            )
+            .child(
+                lucide(if channel.private {
+                    LucideIcon::Lock
+                } else {
+                    LucideIcon::Hash
+                })
+                .size(scaled(&theme, 14.))
+                .text_color(theme.colors.muted_foreground),
+            )
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .type_style(style::UI, &theme)
+                    .text_color(theme.colors.foreground)
+                    .child(name.clone()),
+            )
     }
 
     /// The team's invite link, once the server answered.
@@ -1506,6 +1680,28 @@ impl AddMembersView {
 
     fn add(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let emails = self.typed_emails(cx);
+        if self.inviting_guests() {
+            let guest_channels: Vec<String> = self
+                .team
+                .as_ref()
+                .map(|team| {
+                    team.guest_channels
+                        .iter()
+                        .map(|id| id.to_string())
+                        .collect()
+                })
+                .unwrap_or_default();
+            if emails.is_empty() || guest_channels.is_empty() {
+                return;
+            }
+            self.handle.close(window, cx);
+            cx.emit(AddMembersEvent::InviteToTeam {
+                people: Vec::new(),
+                emails,
+                guest_channels,
+            });
+            return;
+        }
         if self.selected.is_empty() && emails.is_empty() {
             return;
         }
@@ -1517,7 +1713,11 @@ impl AddMembersView {
             .collect();
         self.handle.close(window, cx);
         if self.team.is_some() {
-            cx.emit(AddMembersEvent::InviteToTeam { people, emails });
+            cx.emit(AddMembersEvent::InviteToTeam {
+                people,
+                emails,
+                guest_channels: Vec::new(),
+            });
         } else {
             cx.emit(AddMembersEvent::Add(people));
         }
@@ -1622,25 +1822,46 @@ impl Render for AddMembersView {
             .iter()
             .map(|group| self.group_row(group, cx).into_any_element())
             .collect();
-        let rows: Vec<_> = self
-            .profiles
-            .iter()
-            .filter(|profile| {
-                query.is_empty()
-                    || profile.display_name.to_lowercase().contains(&query)
-                    || profile.username.to_lowercase().contains(&query)
-            })
-            .map(|profile| self.row(profile, cx).into_any_element())
-            .collect();
-        let emails = self.typed_emails(cx).len();
-        let count = self.selected.len();
+        let as_guest = self.inviting_guests();
         let team = self.team.clone();
-        let add_label = if team.is_some() {
+        let rows: Vec<_> = if as_guest {
+            team.iter()
+                .flat_map(|team| team.channels.iter())
+                .filter(|channel| query.is_empty() || channel.name.to_lowercase().contains(&query))
+                .map(|channel| self.guest_channel_row(channel, cx).into_any_element())
+                .collect()
+        } else {
+            self.profiles
+                .iter()
+                .filter(|profile| {
+                    query.is_empty()
+                        || profile.display_name.to_lowercase().contains(&query)
+                        || profile.username.to_lowercase().contains(&query)
+                })
+                .map(|profile| self.row(profile, cx).into_any_element())
+                .collect()
+        };
+        let emails = self.typed_emails(cx).len();
+        let guest_channels = team.as_ref().map_or(0, |team| team.guest_channels.len());
+        let count = if as_guest { 0 } else { self.selected.len() };
+        let can_send = if as_guest {
+            emails > 0 && guest_channels > 0
+        } else {
+            count + emails > 0
+        };
+        let add_label = if as_guest {
+            t!("invite-guest-send", count = emails)
+        } else if team.is_some() {
             t!("invite-send", count = count + emails)
         } else {
             t!("add-members-add", count = count)
         };
-        let (title, description) = if team.is_some() {
+        let (title, description) = if as_guest {
+            (
+                t!("invite-title", team = self.channel.to_string()),
+                t!("invite-guest-description"),
+            )
+        } else if team.is_some() {
             (
                 t!("invite-title", team = self.channel.to_string()),
                 t!("invite-description", team = self.channel.to_string()),
@@ -1666,7 +1887,15 @@ impl Render for AddMembersView {
                     .child(dialog_title("add-members.title", cx).child(title))
                     .child(dialog_description("add-members.description", cx).child(description)),
             )
-            .child(Input::new(&self.search).aria_label(t!("directory-search-people")))
+            .when(
+                team.as_ref().is_some_and(|team| !team.channels.is_empty()),
+                |dialog| dialog.child(self.invite_as(as_guest, cx)),
+            )
+            .child(Input::new(&self.search).aria_label(if as_guest {
+                t!("invite-guest-search-channels")
+            } else {
+                t!("directory-search-people")
+            }))
             .child(
                 div()
                     .id("add-members.list")
@@ -1686,6 +1915,10 @@ impl Render for AddMembersView {
                                 .text_color(theme.colors.muted_foreground)
                                 .child(if self.loading {
                                     t!("add-members-loading")
+                                } else if as_guest && query.is_empty() {
+                                    t!("invite-guest-no-channels")
+                                } else if as_guest {
+                                    t!("invite-guest-no-channel-matches", query = query.to_string())
                                 } else if query.is_empty() && team.is_some() {
                                     t!("invite-everyone-here")
                                 } else if query.is_empty() {
@@ -1723,8 +1956,16 @@ impl Render for AddMembersView {
                 |dialog, emails| {
                     dialog.child(
                         Field::new("invite.emails", &emails)
-                            .label(t!("invite-emails-label"))
-                            .description(t!("invite-emails-hint")),
+                            .label(if as_guest {
+                                t!("invite-guest-emails-label")
+                            } else {
+                                t!("invite-emails-label")
+                            })
+                            .description(if as_guest {
+                                t!("invite-guest-emails-hint")
+                            } else {
+                                t!("invite-emails-hint")
+                            }),
                     )
                 },
             )
@@ -1734,7 +1975,8 @@ impl Render for AddMembersView {
                     .justify_end()
                     .gap(theme.space(2.))
                     .when_some(
-                        team.and_then(|team| team.link.map(|_| team.copied)),
+                        team.filter(|team| !team.as_guest)
+                            .and_then(|team| team.link.map(|_| team.copied)),
                         |row, copied| {
                             row.child(
                                 div().flex_1().flex().justify_start().child(
@@ -1763,7 +2005,7 @@ impl Render for AddMembersView {
                     .child(
                         Button::new("add-members.add")
                             .variant(ButtonVariant::Default)
-                            .disabled(count + emails == 0)
+                            .disabled(!can_send)
                             .label(add_label)
                             .on_click(cx.listener(|this, _, window, cx| this.add(window, cx))),
                     ),

@@ -471,9 +471,15 @@ impl MainWindow {
         cx: &mut Context<Self>,
     ) {
         let people = crate::preview::enabled().then(crate::preview::profiles);
+        let channels = self
+            .live
+            .as_ref()
+            .map(|live| live.team_channels(&id))
+            .unwrap_or_default();
         self.inviting_team = Some(id.clone());
-        self.team_invite_view
-            .update(cx, |view, cx| view.open_for_team(name, people, window, cx));
+        self.team_invite_view.update(cx, |view, cx| {
+            view.open_for_team(name, people, channels, window, cx)
+        });
         if let Some(live) = &self.live {
             live.send(matty_sync::Command::TeamNonMembers {
                 team_id: id.to_string(),
@@ -488,7 +494,12 @@ impl MainWindow {
         _: &mut Window,
         _: &mut Context<Self>,
     ) {
-        let crate::directory::AddMembersEvent::InviteToTeam { people, emails } = event else {
+        let crate::directory::AddMembersEvent::InviteToTeam {
+            people,
+            emails,
+            guest_channels,
+        } = event
+        else {
             return;
         };
         let (Some(live), Some(team_id)) = (&self.live, self.inviting_team.take()) else {
@@ -507,6 +518,7 @@ impl MainWindow {
             live.send(matty_sync::Command::InviteByEmail {
                 team_id: team_id.to_string(),
                 emails: emails.clone(),
+                guest_channels: guest_channels.clone(),
             });
         }
     }

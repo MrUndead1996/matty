@@ -151,6 +151,22 @@ impl Client {
             .map(|_| ())
     }
 
+    /// `POST teams/{team_id}/invite-guests/email`: emails each address an
+    /// invite to join as a guest of `channels` (at least one).
+    pub async fn invite_guests_by_email(
+        &self,
+        team_id: &str,
+        emails: &[String],
+        channels: &[String],
+    ) -> Result<(), ApiError> {
+        self.post::<_, Value>(
+            &format!("teams/{team_id}/invite-guests/email"),
+            &serde_json::json!({ "emails": emails, "channels": channels, "message": "" }),
+        )
+        .await
+        .map(|_| ())
+    }
+
     /// `POST teams/members/invite?invite_id=`: joins the team an invite
     /// link names, open or not.
     pub async fn join_team_by_invite(&self, invite_id: &str) -> Result<TeamMember, ApiError> {
