@@ -178,6 +178,15 @@ pub(crate) enum Write {
     ContentFlagging {
         team_id: String,
     },
+    RevealPost {
+        post_id: String,
+    },
+    BurnPost {
+        post_id: String,
+    },
+    ForgetPost {
+        post_id: String,
+    },
     FlagPost {
         post_id: String,
         reason: String,
@@ -425,6 +434,9 @@ impl Write {
             Self::CommonTeams { .. } => "find teams for the group message",
             Self::ProfileAttributes { .. } => "load profile attributes",
             Self::ContentFlagging { .. } => "check message reporting",
+            Self::RevealPost { .. } => "reveal the message",
+            Self::BurnPost { .. } => "delete the message",
+            Self::ForgetPost { .. } => "remove the burned message",
             Self::FlagPost { .. } => "report the message",
             Self::Roles { .. } => "load roles",
             Self::TeamRoles => "load team roles",
@@ -583,6 +595,9 @@ impl Write {
             Self::GroupMembers { group_id } => group_id.clone(),
             Self::ProfileAttributes { user_id } => user_id.clone(),
             Self::ContentFlagging { team_id } => team_id.clone(),
+            Self::RevealPost { post_id }
+            | Self::BurnPost { post_id }
+            | Self::ForgetPost { post_id } => post_id.clone(),
             Self::FlagPost { post_id, .. } => post_id.clone(),
             Self::ChangeGroup(change) => change.group_id().unwrap_or_default().to_owned(),
             Self::Integrations { team_id } => team_id.clone(),
@@ -1263,6 +1278,16 @@ pub(crate) async fn run(
                     config,
                 }]))
             }
+            Write::RevealPost { post_id } => Some(Loaded::Edited(Box::new(
+                client.reveal_post(&post_id).await?,
+            ))),
+            Write::BurnPost { post_id } => {
+                client.burn_post(&post_id).await?;
+                Some(Loaded::Deleted { post_id })
+            }
+            // Its time ran out: the server leaves it out from now on, so
+            // the copy here goes too.
+            Write::ForgetPost { post_id } => Some(Loaded::Deleted { post_id }),
             Write::FlagPost {
                 post_id,
                 reason,

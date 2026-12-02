@@ -586,6 +586,8 @@ pub enum RightPaneEvent {
     OpenLink(SharedString),
     /// Open a post the client can't draw in the browser.
     OpenInBrowser(SharedString),
+    /// Reveal, burn now, or drop a burn-on-read post.
+    Burn(crate::burn::BurnRequest),
     /// View profile on a member's profile card; the window shows it here.
     ViewProfile(UserProfile),
     /// A profile card opened: load the person's custom attributes.
@@ -648,6 +650,8 @@ pub struct RightPaneView {
     /// `style::composer_cap` as of the last render.
     composer_cap: gpui_kit::Pixels,
     content: Option<RightPaneContent>,
+    /// Redraws revealed burn-on-read posts' countdowns.
+    burn_ticker: crate::burn::Ticker,
     list: Entity<MessageListState>,
     composer: Entity<ComposerState>,
     focus: FocusHandle,
@@ -952,6 +956,17 @@ impl PostHost for RightPaneView {
 
     fn open_in_browser(&mut self, post: SharedString, cx: &mut Context<Self>) {
         cx.emit(RightPaneEvent::OpenInBrowser(post));
+    }
+
+    fn reveal_post(&mut self, id: SharedString, cx: &mut Context<Self>) {
+        cx.emit(RightPaneEvent::Burn(crate::burn::BurnRequest::Reveal(id)));
+    }
+
+    fn burn_post_now(&mut self, post: SharedString, mine: bool, cx: &mut Context<Self>) {
+        cx.emit(RightPaneEvent::Burn(crate::burn::BurnRequest::Now {
+            post,
+            mine,
+        }));
     }
 
     fn open_post_image(
@@ -1295,6 +1310,7 @@ impl RightPaneView {
         ];
         Self {
             chrome: Default::default(),
+            burn_ticker: Default::default(),
             expanded: false,
             composer_cap: px(320.),
             content: None,
@@ -1664,6 +1680,7 @@ impl RightPaneView {
             &[std::slice::from_ref(&thread.root), &thread.replies[..]].concat(),
         );
         let reply = Post {
+            burn: None,
             webhook: None,
             tag: None,
             author_status: None,
@@ -2422,6 +2439,30 @@ impl RightPaneView {
     pub fn manage_members(&mut self, id: SharedString, cx: &mut Context<Self>) {
         self.managing_members = Some(id);
         cx.notify();
+    }
+
+    fn revealed_burns(&self) -> Vec<(SharedString, i64)> {
+        match &self.content {
+            Some(RightPaneContent::Thread(thread)) => {
+                crate::burn::revealed(std::iter::once(&thread.root).chain(&thread.replies))
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    fn watch_burns(&mut self, cx: &mut Context<Self>) {
+        let counting = self.revealed_burns();
+        self.burn_ticker.watch(
+            &counting,
+            cx,
+            |this| &mut this.burn_ticker,
+            Self::revealed_burns,
+            |this, cx| {
+                this.list.update(cx, |list, cx| list.remeasure(cx));
+                cx.notify();
+            },
+            |_, id, cx| cx.emit(RightPaneEvent::Burn(crate::burn::BurnRequest::Expired(id))),
+        );
     }
 
     pub fn set_content(&mut self, content: Option<RightPaneContent>, cx: &mut Context<Self>) {
@@ -5575,6 +5616,7 @@ impl RightPaneView {
 impl Render for RightPaneView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.composer_cap = style::composer_cap(window);
+        self.watch_burns(cx);
         if self.focus_reply && matches!(self.content, Some(RightPaneContent::Thread(_))) {
             self.focus_reply = false;
             self.composer
@@ -5866,6 +5908,7 @@ mod tests {
 
     fn post(id: &str) -> Post {
         Post {
+            burn: None,
             webhook: None,
             tag: None,
             author_status: None,

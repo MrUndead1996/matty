@@ -435,6 +435,10 @@ pub struct MainWindow {
     /// "Quarantine for Review": a reason and a comment for the content
     /// reviewers.
     flag: Entity<crate::flag::FlagView>,
+    /// "Delete Message Now?" for a burn-on-read post, and which post and
+    /// whether it is the user's own.
+    burn_dialog: DialogHandle,
+    burning: std::rc::Rc<std::cell::RefCell<Option<(SharedString, bool)>>>,
     /// "Move thread to …?", for the post and the channel the switcher
     /// picked, with that channel's name and whether access changes.
     move_thread_dialog: DialogHandle,
@@ -1436,6 +1440,7 @@ impl MainWindow {
                 ChannelEvent::Forward(post) => this.start_forward(post.clone(), window, cx),
                 ChannelEvent::MoveThread(post) => this.start_move_thread(post.clone(), window, cx),
                 ChannelEvent::Flag(target) => this.start_flag(target.clone(), window, cx),
+                ChannelEvent::Burn(request) => this.burn_request(request, window, cx),
             },
         )
         .detach();
@@ -1780,6 +1785,8 @@ impl MainWindow {
             link_join: DialogHandle::new(false),
             forward,
             flag,
+            burn_dialog: DialogHandle::new(false),
+            burning: Default::default(),
             move_thread_dialog: DialogHandle::new(false),
             terms: None,
             moving: Default::default(),
@@ -2460,6 +2467,77 @@ impl MainWindow {
                 cx,
             );
         });
+    }
+
+    /// Reveals a burn-on-read post, asks before burning one now, or drops
+    /// one whose time ran out.
+    fn burn_request(
+        &mut self,
+        request: &crate::burn::BurnRequest,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use crate::burn::BurnRequest;
+        match request {
+            BurnRequest::Reveal(post) => match &self.live {
+                Some(live) => live.send(matty_sync::Command::RevealPost {
+                    post_id: post.to_string(),
+                }),
+                None => self.push_error(crate::t!("burn-reveal-offline").to_string(), cx),
+            },
+            BurnRequest::Now { post, mine } => {
+                *self.burning.borrow_mut() = Some((post.clone(), *mine));
+                let handle = self.burn_dialog.clone();
+                window.on_next_frame(move |window, cx| handle.open(window, cx));
+                cx.notify();
+            }
+            BurnRequest::Expired(post) => {
+                if let Some(live) = &self.live {
+                    live.send(matty_sync::Command::ForgetPost {
+                        post_id: post.to_string(),
+                    });
+                }
+            }
+        }
+    }
+
+    fn burn_dialog(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let mine = self
+            .burning
+            .borrow()
+            .as_ref()
+            .is_some_and(|(_, mine)| *mine);
+        let burning = self.burning.clone();
+        let main = cx.entity().downgrade();
+        crate::ui::alert_dialog::alert_dialog(
+            "burn.dialog",
+            &self.burn_dialog,
+            settings_pages::confirm_popup(
+                "burn",
+                crate::t!("burn-confirm-title"),
+                if mine {
+                    crate::t!("burn-confirm-sender")
+                } else {
+                    crate::t!("burn-confirm-receiver")
+                },
+                crate::t!("burn-confirm"),
+                cx,
+            ),
+            window,
+            cx,
+        )
+        .on_ok(move |_, _, cx| {
+            if let Some((post, _)) = burning.borrow_mut().take() {
+                main.update(cx, |this, cx| match &this.live {
+                    Some(live) => live.send(matty_sync::Command::BurnPost {
+                        post_id: post.to_string(),
+                    }),
+                    None => this.say_offline("delete the message", cx),
+                })
+                .ok();
+            }
+            true
+        })
     }
 
     fn move_thread_dialog(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -4306,6 +4384,7 @@ impl MainWindow {
             }
             RightPaneEvent::OpenLink(url) => self.open_message_link(url.clone(), window, cx),
             RightPaneEvent::OpenInBrowser(post) => self.open_in_browser(post, cx),
+            RightPaneEvent::Burn(request) => self.burn_request(request, window, cx),
             RightPaneEvent::OpenPinned => self.show_pinned(cx),
             RightPaneEvent::OpenEditHistory(post) => self.show_edit_history(post, cx),
             RightPaneEvent::RestoreVersion { post, text } => {
@@ -6590,6 +6669,7 @@ impl Render for MainWindow {
             .child(self.link_join_dialog(window, cx))
             .child(self.forward_dialog(window, cx))
             .child(self.flag_dialog(window, cx))
+            .child(self.burn_dialog(window, cx))
             .child(self.move_thread_dialog(window, cx))
             .child(self.interactive_dialog.clone())
             .child(switcher_element)

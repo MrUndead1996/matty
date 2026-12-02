@@ -101,6 +101,11 @@ pub(crate) trait PostHost: Sized + 'static {
         window: &mut Window,
         cx: &mut Context<Self>,
     );
+    /// Reveals a burn-on-read post, which starts its countdown.
+    fn reveal_post(&mut self, id: SharedString, cx: &mut Context<Self>);
+    /// Asks to burn a burn-on-read post now: for the reader, or for
+    /// everyone when `mine`.
+    fn burn_post_now(&mut self, id: SharedString, mine: bool, cx: &mut Context<Self>);
     /// Opens a post the client can't draw in the browser.
     fn open_in_browser(&mut self, post: SharedString, cx: &mut Context<Self>);
     /// Opens the image viewer at a post's `index`th file image.
@@ -309,6 +314,23 @@ pub(crate) fn post_message<H: PostHost>(
     for marker in post_markers(post, &theme) {
         row = row.header_child(marker);
     }
+    if let Some(burn) = post.burn {
+        let (burn_view, burn_id) = (view.clone(), id.clone());
+        let mine = burn == crate::channel::Burn::Mine;
+        if let Some(chip) = crate::burn::chip(
+            element_id::<H>(&id, "burn-chip"),
+            burn,
+            crate::channel::now_ms(),
+            move |_, cx| {
+                with(&burn_view, cx, |this, cx| {
+                    this.burn_post_now(burn_id.clone(), mine, cx)
+                })
+            },
+            cx,
+        ) {
+            row = row.header_child(chip);
+        }
+    }
     if post.edited && !edited_in_text(post, cx) && parts.editor.is_none() {
         let (history, history_id) = (view.clone(), id.clone());
         row = row.header_child(crate::channel::edited_marker(
@@ -513,6 +535,17 @@ fn body<H: PostHost>(
     }
     if let PostKind::Unsupported(_) = &post.kind {
         return unsupported_card(view, id, cx).into_any_element();
+    }
+    if post.burn == Some(crate::channel::Burn::Concealed) {
+        let (view, reveal) = (view.clone(), id.clone());
+        return crate::burn::concealed(
+            element_id::<H>(id, "burn"),
+            element_id::<H>(id, "reveal"),
+            &post.author,
+            crate::priority::Features::read(cx).burn_on_read,
+            move |_, cx| with(&view, cx, |this, cx| this.reveal_post(reveal.clone(), cx)),
+            cx,
+        );
     }
     let link_view = view.clone();
     let (menu_view, menu_id) = (view.clone(), id.clone());

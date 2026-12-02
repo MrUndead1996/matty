@@ -734,6 +734,20 @@ pub struct Post {
     /// The author's custom status, whose emoji follows their name as in
     /// Mattermost.
     pub author_status: Option<crate::custom_status::StatusLine>,
+    /// A burn-on-read message (licensed servers): hidden until the reader
+    /// reveals it, then gone once its time runs out.
+    pub burn: Option<Burn>,
+}
+
+/// Where a burn-on-read message stands for the viewer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Burn {
+    /// Not revealed yet: its words stay hidden.
+    Concealed,
+    /// Revealed: it burns for the viewer at this time, in milliseconds.
+    Revealed { expire_at: i64 },
+    /// The viewer sent it.
+    Mine,
 }
 
 /// When "Remind me" brings a post back, as the webapp offers it.
@@ -1524,6 +1538,8 @@ pub enum ChannelEvent {
     /// "Open in browser" on a post Matty cannot draw: the window opens its
     /// permalink (#104).
     OpenInBrowser(SharedString),
+    /// Reveal, burn now, or drop a burn-on-read post.
+    Burn(crate::burn::BurnRequest),
     /// The transcript showed its top row and wants an older page; sync
     /// answers with `prepend_posts` and `set_history`. Fired once per page:
     /// the view marks itself loading until one of those arrives.
@@ -1800,6 +1816,8 @@ pub struct ChannelView {
     model: Option<Rc<ChannelModel>>,
     rows: Rc<Vec<Row>>,
     list: Entity<MessageListState>,
+    /// Redraws revealed burn-on-read posts' countdowns.
+    burn_ticker: crate::burn::Ticker,
     /// The messages, drawn as a view of their own so that typing, which
     /// redraws the composer and this view, does not lay them out again.
     /// Made at the first render, when this view's entity exists.
@@ -2072,6 +2090,17 @@ impl PostHost for ChannelView {
 
     fn open_in_browser(&mut self, post: SharedString, cx: &mut Context<Self>) {
         cx.emit(ChannelEvent::OpenInBrowser(post));
+    }
+
+    fn reveal_post(&mut self, id: SharedString, cx: &mut Context<Self>) {
+        cx.emit(ChannelEvent::Burn(crate::burn::BurnRequest::Reveal(id)));
+    }
+
+    fn burn_post_now(&mut self, post: SharedString, mine: bool, cx: &mut Context<Self>) {
+        cx.emit(ChannelEvent::Burn(crate::burn::BurnRequest::Now {
+            post,
+            mine,
+        }));
     }
 
     fn open_post_image(
@@ -2466,6 +2495,7 @@ impl ChannelView {
         ];
         let mut this = Self {
             chrome: Default::default(),
+            burn_ticker: Default::default(),
             model: None,
             rows: Rc::new(rows),
             list,
@@ -2638,6 +2668,7 @@ impl ChannelView {
             self.slash.reset();
         }
         self.model = model.map(Rc::new);
+        self.watch_burns(cx);
         self.index_profiles();
         self.apply_pending_jump(cx);
         if let Some(id) = add_members {
@@ -2844,6 +2875,52 @@ impl ChannelView {
             cx.emit(ChannelEvent::Offline(action));
         }
         self.offline
+    }
+
+    fn revealed_burns(&self) -> Vec<(SharedString, i64)> {
+        self.model
+            .as_ref()
+            .map(|model| crate::burn::revealed(&model.posts))
+            .unwrap_or_default()
+    }
+
+    /// Redraws the rows that count down: the list keeps each row's last
+    /// drawing until it is remeasured.
+    fn redraw_burns(&mut self, cx: &mut Context<Self>) {
+        let Some(model) = self.model.as_ref() else {
+            return;
+        };
+        let rows: Vec<usize> = self
+            .rows
+            .iter()
+            .enumerate()
+            .filter_map(|(at, row)| match row {
+                Row::Post(index) => model
+                    .posts
+                    .get(*index)
+                    .is_some_and(|post| matches!(post.burn, Some(Burn::Revealed { .. })))
+                    .then_some(at),
+                _ => None,
+            })
+            .collect();
+        self.list.update(cx, |list, cx| {
+            for row in rows {
+                list.remeasure_items(row..row + 1, cx);
+            }
+        });
+        cx.notify();
+    }
+
+    fn watch_burns(&mut self, cx: &mut Context<Self>) {
+        let counting = self.revealed_burns();
+        self.burn_ticker.watch(
+            &counting,
+            cx,
+            |this| &mut this.burn_ticker,
+            Self::revealed_burns,
+            Self::redraw_burns,
+            |_, id, cx| cx.emit(ChannelEvent::Burn(crate::burn::BurnRequest::Expired(id))),
+        );
     }
 
     /// The post `id` in the model.
@@ -3213,7 +3290,11 @@ impl ChannelView {
     /// Replaces a post the server changed (edit, reaction, pin) in place.
     pub fn update_post(&mut self, post: Post, cx: &mut Context<Self>) {
         let id = post.id.clone();
+        let counting = matches!(post.burn, Some(Burn::Revealed { .. }));
         self.mutate_post(&id, |current| *current = post, cx);
+        if counting {
+            self.watch_burns(cx);
+        }
     }
 
     /// Removes a post the server deleted. Only its rows leave the list, so
@@ -4070,6 +4151,7 @@ impl ChannelView {
         self.pending_seq += 1;
         let last = model.posts.last();
         let post = Post {
+            burn: None,
             webhook: None,
             tag: None,
             author_status: None,
@@ -8448,6 +8530,7 @@ mod tests {
 
     fn post(id: &str, day: &str) -> Post {
         Post {
+            burn: None,
             webhook: None,
             tag: None,
             author_status: None,

@@ -277,6 +277,10 @@ pub struct ServerCapabilities {
     /// Profiles show the custom attributes an admin defined (an
     /// Enterprise license, as the official client decides).
     pub profile_attributes: bool,
+    /// Burn-on-read messages are on (the `BurnOnRead` feature flag,
+    /// `EnableBurnOnRead` and an Enterprise Advanced license): how long a
+    /// revealed one lasts, in seconds.
+    pub burn_on_read: Option<u32>,
     /// People may report messages for review (content flagging: the
     /// `ContentFlagging` feature flag and an Enterprise Advanced license);
     /// each team turns it on or off.
@@ -661,6 +665,15 @@ impl ServerCapabilities {
             }),
             sign_in_title: named(config, "CustomDescriptionText"),
             hide_guest_tags: flag(config, "HideGuestTags"),
+            burn_on_read: (licensed
+                && flag(config, "FeatureFlagBurnOnRead")
+                && flag(config, "EnableBurnOnRead")
+                && matches!(text(license, "SkuShortName"), Some("advanced" | "entry")))
+            .then(|| {
+                text(config, "BurnOnReadDurationSeconds")
+                    .and_then(|seconds| seconds.parse().ok())
+                    .unwrap_or(600)
+            }),
             content_flagging: licensed
                 && flag(config, "FeatureFlagContentFlagging")
                 && matches!(text(license, "SkuShortName"), Some("advanced" | "entry")),
@@ -774,6 +787,29 @@ mod tests {
         assert!(read("advanced", "true") && read("entry", "true"));
         assert!(!read("advanced", "false") && !read("enterprise", "true"));
         assert!(!team().content_flagging);
+    }
+
+    #[test]
+    fn burn_on_read_needs_the_flag_the_setting_and_enterprise_advanced() {
+        let read = |sku: &str, enabled: &str| {
+            let config = OldFormat::from([
+                ("Version".into(), serde_json::json!("11.2.0")),
+                ("FeatureFlagBurnOnRead".into(), serde_json::json!("true")),
+                ("EnableBurnOnRead".into(), serde_json::json!(enabled)),
+                ("BurnOnReadDurationSeconds".into(), serde_json::json!("300")),
+            ]);
+            let license = OldFormat::from([
+                ("IsLicensed".into(), serde_json::json!("true")),
+                ("SkuShortName".into(), serde_json::json!(sku)),
+            ]);
+            ServerCapabilities::from_old_format(&config, &license)
+                .unwrap()
+                .burn_on_read
+        };
+        assert_eq!(read("advanced", "true"), Some(300));
+        assert_eq!(read("advanced", "false"), None);
+        assert_eq!(read("professional", "true"), None);
+        assert_eq!(team().burn_on_read, None);
     }
 
     #[test]

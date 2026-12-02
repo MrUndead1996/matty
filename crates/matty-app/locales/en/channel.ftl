@@ -284,3 +284,22 @@ file-preview-cut = The first { $lines } lines. The downloaded file has the rest.
 file-preview-reveal = Show in folder
 file-preview-close = Close
 chan-add-mentioned = Would you like to [add them to the channel]({ $link })? They will have access to all message history.
+
+## Burn-on-read messages (burn.rs)
+burn-concealed-title = Burn-on-read message
+burn-concealed-subtitle = Message will be deleted { $time } after you view it
+burn-concealed-aria = Burn-on-read message from { $author }. Click to reveal content.
+burn-view-message = View message
+burn-less-than-a-minute = less than 1 min
+burn-minutes = { $count ->
+    [one] { $count } min
+   *[other] { $count } mins
+}
+burn-deletes-in = Deletes in { $time }
+burn-delete-now-hint = Click here to delete immediately
+burn-sender-delete = Click to delete message for everyone
+burn-confirm-title = Delete Message Now?
+burn-confirm-receiver = This message will be permanently deleted for you right away and can't be undone.
+burn-confirm-sender = This message will be permanently deleted for all recipients right away. This action can't be undone. Are you sure you want to delete this message?
+burn-confirm = Delete Now
+burn-reveal-offline = Couldn't reveal the message. Try again once you're connected.

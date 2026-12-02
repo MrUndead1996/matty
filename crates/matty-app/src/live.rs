@@ -6294,6 +6294,7 @@ mod tests {
 
     fn shown(id: &str, body: &str) -> Post {
         Post {
+            burn: None,
             webhook: None,
             tag: None,
             author_status: None,

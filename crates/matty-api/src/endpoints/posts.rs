@@ -578,6 +578,20 @@ impl Client {
         self.put(&format!("posts/{post_id}/patch"), patch).await
     }
 
+    /// `GET posts/{post_id}/reveal`: a burn-on-read post's words for the
+    /// reader, with when it burns for them; starts their countdown.
+    pub async fn reveal_post(&self, post_id: &str) -> Result<Post, ApiError> {
+        self.get(&format!("posts/{post_id}/reveal")).await
+    }
+
+    /// `DELETE posts/{post_id}/burn`: burns a burn-on-read post now, for
+    /// the reader, or for everyone when the author asks.
+    pub async fn burn_post(&self, post_id: &str) -> Result<(), ApiError> {
+        self.delete::<Value>(&format!("posts/{post_id}/burn"))
+            .await
+            .map(|_| ())
+    }
+
     /// `DELETE posts/{post_id}`.
     pub async fn delete_post(&self, post_id: &str) -> Result<(), ApiError> {
         self.delete::<Value>(&format!("posts/{post_id}"))

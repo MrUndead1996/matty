@@ -12,10 +12,13 @@ use matty_notify::MentionKeys;
 
 use crate::attachments::PostFile;
 use crate::channel::{
-    ChannelModel, DEFAULT_MAX_POST_SIZE, Post, PostKind, PostReaction, PostStatus,
+    Burn, ChannelModel, DEFAULT_MAX_POST_SIZE, Post, PostKind, PostReaction, PostStatus,
 };
 use crate::settings::NameFormat;
 use crate::sidebar::ChannelRow;
+
+/// A burn-on-read post's type.
+const BURN_ON_READ: &str = "burn_on_read";
 
 /// Posts by one person within this many milliseconds share a header.
 const GROUP_MS: i64 = 5 * 60 * 1000;
@@ -332,7 +335,18 @@ fn display_post(
         (Some(user), None) => display_name_as(user, viewer.names),
         (None, None) => "Someone".into(),
     };
-    let kind = if is_regular(&post.kind) || ephemeral {
+    let burn = (post.kind == BURN_ON_READ).then(|| {
+        if post.user_id == viewer.user_id {
+            Burn::Mine
+        } else if post.metadata.expire_at > 0 {
+            Burn::Revealed {
+                expire_at: post.metadata.expire_at,
+            }
+        } else {
+            Burn::Concealed
+        }
+    });
+    let kind = if is_regular(&post.kind) || ephemeral || burn.is_some() {
         PostKind::Regular
     } else if is_system(&post.kind) {
         PostKind::System { activity: false }
@@ -355,6 +369,7 @@ fn display_post(
         _ => post.message.clone().into(),
     };
     Post {
+        burn,
         author_status: known
             .filter(|_| !from_system && webhook_name(post).is_none())
             .and_then(crate::custom_status::StatusLine::of),
@@ -462,6 +477,7 @@ fn system_post(
     (time, day, date): (u16, SharedString, SharedString),
 ) -> Post {
     Post {
+        burn: None,
         webhook: None,
         tag: None,
         author_status: None,

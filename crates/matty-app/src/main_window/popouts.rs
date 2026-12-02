@@ -127,6 +127,7 @@ impl MainWindow {
                 });
             }
             Ask::MoveThread(post) => self.start_move_thread(post, window, cx),
+            Ask::Burn(request) => self.burn_request(&request, window, cx),
             Ask::Leave(channel) => self.leave_channel(channel, window, cx),
             Ask::Archive(channel) => self.archive_channel(channel, window, cx),
             Ask::Offline(action) => self.say_offline(action, cx),

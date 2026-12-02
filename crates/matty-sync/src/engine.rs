@@ -1144,6 +1144,24 @@ pub enum Command {
         /// The team.
         team_id: String,
     },
+    /// Reveals a burn-on-read post for the reader, which starts its
+    /// countdown; the post comes back with its words.
+    RevealPost {
+        /// The post.
+        post_id: String,
+    },
+    /// Burns a burn-on-read post now: for the reader, or for everyone
+    /// when the author asks.
+    BurnPost {
+        /// The post.
+        post_id: String,
+    },
+    /// Drops a burn-on-read post whose time ran out from the local copy;
+    /// the server already leaves it out.
+    ForgetPost {
+        /// The post.
+        post_id: String,
+    },
     /// Reports `post_id` to the team's content reviewers.
     FlagPost {
         /// The message.
@@ -1695,6 +1713,18 @@ impl std::fmt::Debug for Command {
             Self::ProfileAttributes { user_id } => f
                 .debug_struct("ProfileAttributes")
                 .field("user_id", user_id)
+                .finish(),
+            Self::RevealPost { post_id } => f
+                .debug_struct("RevealPost")
+                .field("post_id", post_id)
+                .finish(),
+            Self::BurnPost { post_id } => f
+                .debug_struct("BurnPost")
+                .field("post_id", post_id)
+                .finish(),
+            Self::ForgetPost { post_id } => f
+                .debug_struct("ForgetPost")
+                .field("post_id", post_id)
                 .finish(),
             Self::ContentFlagging { team_id } => f
                 .debug_struct("ContentFlagging")
@@ -3095,6 +3125,15 @@ impl Engine {
                 }
                 Message::Command(Command::CommonTeams { channel_id }) => {
                     writes.push(Write::CommonTeams { channel_id });
+                }
+                Message::Command(Command::RevealPost { post_id }) => {
+                    writes.push(Write::RevealPost { post_id });
+                }
+                Message::Command(Command::BurnPost { post_id }) => {
+                    writes.push(Write::BurnPost { post_id });
+                }
+                Message::Command(Command::ForgetPost { post_id }) => {
+                    writes.push(Write::ForgetPost { post_id });
                 }
                 Message::Command(Command::ContentFlagging { team_id }) => {
                     writes.push(Write::ContentFlagging { team_id });

@@ -115,6 +115,9 @@ pub struct Features {
     pub dms_within_team: bool,
     /// What Change password asks of a new password.
     pub password: matty_api::PasswordRules,
+    /// How long a revealed burn-on-read message lasts, in seconds, on a
+    /// server that has them.
+    pub burn_on_read: Option<u32>,
 }
 
 impl Global for Features {}
@@ -165,6 +168,7 @@ impl Features {
             email_invites: capabilities.email_invitations,
             dms_within_team: capabilities.dms_within_team,
             password: capabilities.password_rules,
+            burn_on_read: capabilities.burn_on_read,
         }
     }
 
@@ -208,6 +212,7 @@ impl Features {
             email_invites: true,
             dms_within_team: false,
             password: matty_api::PasswordRules::default(),
+            burn_on_read: Some(600),
         }
     }
 

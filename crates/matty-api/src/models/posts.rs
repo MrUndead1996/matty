@@ -106,6 +106,13 @@ pub struct PostMetadata {
     /// Who acknowledged the post, when it asked for acknowledgements.
     #[serde(deserialize_with = "null_as_default")]
     pub acknowledgements: Vec<PostAcknowledgement>,
+    /// A burn-on-read post the reader revealed: when it burns for them,
+    /// in milliseconds; 0 otherwise.
+    #[serde(deserialize_with = "null_as_default")]
+    pub expire_at: i64,
+    /// A burn-on-read post's author's copy: who has revealed it.
+    #[serde(deserialize_with = "null_as_default")]
+    pub recipients: Vec<String>,
 }
 
 /// A preview the server made for a post.
