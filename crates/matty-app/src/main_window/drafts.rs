@@ -166,12 +166,18 @@ impl MainWindow {
         let drafts = all
             .into_iter()
             .filter_map(|(key, kept)| {
-                let channel_name = live.row(&key.channel_id)?.name;
+                let row = live.row(&key.channel_id)?;
+                let direct = matches!(
+                    row.kind,
+                    crate::sidebar::ChannelKind::Direct { .. }
+                        | crate::sidebar::ChannelKind::Group { .. }
+                );
                 let (minutes, day, _) = crate::transcript::when(kept.update_at, &zone, today);
                 let thread_root = key.is_thread().then_some(key.root_id);
                 Some(Draft {
                     channel_id: key.channel_id,
-                    channel_name,
+                    channel_name: row.name,
+                    direct,
                     thread_root,
                     body: kept.text,
                     // As Mattermost's Drafts says it: "6 days ago".
