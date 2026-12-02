@@ -181,6 +181,8 @@ pub struct Live {
     asked_team_roles: bool,
     /// The server's name, for the terms of service.
     site_name: SharedString,
+    /// The license shows channel banners.
+    channel_banners: bool,
     /// Images from outside the server, in cards and inline, shared with
     /// the views (#159).
     remote_images: crate::remote_images::RemoteImages,
@@ -970,6 +972,7 @@ impl Live {
                 team_roles: None,
                 asked_team_roles: false,
                 site_name: SharedString::default(),
+                channel_banners: false,
                 remote_images,
                 full_images: HashMap::new(),
                 avatars,
@@ -1336,6 +1339,7 @@ impl Live {
             .as_ref()
             .and_then(|id| self.users.get(id.as_ref()))
             .is_some_and(|user| user.delete_at != 0);
+        model.banner = self.channel_banner();
         model.header = details.header;
         model.purpose = details.purpose;
         model.created = details.created;
@@ -1730,6 +1734,20 @@ impl Live {
             read_only: !may("create_post"),
             move_thread: self.may_move_threads(),
         }
+    }
+
+    /// The open channel's banner, when the license shows banners.
+    fn channel_banner(&self) -> Option<(SharedString, SharedString)> {
+        if !self.channel_banners {
+            return None;
+        }
+        let row = self.open.as_ref()?;
+        let channel = self
+            .channel
+            .as_ref()
+            .filter(|channel| channel.id == row.id.as_ref())?;
+        let (text, color) = channel.banner_info.as_ref()?.shown()?;
+        Some((text.to_owned().into(), color.to_owned().into()))
     }
 
     /// Whether Move Thread is on and lets the user move threads out of
@@ -4180,6 +4198,12 @@ impl Live {
             ChangeSet::Scheduled(posts) => update.scheduled = Some(posts.clone()),
             ChangeSet::Config(capabilities) => {
                 self.max_post_size = Some(capabilities.max_post_size);
+                if self.channel_banners != capabilities.channel_banners {
+                    self.channel_banners = capabilities.channel_banners;
+                    if self.posts.is_some() {
+                        update.channel = self.channel_update();
+                    }
+                }
                 self.site_name = capabilities
                     .site_name
                     .clone()

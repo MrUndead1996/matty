@@ -259,6 +259,9 @@ pub struct ServerCapabilities {
     /// `api.channel.bookmark.channel_bookmark.license.error` (recorded
     /// from 10.5, whose config still reports the flag on).
     pub channel_bookmarks: bool,
+    /// Channel banners show: they need Enterprise Advanced (or Entry,
+    /// which includes it).
+    pub channel_banners: bool,
     /// Custom terms of service everyone must accept (a licensed feature),
     /// with how many days an acceptance lasts; 0 is for ever.
     pub custom_terms: Option<u64>,
@@ -610,6 +613,8 @@ impl ServerCapabilities {
                     Some(_) => flag(config, "FeatureFlagChannelBookmarks"),
                     None => version >= Version::new(10, 0, 0),
                 },
+            channel_banners: licensed
+                && matches!(text(license, "SkuShortName"), Some("advanced" | "entry")),
             custom_terms: (licensed
                 && flag(license, "CustomTermsOfService")
                 && flag(config, "EnableCustomTermsOfService"))
@@ -679,6 +684,35 @@ mod tests {
             &load("license_client_enterprise.json"),
         )
         .unwrap()
+    }
+
+    #[test]
+    fn channel_banners_need_enterprise_advanced() {
+        let read = |sku: &str| {
+            let config = OldFormat::from([("Version".into(), serde_json::json!("10.11.0"))]);
+            let license = OldFormat::from([
+                ("IsLicensed".into(), serde_json::json!("true")),
+                ("SkuShortName".into(), serde_json::json!(sku)),
+            ]);
+            ServerCapabilities::from_old_format(&config, &license)
+                .unwrap()
+                .channel_banners
+        };
+        assert!(read("advanced") && read("entry"));
+        assert!(!read("enterprise") && !read("professional"));
+        assert!(!team().channel_banners);
+        let banner = |enabled: bool, text: &str, color: &str| crate::models::ChannelBanner {
+            enabled,
+            text: text.into(),
+            background_color: color.into(),
+        };
+        assert_eq!(
+            banner(true, "Internal only", "#dd4b39").shown(),
+            Some(("Internal only", "#dd4b39"))
+        );
+        assert_eq!(banner(false, "Internal only", "#dd4b39").shown(), None);
+        assert_eq!(banner(true, " ", "#dd4b39").shown(), None);
+        assert_eq!(banner(true, "Internal only", "").shown(), None);
     }
 
     #[test]

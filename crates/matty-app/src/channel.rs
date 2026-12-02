@@ -968,6 +968,8 @@ pub struct ChannelModel {
     /// A direct message with a deactivated person (#993): it reads, and
     /// the composer gives way to a note, as when archived.
     pub deactivated: bool,
+    /// The channel's banner under its header: its text and CSS color.
+    pub banner: Option<(SharedString, SharedString)>,
 }
 
 /// When a channel notifies, per surface; `Default` follows the account
@@ -5433,6 +5435,66 @@ impl ChannelView {
         })
     }
 
+    /// The channel's banner (Enterprise Advanced) under its header: one
+    /// line in the admin's color, with black or white text, whichever
+    /// reads on it, as the official client draws it. Its links open.
+    fn banner(channel: &ChannelModel, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+        let (text, color) = channel.banner.as_ref()?;
+        let theme = UiTheme::read(cx).clone();
+        let background = crate::mattermost_theme::parse_color(color)?;
+        let luminance = 0.299 * background.r + 0.587 * background.g + 0.114 * background.b;
+        let foreground: gpui_kit::Hsla = if luminance > 0.5 {
+            gpui_kit::black()
+        } else {
+            gpui_kit::white()
+        };
+        let (plain, links) = crate::main_window::announcement_text(text);
+        let underline = gpui_kit::HighlightStyle {
+            underline: Some(gpui_kit::UnderlineStyle {
+                thickness: gpui_kit::px(1.),
+                color: Some(foreground),
+                wavy: false,
+            }),
+            ..Default::default()
+        };
+        let ranges: Vec<_> = links.iter().map(|(range, _)| range.clone()).collect();
+        let urls: Vec<SharedString> = links.into_iter().map(|(_, url)| url.into()).collect();
+        let view = cx.entity().downgrade();
+        let body = gpui_kit::InteractiveText::new(
+            "channel.banner.text",
+            gpui_kit::StyledText::new(plain)
+                .with_highlights(ranges.iter().map(|range| (range.clone(), underline))),
+        )
+        .on_click(ranges, move |index, _, cx| {
+            if let Some(url) = urls.get(index).cloned() {
+                view.update(cx, |_, cx| cx.emit(ChannelEvent::OpenLink(url)))
+                    .ok();
+            }
+        });
+        let full = text.clone();
+        Some(
+            div()
+                .id("channel.banner")
+                .flex_shrink_0()
+                .w_full()
+                .px(scaled(&theme, metrics::GUTTER))
+                .py(theme.space(1.5))
+                .flex()
+                .justify_center()
+                .bg(background)
+                .text_color(foreground)
+                .type_style(style::UI_STRONG, &theme)
+                .child(div().min_w_0().truncate().child(body))
+                .map(|banner| {
+                    use crate::ui::tooltip::AnchoredTooltip as _;
+                    banner.anchored_tooltip(move |_, cx| {
+                        crate::ui::tooltip::text_tooltip(full.clone(), cx)
+                    })
+                })
+                .into_any_element(),
+        )
+    }
+
     /// What an archived channel shows in place of the composer (#965):
     /// that it is archived, and Unarchive for those who may.
     fn archived_note(channel: &ChannelModel, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -7400,6 +7462,7 @@ impl Render for ChannelView {
                 let header = self.header(&channel, cx);
                 crate::chrome::frame("channel.header", self.chrome, header, window, cx)
             })
+            .children(Self::banner(&channel, cx))
             .when(self.bookmarks.read(cx).shows(&channel.id), |view| {
                 view.child(self.bookmarks.clone())
             })
@@ -8399,6 +8462,7 @@ mod tests {
             offline: false,
             archived: false,
             deactivated: false,
+            banner: None,
             loading: false,
             max_post_size: DEFAULT_MAX_POST_SIZE,
             profiles: vec![person("grace")],
@@ -8495,6 +8559,7 @@ mod tests {
             offline: false,
             archived: false,
             deactivated: false,
+            banner: None,
             loading: false,
             max_post_size: DEFAULT_MAX_POST_SIZE,
             profiles: vec![],
@@ -8590,6 +8655,7 @@ mod tests {
             offline: true,
             archived: false,
             deactivated: false,
+            banner: None,
             loading: false,
             max_post_size: DEFAULT_MAX_POST_SIZE,
             profiles: vec![],
@@ -8710,6 +8776,7 @@ mod tests {
             offline: false,
             archived: false,
             deactivated: false,
+            banner: None,
             loading: false,
             max_post_size: DEFAULT_MAX_POST_SIZE,
             profiles: vec![],
@@ -8807,6 +8874,7 @@ mod tests {
             offline: false,
             archived: false,
             deactivated: false,
+            banner: None,
             loading: false,
             max_post_size: DEFAULT_MAX_POST_SIZE,
             profiles: vec![],
@@ -8883,6 +8951,7 @@ mod tests {
             offline: false,
             archived: false,
             deactivated: false,
+            banner: None,
             purpose: None,
             created: None,
             person: None,
@@ -8949,6 +9018,7 @@ mod tests {
             offline: false,
             archived: false,
             deactivated: false,
+            banner: None,
             loading: false,
             max_post_size: DEFAULT_MAX_POST_SIZE,
             rights: crate::channel::ChannelRights {
@@ -9063,6 +9133,7 @@ mod tests {
             offline: false,
             archived: false,
             deactivated: false,
+            banner: None,
             loading: false,
             max_post_size: DEFAULT_MAX_POST_SIZE,
             profiles: vec![],
@@ -9142,6 +9213,7 @@ mod tests {
             offline: false,
             archived: false,
             deactivated: false,
+            banner: None,
             purpose: None,
             created: None,
             person: None,

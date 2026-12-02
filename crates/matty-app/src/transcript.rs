@@ -185,6 +185,7 @@ pub fn channel_model(
         offline: false,
         archived: false,
         deactivated: false,
+        banner: None,
         id: row.id.clone(),
         name: row.name.clone(),
         kind: row.kind.clone(),

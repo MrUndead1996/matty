@@ -256,6 +256,29 @@ pub struct Channel {
     pub create_at: i64,
     /// Who made the channel, which its intro names.
     pub creator_id: String,
+    /// The channel's banner (Enterprise Advanced), shown under its header.
+    pub banner_info: Option<ChannelBanner>,
+}
+
+/// A channel's banner: a line of text across the channel in a color.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default)]
+pub struct ChannelBanner {
+    /// Shown.
+    pub enabled: bool,
+    /// Markdown, shown on one line.
+    pub text: String,
+    /// A CSS color, such as `#dd4b39`.
+    pub background_color: String,
+}
+
+impl ChannelBanner {
+    /// The text and color when the banner shows, as the official client
+    /// decides: on, with both text and a color.
+    pub fn shown(&self) -> Option<(&str, &str)> {
+        (self.enabled && !self.text.trim().is_empty() && !self.background_color.is_empty())
+            .then_some((self.text.as_str(), self.background_color.as_str()))
+    }
 }
 
 /// A role and the permissions it grants (`POST roles/names`).
@@ -278,8 +301,8 @@ pub struct ChannelMember {
     pub user_id: String,
     /// Space-separated role names.
     pub roles: String,
-    /// Admin of the channel through its permission scheme; `roles` then
-    /// leaves `channel_admin` out.
+    /// Admin of the channel through its permission scheme; `roles` names
+    /// the scheme's admin role too.
     pub scheme_admin: bool,
     /// Milliseconds since the epoch when the user last viewed the channel.
     pub last_viewed_at: i64,

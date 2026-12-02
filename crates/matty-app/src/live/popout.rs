@@ -146,6 +146,7 @@ impl Live {
             team_roles: self.team_roles.clone(),
             asked_team_roles: self.asked_team_roles,
             site_name: self.site_name.clone(),
+            channel_banners: self.channel_banners,
             remote_images: self.remote_images.clone(),
             full_images: self.full_images.clone(),
             avatars: self.avatars.clone(),

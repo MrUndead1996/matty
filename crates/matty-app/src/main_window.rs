@@ -78,7 +78,7 @@ pub enum ConnectionState {
 /// An announcement's words for the banner, with where its links are: the
 /// banner is one line in the server's colors, so it keeps Markdown's links
 /// and drops the rest of the markup.
-fn announcement_text(text: &str) -> (String, Vec<(std::ops::Range<usize>, String)>) {
+pub(crate) fn announcement_text(text: &str) -> (String, Vec<(std::ops::Range<usize>, String)>) {
     static LINK: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(r"\[([^\]]+)\]\(([^)\s]+)\)|<?(https?://[^\s>]+[^\s>.,;:!?)])>?")
             .expect("a valid pattern")
