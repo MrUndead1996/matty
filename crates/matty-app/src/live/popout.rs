@@ -107,6 +107,7 @@ impl Live {
             content_flagging: self.content_flagging,
             shared_channel_dms: self.shared_channel_dms,
             primary_team: self.primary_team.clone(),
+            synced_profile: self.synced_profile,
             flagging: self.flagging.clone(),
             asked_flagging: self.asked_flagging.clone(),
             thread: None,

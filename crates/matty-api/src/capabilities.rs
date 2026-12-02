@@ -195,6 +195,9 @@ pub struct ServerCapabilities {
     /// Direct and group messages may include people from other servers
     /// through Shared Channels (`EnableSharedChannelsDMs`).
     pub shared_channel_dms: bool,
+    /// Profile fields an AD/LDAP or SAML sign-in keeps in sync, which
+    /// people can't change themselves.
+    pub synced_profile: SyncedProfile,
     /// The team everyone on the server is in (`ExperimentalPrimaryTeam`,
     /// its URL name): nobody may leave it or join another team.
     pub primary_team: Option<String>,
@@ -491,6 +494,81 @@ impl HelpLinks {
     }
 }
 
+/// Profile fields the sign-in service keeps in sync (`Ldap…AttributeSet`
+/// and `Saml…AttributeSet`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SyncedProfile {
+    /// For people who sign in with AD/LDAP.
+    pub ldap: SyncedFields,
+    /// For people who sign in with SAML.
+    pub saml: SyncedFields,
+}
+
+/// Which profile fields one sign-in service sets.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SyncedFields {
+    /// First name.
+    pub first_name: bool,
+    /// Last name.
+    pub last_name: bool,
+    /// Nickname.
+    pub nickname: bool,
+    /// Position.
+    pub position: bool,
+    /// Profile picture (AD/LDAP only).
+    pub picture: bool,
+}
+
+impl SyncedProfile {
+    fn of(config: &OldFormat) -> Self {
+        let fields = |prefix: &str| SyncedFields {
+            first_name: flag(config, &format!("{prefix}FirstNameAttributeSet")),
+            last_name: flag(config, &format!("{prefix}LastNameAttributeSet")),
+            nickname: flag(config, &format!("{prefix}NicknameAttributeSet")),
+            position: flag(config, &format!("{prefix}PositionAttributeSet")),
+            picture: flag(config, &format!("{prefix}PictureAttributeSet")),
+        };
+        Self {
+            ldap: fields("Ldap"),
+            saml: fields("Saml"),
+        }
+    }
+
+    /// What `auth_service` sets, as the web app's General settings read
+    /// it: a name from GitLab, Google, Entra ID or OpenID is always theirs.
+    pub fn locks(&self, auth_service: &str) -> ProfileLocks {
+        let synced = match auth_service {
+            "ldap" => self.ldap,
+            "saml" => self.saml,
+            _ => SyncedFields::default(),
+        };
+        let oauth = matches!(auth_service, "gitlab" | "google" | "office365" | "openid");
+        ProfileLocks {
+            name: oauth || synced.first_name || synced.last_name,
+            nickname: synced.nickname,
+            position: synced.position,
+            username: !auth_service.is_empty(),
+            picture: synced.picture,
+        }
+    }
+}
+
+/// Profile fields a person can't change in Mattermost because their
+/// sign-in service owns them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ProfileLocks {
+    /// First and last name.
+    pub name: bool,
+    /// Nickname.
+    pub nickname: bool,
+    /// Position.
+    pub position: bool,
+    /// Username: any sign-in other than email and password.
+    pub username: bool,
+    /// Profile picture.
+    pub picture: bool,
+}
+
 fn text<'a>(map: &'a OldFormat, key: &str) -> Option<&'a str> {
     map.get(key)
         .and_then(serde_json::Value::as_str)
@@ -655,6 +733,7 @@ impl ServerCapabilities {
             scheduled_posts: licensed && flag(config, "ScheduledPosts"),
             shared_channel_dms: flag(config, "EnableSharedChannelsDMs"),
             primary_team: named(config, "ExperimentalPrimaryTeam"),
+            synced_profile: SyncedProfile::of(config),
             max_post_size: number(config, "MaxPostSize")
                 .and_then(|n| usize::try_from(n).ok())
                 .unwrap_or(DEFAULT_MAX_POST_SIZE),

@@ -40,6 +40,8 @@ pub struct ProfileFields {
     pub user_id: String,
     /// True when the user uploaded a picture, rather than the generated one.
     pub custom_picture: bool,
+    /// The fields the sign-in service owns: shown, not editable.
+    pub locks: matty_api::capabilities::ProfileLocks,
 }
 
 impl ProfileFields {
@@ -56,6 +58,7 @@ impl ProfileFields {
             email: user.email.clone(),
             email_editable: user.signs_in_with_password(),
             sign_in: user.auth_service.clone(),
+            locks: Default::default(),
         }
     }
 
@@ -65,12 +68,13 @@ impl ProfileFields {
             let now = now.trim();
             (now != then).then(|| now.to_string())
         };
+        let locks = before.locks;
         ProfilePatch {
-            first_name: changed(&self.first_name, &before.first_name),
-            last_name: changed(&self.last_name, &before.last_name),
-            nickname: changed(&self.nickname, &before.nickname),
-            position: changed(&self.position, &before.position),
-            username: changed(&self.username, &before.username),
+            first_name: changed(&self.first_name, &before.first_name).filter(|_| !locks.name),
+            last_name: changed(&self.last_name, &before.last_name).filter(|_| !locks.name),
+            nickname: changed(&self.nickname, &before.nickname).filter(|_| !locks.nickname),
+            position: changed(&self.position, &before.position).filter(|_| !locks.position),
+            username: changed(&self.username, &before.username).filter(|_| !locks.username),
             email: changed(&self.email, &before.email)
                 .filter(|_| before.email_editable)
                 .map(|email| email.to_lowercase()),
@@ -300,6 +304,19 @@ impl ProfileEditor {
             &self.before.user_id,
             cx,
         );
+        if self.before.locks.picture {
+            return div()
+                .flex()
+                .items_center()
+                .gap(theme.space(3.))
+                .child(avatar)
+                .child(
+                    div()
+                        .type_style(crate::style::META, &theme)
+                        .text_color(theme.colors.muted_foreground)
+                        .child(t!("profile-handled-externally")),
+                );
+        }
         div()
             .flex()
             .items_center()
@@ -360,6 +377,7 @@ impl ProfileEditor {
             email: value(&self.inputs.email),
             email_editable: self.before.email_editable,
             sign_in: self.before.sign_in.clone(),
+            locks: self.before.locks,
         }
     }
 
@@ -377,7 +395,9 @@ impl ProfileEditor {
             || typed.last_name.trim().chars().count() > MAX_NAME
             || typed.nickname.trim().chars().count() > MAX_NICKNAME
             || typed.position.trim().chars().count() > MAX_POSITION;
-        if too_long || username_problem(&typed.username).is_some() {
+        let bad_username =
+            !self.before.locks.username && username_problem(&typed.username).is_some();
+        if too_long || bad_username {
             return None;
         }
         let mut patch = typed.patch_from(&self.before);
@@ -404,6 +424,35 @@ impl ProfileEditor {
             .password
             .update(cx, |input, cx| input.set_value("", window, cx));
         cx.emit(ProfileSaved(patch));
+    }
+
+    /// A field the sign-in service owns: its value, and why it can't be
+    /// changed here when `note`.
+    fn locked(label: SharedString, value: String, note: bool, theme: &UiTheme) -> gpui_kit::Div {
+        div()
+            .flex()
+            .flex_col()
+            .gap(theme.space(1.))
+            .child(
+                div()
+                    .type_style(style::LABEL, theme)
+                    .text_color(theme.colors.foreground)
+                    .child(label),
+            )
+            .child(
+                div()
+                    .type_style(style::UI, theme)
+                    .text_color(theme.colors.foreground)
+                    .child(value),
+            )
+            .when(note, |locked| {
+                locked.child(
+                    div()
+                        .type_style(style::META, theme)
+                        .text_color(theme.colors.muted_foreground)
+                        .child(t!("profile-handled-externally")),
+                )
+            })
     }
 
     fn field(
@@ -435,6 +484,7 @@ impl Render for ProfileEditor {
             t!("profile-email-hint")
         };
         let picture = self.picture_row(cx);
+        let locks = self.before.locks;
         let popup = dialog_popup("profile.edit.popup", t!("profile-edit-title"), cx)
             .child(dialog_title("profile.edit.title", cx).child(t!("profile-edit-title")))
             .child(
@@ -447,7 +497,35 @@ impl Render for ProfileEditor {
                     .flex_col()
                     .gap(theme.space(3.))
                     .child(picture)
-                    .child(
+                    .child(if locks.name {
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(theme.space(1.))
+                            .child(
+                                div()
+                                    .flex()
+                                    .gap(theme.space(3.))
+                                    .child(div().flex_1().child(Self::locked(
+                                        t!("profile-first-name"),
+                                        self.before.first_name.clone(),
+                                        false,
+                                        &theme,
+                                    )))
+                                    .child(div().flex_1().child(Self::locked(
+                                        t!("profile-last-name"),
+                                        self.before.last_name.clone(),
+                                        false,
+                                        &theme,
+                                    ))),
+                            )
+                            .child(
+                                div()
+                                    .type_style(style::META, &theme)
+                                    .text_color(theme.colors.muted_foreground)
+                                    .child(t!("profile-handled-externally")),
+                            )
+                    } else {
                         div()
                             .flex()
                             .gap(theme.space(3.))
@@ -462,26 +540,59 @@ impl Render for ProfileEditor {
                                 &self.inputs.last_name,
                                 t!("profile-last-name"),
                                 None,
-                            ))),
-                    )
-                    .child(Self::field(
-                        "profile.edit.nickname",
-                        &self.inputs.nickname,
-                        t!("profile-nickname"),
-                        None,
-                    ))
-                    .child(Self::field(
-                        "profile.edit.position",
-                        &self.inputs.position,
-                        t!("profile-position"),
-                        Some(t!("profile-position-hint")),
-                    ))
-                    .child(Self::field(
-                        "profile.edit.username",
-                        &self.inputs.username,
-                        t!("profile-username"),
-                        Some(username_hint),
-                    ))
+                            )))
+                    })
+                    .map(|fields| {
+                        if locks.nickname {
+                            fields.child(Self::locked(
+                                t!("profile-nickname"),
+                                self.before.nickname.clone(),
+                                true,
+                                &theme,
+                            ))
+                        } else {
+                            fields.child(Self::field(
+                                "profile.edit.nickname",
+                                &self.inputs.nickname,
+                                t!("profile-nickname"),
+                                None,
+                            ))
+                        }
+                    })
+                    .map(|fields| {
+                        if locks.position {
+                            fields.child(Self::locked(
+                                t!("profile-position"),
+                                self.before.position.clone(),
+                                true,
+                                &theme,
+                            ))
+                        } else {
+                            fields.child(Self::field(
+                                "profile.edit.position",
+                                &self.inputs.position,
+                                t!("profile-position"),
+                                Some(t!("profile-position-hint")),
+                            ))
+                        }
+                    })
+                    .map(|fields| {
+                        if locks.username {
+                            fields.child(Self::locked(
+                                t!("profile-username"),
+                                self.before.username.clone(),
+                                true,
+                                &theme,
+                            ))
+                        } else {
+                            fields.child(Self::field(
+                                "profile.edit.username",
+                                &self.inputs.username,
+                                t!("profile-username"),
+                                Some(username_hint),
+                            ))
+                        }
+                    })
                     .when(self.before.email_editable, |fields| {
                         fields.child(Self::field(
                             "profile.edit.email",
@@ -555,8 +666,23 @@ impl Render for ProfileEditor {
         let element = dialog("profile.edit", &self.dialog, popup, window, cx);
         if self.focus_first && self.dialog.is_open() {
             self.focus_first = false;
-            let focus = self.inputs.first_name.read(cx).focus_handle(cx);
-            window.on_next_frame(move |window, cx| window.focus(&focus, cx));
+            // The first field drawn: focusing one a lock hides would leave
+            // Escape with nowhere to go (matty#941).
+            let locks = self.before.locks;
+            let first = [
+                (!locks.name).then_some(&self.inputs.first_name),
+                (!locks.nickname).then_some(&self.inputs.nickname),
+                (!locks.position).then_some(&self.inputs.position),
+                (!locks.username).then_some(&self.inputs.username),
+                self.before.email_editable.then_some(&self.inputs.email),
+            ]
+            .into_iter()
+            .flatten()
+            .next();
+            if let Some(input) = first {
+                let focus = input.read(cx).focus_handle(cx);
+                window.on_next_frame(move |window, cx| window.focus(&focus, cx));
+            }
         }
         div().child(element)
     }
@@ -659,5 +785,31 @@ mod tests {
             ..Default::default()
         };
         assert!(!format!("{patch:?}").contains("hunter2"));
+    }
+
+    #[test]
+    fn fields_the_sign_in_service_owns_are_never_sent() {
+        let synced = matty_api::capabilities::SyncedProfile::default();
+        let gitlab = synced.locks("gitlab");
+        assert!(gitlab.name && gitlab.username);
+        assert!(!gitlab.nickname && !gitlab.position);
+        assert_eq!(
+            synced.locks(""),
+            matty_api::capabilities::ProfileLocks::default()
+        );
+        let before = ProfileFields {
+            first_name: "Ada".into(),
+            username: "ada".into(),
+            locks: gitlab,
+            ..Default::default()
+        };
+        let mut after = before.clone();
+        after.first_name = "Augusta".into();
+        after.username = "augusta".into();
+        after.nickname = "Countess".into();
+        let patch = after.patch_from(&before);
+        assert_eq!(patch.first_name, None);
+        assert_eq!(patch.username, None);
+        assert_eq!(patch.nickname.as_deref(), Some("Countess"));
     }
 }

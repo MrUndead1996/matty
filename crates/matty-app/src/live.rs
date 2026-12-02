@@ -85,6 +85,8 @@ pub struct Live {
     shared_channel_dms: bool,
     /// See [`matty_api::capabilities::ServerCapabilities::primary_team`].
     primary_team: Option<String>,
+    /// See [`matty_api::capabilities::ServerCapabilities::synced_profile`].
+    synced_profile: matty_api::capabilities::SyncedProfile,
     /// What reporting asks, by team; none where it is off.
     flagging: HashMap<String, Option<Arc<matty_api::models::FlagConfig>>>,
     /// Teams already asked about.
@@ -972,6 +974,7 @@ impl Live {
                 content_flagging: false,
                 shared_channel_dms: false,
                 primary_team: None,
+                synced_profile: Default::default(),
                 flagging: HashMap::new(),
                 asked_flagging: Default::default(),
                 thread: None,
@@ -3095,6 +3098,12 @@ impl Live {
 
     /// The team on screen.
     /// The signed-in user, once sync has loaded them.
+    /// Which of the user's profile fields their sign-in service owns.
+    pub fn profile_locks(&self) -> matty_api::capabilities::ProfileLocks {
+        self.synced_profile
+            .locks(self.me_user().map_or("", |me| me.auth_service.as_str()))
+    }
+
     pub fn me_user(&self) -> Option<&User> {
         self.users.get(&self.me.0)
     }
@@ -4481,6 +4490,7 @@ impl Live {
                     update.categories = self.shown_categories();
                 }
                 self.profile_attributes = capabilities.profile_attributes;
+                self.synced_profile = capabilities.synced_profile;
                 if self.primary_team != capabilities.primary_team {
                     self.primary_team = capabilities.primary_team.clone();
                     update.teams = Some(self.rail_teams());

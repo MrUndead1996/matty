@@ -5896,7 +5896,14 @@ impl MainWindow {
     fn edit_profile(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         use crate::profile_editor::ProfileFields;
         let fields = match self.live.as_ref().and_then(|live| live.me_user()) {
-            Some(user) => ProfileFields::of(user),
+            Some(user) => ProfileFields {
+                locks: self
+                    .live
+                    .as_ref()
+                    .map(|live| live.profile_locks())
+                    .unwrap_or_default(),
+                ..ProfileFields::of(user)
+            },
             None => {
                 let account = self.account.read(cx).account();
                 let mut names = account.display_name.splitn(2, ' ');
