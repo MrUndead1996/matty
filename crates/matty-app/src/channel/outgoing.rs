@@ -68,16 +68,69 @@ const CHANNEL_WIDE_ASK_ABOVE: usize = 5;
 /// Whether `text` says @all, @channel or @here outside code, as the web
 /// app's `containsAtChannel` reads it.
 pub(crate) fn mentions_channel_wide(text: &str) -> bool {
+    outside_code(text).any(channel_wide_in)
+}
+
+/// The parts of `text` outside code fences and code spans.
+fn outside_code(text: &str) -> impl Iterator<Item = &str> {
     let mut in_fence = false;
-    text.lines().any(|line| {
-        if line.trim_start().starts_with("```") {
-            in_fence = !in_fence;
-            return false;
+    text.lines()
+        .filter(move |line| {
+            if line.trim_start().starts_with("```") {
+                in_fence = !in_fence;
+                return false;
+            }
+            !in_fence
+        })
+        .flat_map(|line| line.split('`').step_by(2))
+}
+
+/// The `@handles` in `text` outside code, lowercase and each once, as
+/// group mentions are written: letters, digits, `.`, `-` and `_`, less a
+/// sentence's closing dot.
+fn mentioned_handles(text: &str) -> Vec<String> {
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    let handle = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_');
+    let mut found: Vec<String> = Vec::new();
+    for part in outside_code(text) {
+        for (at, _) in part.match_indices('@') {
+            if part[..at].chars().next_back().is_some_and(word) {
+                continue;
+            }
+            let rest = &part[at + 1..];
+            let end = rest.find(|c: char| !handle(c)).unwrap_or(rest.len());
+            let name = rest[..end].trim_end_matches('.').to_lowercase();
+            if !name.is_empty() && !found.contains(&name) {
+                found.push(name);
+            }
         }
-        if in_fence {
-            return false;
-        }
-        line.split('`').step_by(2).any(channel_wide_in)
+    }
+    found
+}
+
+/// The groups `text` mentions, and how many people they have between
+/// them, when that is more than Mattermost sends without asking.
+fn groups_to_ask_about(
+    text: &str,
+    groups: &[matty_api::models::Group],
+) -> Option<(Vec<String>, i64)> {
+    let mentioned: Vec<&matty_api::models::Group> = mentioned_handles(text)
+        .iter()
+        .filter_map(|handle| {
+            groups
+                .iter()
+                .find(|group| group.name.eq_ignore_ascii_case(handle))
+        })
+        .collect();
+    let members: i64 = mentioned.iter().map(|group| group.member_count).sum();
+    (members > CHANNEL_WIDE_ASK_ABOVE as i64).then(|| {
+        (
+            mentioned
+                .iter()
+                .map(|group| format!("@{}", group.name))
+                .collect(),
+            members,
+        )
     })
 }
 
@@ -98,14 +151,20 @@ fn channel_wide_in(text: &str) -> bool {
 }
 
 impl ChannelView {
-    /// Whether sending `text` here first asks "Notify everyone?" (#960).
+    /// Whether sending `text` here first asks "Notify everyone?" (#960),
+    /// or, as the web app does, before a mention of groups with more than
+    /// five people between them.
     pub(super) fn asks_channel_wide(&self, text: &str, cx: &Context<Self>) -> bool {
-        Features::read(cx).confirm_channel_wide
-            && self
+        if !Features::read(cx).confirm_channel_wide {
+            return false;
+        }
+        if mentions_channel_wide(text) {
+            return self
                 .model
                 .as_ref()
-                .is_some_and(|channel| channel.members > CHANNEL_WIDE_ASK_ABOVE)
-            && mentions_channel_wide(text)
+                .is_some_and(|channel| channel.members > CHANNEL_WIDE_ASK_ABOVE);
+        }
+        groups_to_ask_about(text, crate::user_groups::UserGroups::read(cx)).is_some()
     }
 
     pub(super) fn channel_wide_dialog(
@@ -123,12 +182,32 @@ impl ChannelView {
         use gpui_kit::{ParentElement as _, Styled as _, div};
         let theme = UiTheme::read(cx).clone();
         let members = self.model.as_ref().map_or(0, |channel| channel.members);
+        let groups = self
+            .held_send
+            .as_ref()
+            .filter(|text| !mentions_channel_wide(text))
+            .and_then(|text| groups_to_ask_about(text, crate::user_groups::UserGroups::read(cx)));
+        let (title, description) = match groups {
+            Some((names, people)) => (
+                t!(
+                    "chan-groups-title",
+                    count = names.len(),
+                    mention = names.first().cloned().unwrap_or_default()
+                ),
+                t!(
+                    "chan-groups-description",
+                    mentions = names.join(", "),
+                    count = people
+                ),
+            ),
+            None => (
+                t!("chan-wide-title"),
+                t!("chan-wide-description", count = members),
+            ),
+        };
         let popup = dialog_popup("channel.wide.popup", t!("chan-wide-label"), cx)
-            .child(dialog_title("channel.wide.title", cx).child(t!("chan-wide-title")))
-            .child(
-                dialog_description("channel.wide.description", cx)
-                    .child(t!("chan-wide-description", count = members)),
-            )
+            .child(dialog_title("channel.wide.title", cx).child(title))
+            .child(dialog_description("channel.wide.description", cx).child(description))
             .child(
                 div()
                     .flex()
@@ -327,6 +406,30 @@ mod tests {
         assert!(!mentions_channel_wide("mail ada@all.example"));
         assert!(!mentions_channel_wide("run `@channel` here"));
         assert!(!mentions_channel_wide("```\n@all\n```"));
+    }
+
+    #[test]
+    fn group_mentions_ask_past_five_people() {
+        let group = |name: &str, member_count| matty_api::models::Group {
+            name: name.into(),
+            member_count,
+            allow_reference: true,
+            ..Default::default()
+        };
+        let groups = [group("design-team", 4), group("qa.leads", 3)];
+        assert_eq!(groups_to_ask_about("hi @design-team", &groups), None);
+        assert_eq!(
+            groups_to_ask_about("@Design-Team and @qa.leads.", &groups),
+            Some((vec!["@design-team".into(), "@qa.leads".into()], 7))
+        );
+        assert_eq!(
+            groups_to_ask_about("`@design-team` @qa.leads @qa.leads", &groups),
+            None
+        );
+        assert_eq!(
+            groups_to_ask_about("ada@design-team.example", &groups),
+            None
+        );
     }
     use super::*;
     use crate::priority::Level;

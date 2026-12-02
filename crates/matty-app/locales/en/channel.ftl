@@ -256,6 +256,15 @@ chan-wide-description = { $count ->
        *[other] @all, @channel and @here notify all { $count } members.
     }
 chan-wide-send = Send
+# Before a mention of user groups with more than five people between them.
+chan-groups-title = { $count ->
+        [one] Notify everyone in { $mention }?
+       *[other] Notify everyone in these groups?
+    }
+chan-groups-description = { $count ->
+        [one] { $count } person is in { $mentions }. They get a notification if they're in this channel.
+       *[other] { $count } people are in { $mentions }. Each of them in this channel gets a notification.
+    }
 chan-edit-history = View edit history
 
 ## File preview (#1002)
