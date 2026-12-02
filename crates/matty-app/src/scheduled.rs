@@ -805,6 +805,19 @@ impl ScheduledView {
                             .flex()
                             .items_center()
                             .gap(theme.space(2.))
+                            .child({
+                                let text = row.post.message.clone();
+                                action(
+                                    format!("scheduled.{index}.copy"),
+                                    t!("scheduled-copy"),
+                                    ButtonVariant::Ghost,
+                                )
+                                .on_click(move |_, _, cx| {
+                                    cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(
+                                        text.clone(),
+                                    ))
+                                })
+                            })
                             .child(
                                 action(
                                     format!("scheduled.{index}.open"),

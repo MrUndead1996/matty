@@ -47,6 +47,7 @@ scheduled-error-unable = Unable to send
 scheduled-error-invalid = Invalid post
 scheduled-delete = Delete
 scheduled-open = Open
+scheduled-copy = Copy text
 scheduled-edit = Edit
 scheduled-send-now = Send now
 scheduled-empty-title = No scheduled messages
