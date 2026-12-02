@@ -126,6 +126,7 @@ impl MainWindow {
                     switcher.update(cx, |switcher, cx| switcher.open_forward(post, window, cx));
                 });
             }
+            Ask::MoveThread(post) => self.start_move_thread(post, window, cx),
             Ask::Leave(channel) => self.leave_channel(channel, window, cx),
             Ask::Archive(channel) => self.archive_channel(channel, window, cx),
             Ask::Offline(action) => self.say_offline(action, cx),

@@ -207,6 +207,17 @@ impl Client {
             .map(|_| ())
     }
 
+    /// `POST posts/{post_id}/move`: moves the post's thread, root and
+    /// replies, to `channel_id` (Move Thread, licensed servers only).
+    pub async fn move_thread(&self, post_id: &str, channel_id: &str) -> Result<(), ApiError> {
+        self.post::<_, Value>(
+            &format!("posts/{post_id}/move"),
+            &json!({ "channel_id": channel_id }),
+        )
+        .await
+        .map(|_| ())
+    }
+
     /// `POST posts/{post_id}/unpin`.
     pub async fn unpin_post(&self, post_id: &str) -> Result<(), ApiError> {
         self.post::<_, Value>(&format!("posts/{post_id}/unpin"), &json!({}))

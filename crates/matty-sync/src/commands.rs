@@ -256,6 +256,10 @@ pub(crate) enum Write {
     RegenerateInvite {
         team_id: String,
     },
+    MoveThread {
+        post_id: String,
+        channel_id: String,
+    },
     TeamIcon {
         team_id: String,
         icon: Option<(Vec<u8>, String)>,
@@ -433,6 +437,7 @@ impl Write {
             Self::RemoveFromTeam { .. } => "remove from team",
             Self::PatchTeam { .. } => "change team settings",
             Self::RegenerateInvite { .. } => "regenerate the invite link",
+            Self::MoveThread { .. } => "move the thread",
             Self::TeamIcon { icon: Some(_), .. } => "change the team icon",
             Self::TeamIcon { icon: None, .. } => "remove the team icon",
             Self::Sessions => "list your sessions",
@@ -526,6 +531,7 @@ impl Write {
         match self {
             Self::Edit { post_id, .. }
             | Self::Pin { post_id, .. }
+            | Self::MoveThread { post_id, .. }
             | Self::Reminder { post_id, .. }
             | Self::PostAction { post_id, .. }
             | Self::Delete { post_id }
@@ -1505,6 +1511,13 @@ pub(crate) async fn run(
                 }
                 // The new `last_team_icon_update` refetches the icon.
                 Some(Loaded::TeamSettings(Box::new(client.team(&team_id).await?)))
+            }
+            Write::MoveThread {
+                post_id,
+                channel_id,
+            } => {
+                client.move_thread(&post_id, &channel_id).await?;
+                None
             }
             Write::RegenerateInvite { team_id } => Some(Loaded::TeamSettings(Box::new(
                 client.regenerate_invite_id(&team_id).await?,

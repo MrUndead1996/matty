@@ -90,6 +90,9 @@ impl MainWindow {
             SwitcherEvent::Forward { post, channel } => {
                 self.ask_forward(post.clone(), channel.clone(), None, window, cx)
             }
+            SwitcherEvent::MoveThread { post, channel } => {
+                self.ask_move_thread(post.clone(), channel.clone(), window, cx)
+            }
             SwitcherEvent::AddTo { user, channel } => self.add_to_channel(user, channel, cx),
             SwitcherEvent::OpenLink(url) => self.open_message_link(url.clone(), window, cx),
         }

@@ -46,6 +46,11 @@ pub enum SwitcherEvent {
         post: SharedString,
         channel: SharedString,
     },
+    /// The user picked where to move `post`'s thread.
+    MoveThread {
+        post: SharedString,
+        channel: SharedString,
+    },
     /// The user picked a channel to add `user` to (#212).
     AddTo {
         user: Box<crate::profile::UserProfile>,
@@ -80,6 +85,11 @@ enum Pick {
     Forward(SharedString),
     /// A channel to add this person to (#212): the team's channels only.
     AddTo(Box<crate::profile::UserProfile>),
+    /// Where to move this post's thread: anywhere but where it is.
+    MoveThread {
+        post: SharedString,
+        from: SharedString,
+    },
 }
 
 pub struct Switcher {
@@ -174,6 +184,12 @@ impl Switcher {
                     channel: value.clone(),
                 });
             }
+            Some(Pick::MoveThread { post, .. }) => {
+                return Some(SwitcherEvent::MoveThread {
+                    post,
+                    channel: value.clone(),
+                });
+            }
             Some(Pick::AddTo(user)) => {
                 return Some(SwitcherEvent::AddTo {
                     user,
@@ -222,8 +238,10 @@ impl Switcher {
         };
         let (mut items, trailing) =
             places.items(self.model.selected.as_ref(), &elsewhere.recent, &query);
-        if matches!(self.forwarding, Some(Pick::AddTo(_))) {
-            only_channels(&self.model, &mut items);
+        match &self.forwarding {
+            Some(Pick::AddTo(_)) => only_channels(&self.model, &mut items),
+            Some(Pick::MoveThread { from, .. }) => items.retain(|item| item.value != *from),
+            _ => {}
         }
         if self.forwarding.is_none() && crate::links::looks_like_link(&query) {
             items.insert(
@@ -304,6 +322,23 @@ impl Switcher {
         self.refresh(cx);
         self.command.update(cx, |state, cx| {
             state.set_placeholder(t!("switcher-forward-placeholder"), window, cx)
+        });
+        self.open(window, cx);
+    }
+
+    /// Opens the switcher to pick where to move `post`'s thread, which is
+    /// in `from`.
+    pub fn open_move_thread(
+        &mut self,
+        post: SharedString,
+        from: SharedString,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.forwarding = Some(Pick::MoveThread { post, from });
+        self.refresh(cx);
+        self.command.update(cx, |state, cx| {
+            state.set_placeholder(t!("switcher-move-placeholder"), window, cx)
         });
         self.open(window, cx);
     }

@@ -124,6 +124,8 @@ pub enum Ask {
     },
     Leave(SharedString),
     Archive(SharedString),
+    /// Move this post's thread to another channel.
+    MoveThread(SharedString),
     /// Offline, the user asked for this action (as sync names it).
     Offline(&'static str),
     /// A slash command for the main window: search, sign out, or a
@@ -1320,6 +1322,7 @@ impl PopOutView {
                 channel: channel.clone(),
                 post: post.clone(),
             }),
+            ChannelEvent::MoveThread(post) => Some(Ask::MoveThread(post.clone())),
             ChannelEvent::Leave => Some(Ask::Leave(channel.clone())),
             ChannelEvent::Archive => Some(Ask::Archive(channel.clone())),
             _ => None,

@@ -861,6 +861,19 @@ pub struct ChannelRights {
     /// `create_post` from its members' role, and the composer gives way
     /// to a note, as Mattermost's does.
     pub read_only: bool,
+    /// Move a thread from here to another channel: the server's Move
+    /// Thread feature is on (it needs a license) and lets this user move
+    /// threads out of this kind of channel.
+    pub move_thread: bool,
+}
+
+/// What the post menus may offer beyond the user's own posts.
+#[derive(Clone, Copy, Debug, Default)]
+struct PostRights {
+    /// Delete other people's posts.
+    delete_others: bool,
+    /// Move a thread to another channel.
+    move_thread: bool,
 }
 
 impl ChannelRights {
@@ -874,6 +887,7 @@ impl ChannelRights {
         unarchive: false,
         leave: false,
         read_only: false,
+        move_thread: false,
     };
 }
 
@@ -888,6 +902,7 @@ impl Default for ChannelRights {
             unarchive: true,
             leave: true,
             read_only: false,
+            move_thread: false,
         }
     }
 }
@@ -1574,6 +1589,9 @@ pub enum ChannelEvent {
     },
     /// The user wants to forward `post` to another channel (#213).
     Forward(SharedString),
+    /// The user wants to move `post`'s thread to another channel, as
+    /// licensed servers allow.
+    MoveThread(SharedString),
     /// The user pressed an interactive message's button or picked from its
     /// menu (#211).
     PostAction(crate::interactive::ActionChoice),
@@ -1983,7 +2001,7 @@ impl PostHost for ChannelView {
             return;
         };
         self.select_post(&id, window, cx);
-        let delete_others = self.model.as_ref().is_some_and(|model| model.delete_others);
+        let delete_others = self.post_rights();
         let mut items = post_row::link_items(&cx.entity().downgrade(), &url);
         items.extend(Self::context_items_for(&post, self.away, delete_others, cx));
         self.open_menu(items, at, window, cx);
@@ -2009,7 +2027,7 @@ impl PostHost for ChannelView {
             return;
         };
         self.select_post(&id, window, cx);
-        let delete_others = self.model.as_ref().is_some_and(|model| model.delete_others);
+        let delete_others = self.post_rights();
         let mut items = post_row::file_items(&cx.entity().downgrade(), &file, &post.files, cx);
         items.extend(Self::context_items_for(&post, self.away, delete_others, cx));
         self.open_menu(items, at, window, cx);
@@ -2792,6 +2810,15 @@ impl ChannelView {
     }
 
     /// The post `id` in the model.
+    fn post_rights(&self) -> PostRights {
+        self.model
+            .as_ref()
+            .map_or_else(PostRights::default, |model| PostRights {
+                delete_others: model.delete_others,
+                move_thread: model.rights.move_thread,
+            })
+    }
+
     fn shown_post(&self, id: &str) -> Option<&Post> {
         self.model.as_ref()?.posts.iter().find(|post| post.id == id)
     }
@@ -4577,7 +4604,7 @@ impl ChannelView {
         let Some(post) = self.shown_post(id).cloned() else {
             return;
         };
-        let delete_others = self.model.as_ref().is_some_and(|model| model.delete_others);
+        let delete_others = self.post_rights();
         let items = match menu {
             PostMenu::More => Self::more_items_for(&post, self.away, delete_others, cx),
             PostMenu::Context => Self::context_items_for(&post, self.away, delete_others, cx),
@@ -4590,7 +4617,7 @@ impl ChannelView {
     fn more_items_for(
         post: &Post,
         away: bool,
-        delete_others: bool,
+        rights: PostRights,
         cx: &Context<Self>,
     ) -> Vec<MenuItem> {
         let view = cx.entity().downgrade();
@@ -4764,15 +4791,23 @@ impl ChannelView {
                     Box::new(move |this, _, cx| this.toggle_pin(id.clone(), cx)),
                 )
             },
-            {
-                let id = id.clone();
-                act(
-                    "copy-link",
-                    t!("chan-copy-link"),
-                    Box::new(move |_, _, cx| cx.emit(ChannelEvent::CopyLink(id.clone()))),
-                )
-            },
         ]);
+        if rights.move_thread && post.kind == PostKind::Regular {
+            let id = id.clone();
+            items.push(act(
+                "move",
+                t!("chan-move-thread"),
+                Box::new(move |_, _, cx| cx.emit(ChannelEvent::MoveThread(id.clone()))),
+            ));
+        }
+        items.extend([{
+            let id = id.clone();
+            act(
+                "copy-link",
+                t!("chan-copy-link"),
+                Box::new(move |_, _, cx| cx.emit(ChannelEvent::CopyLink(id.clone()))),
+            )
+        }]);
         let root = (!post.root_id.is_empty()).then_some(&post.root_id);
         items.extend(crate::apps::post_menu_items(
             &view,
@@ -4791,7 +4826,7 @@ impl ChannelView {
             ));
         }
         items.extend(copy_items);
-        if deletable(post, away, delete_others) {
+        if deletable(post, away, rights.delete_others) {
             let delete_id = id.clone();
             items.push(
                 act(
@@ -4812,12 +4847,12 @@ impl ChannelView {
     fn context_items_for(
         post: &Post,
         away: bool,
-        delete_others: bool,
+        rights: PostRights,
         cx: &Context<Self>,
     ) -> Vec<MenuItem> {
         // The server does not have it yet: nothing to reply to or react to.
         if post.status != PostStatus::Sent {
-            return Self::more_items_for(post, away, delete_others, cx);
+            return Self::more_items_for(post, away, rights, cx);
         }
         let view = cx.entity().downgrade();
         let id = post.id.clone();
@@ -4866,7 +4901,7 @@ impl ChannelView {
             );
         }
         items.push(MenuItem::separator());
-        items.extend(Self::more_items_for(post, away, delete_others, cx));
+        items.extend(Self::more_items_for(post, away, rights, cx));
         items
     }
 

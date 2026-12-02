@@ -67,6 +67,7 @@ chan-copy-text = Copy text
 chan-copy-markdown = Copy as Markdown
 chan-dismiss = Dismiss message
 chan-forward = Forward…
+chan-move-thread = Move thread…
 chan-follow-thread = Follow thread
 chan-unfollow-thread = Unfollow thread
 # On an unanswered message, as the webapp names it.

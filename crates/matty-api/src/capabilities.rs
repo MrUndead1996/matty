@@ -259,10 +259,65 @@ pub struct ServerCapabilities {
     /// `api.channel.bookmark.channel_bookmark.license.error` (recorded
     /// from 10.5, whose config still reports the flag on).
     pub channel_bookmarks: bool,
+    /// Move Thread (the server's "Wrangler"): on behind the
+    /// `MoveThreadsEnabled` feature flag, and only with a license.
+    pub move_threads: Option<MoveThreads>,
     /// The server has a license.
     pub licensed: bool,
     /// The license tier, such as `professional` or `enterprise`.
     pub sku: Option<String>,
+}
+
+/// Who may move threads, and from where (`WranglerSettings`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MoveThreads {
+    /// System roles allowed to move threads; empty allows everyone. A
+    /// system admin always may.
+    pub permitted_roles: Vec<String>,
+    /// Email domains a mover's address must end in; empty allows any.
+    pub allowed_email_domains: Vec<String>,
+    /// Threads may move to a channel of another team.
+    pub to_another_team: bool,
+    /// Threads may move out of private channels.
+    pub from_private: bool,
+    /// Threads may move out of direct messages.
+    pub from_direct: bool,
+    /// Threads may move out of group messages.
+    pub from_group: bool,
+}
+
+impl MoveThreads {
+    /// Whether a user with these system `roles` and `email` may move
+    /// threads at all, as the server checks.
+    pub fn permits(&self, roles: &str, email: &str) -> bool {
+        let roles: Vec<&str> = roles.split_whitespace().collect();
+        if roles.contains(&"system_admin") {
+            return true;
+        }
+        let role_ok = self.permitted_roles.is_empty()
+            || self
+                .permitted_roles
+                .iter()
+                .any(|permitted| roles.contains(&permitted.as_str()));
+        let email = email.to_ascii_lowercase();
+        let domain_ok = self.allowed_email_domains.is_empty()
+            || self.allowed_email_domains.iter().any(|domain| {
+                let domain = domain.trim_start_matches('@').to_ascii_lowercase();
+                email.ends_with(&format!("@{domain}"))
+            });
+        role_ok && domain_ok
+    }
+}
+
+/// A comma-separated setting as its trimmed, non-empty parts.
+fn list(map: &OldFormat, key: &str) -> Vec<String> {
+    text(map, key)
+        .unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .map(str::to_owned)
+        .collect()
 }
 
 /// The raw `format=old` payload: every value is a string.
@@ -552,6 +607,16 @@ impl ServerCapabilities {
                     Some(_) => flag(config, "FeatureFlagChannelBookmarks"),
                     None => version >= Version::new(10, 0, 0),
                 },
+            move_threads: (licensed && flag(config, "FeatureFlagMoveThreadsEnabled")).then(|| {
+                MoveThreads {
+                    permitted_roles: list(config, "WranglerPermittedWranglerRoles"),
+                    allowed_email_domains: list(config, "WranglerAllowedEmailDomain"),
+                    to_another_team: flag(config, "WranglerMoveThreadToAnotherTeamEnable"),
+                    from_private: flag(config, "WranglerMoveThreadFromPrivateChannelEnable"),
+                    from_direct: flag(config, "WranglerMoveThreadFromDirectMessageChannelEnable"),
+                    from_group: flag(config, "WranglerMoveThreadFromGroupMessageChannelEnable"),
+                }
+            }),
             licensed,
             sku,
         })
@@ -607,6 +672,45 @@ mod tests {
             &load("license_client_enterprise.json"),
         )
         .unwrap()
+    }
+
+    #[test]
+    fn move_thread_needs_the_flag_and_a_license_and_follows_the_settings() {
+        let read = |licensed: bool, pairs: &[(&str, &str)]| {
+            let mut config = OldFormat::from([("Version".into(), serde_json::json!("10.5.0"))]);
+            for (key, value) in pairs {
+                config.insert((*key).into(), serde_json::json!(value));
+            }
+            let license = OldFormat::from([(
+                "IsLicensed".into(),
+                serde_json::json!(if licensed { "true" } else { "false" }),
+            )]);
+            ServerCapabilities::from_old_format(&config, &license)
+                .unwrap()
+                .move_threads
+        };
+        let on = [
+            ("FeatureFlagMoveThreadsEnabled", "true"),
+            (
+                "WranglerPermittedWranglerRoles",
+                "system_user_manager, system_user",
+            ),
+            ("WranglerAllowedEmailDomain", "example.com"),
+            ("WranglerMoveThreadFromPrivateChannelEnable", "true"),
+        ];
+        assert_eq!(read(false, &on), None);
+        assert_eq!(read(true, &on[1..]), None);
+        let moves = read(true, &on).unwrap();
+        assert_eq!(
+            moves.permitted_roles,
+            ["system_user_manager", "system_user"]
+        );
+        assert!(moves.from_private && !moves.from_direct && !moves.to_another_team);
+        assert!(moves.permits("system_user", "ada@example.com"));
+        assert!(!moves.permits("system_user", "ada@elsewhere.test"));
+        assert!(!moves.permits("system_guest", "ada@example.com"));
+        assert!(moves.permits("system_user system_admin", "root@elsewhere.test"));
+        assert!(MoveThreads::default().permits("system_guest", ""));
     }
 
     #[test]

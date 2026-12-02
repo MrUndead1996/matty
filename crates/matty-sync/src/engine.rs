@@ -959,6 +959,14 @@ pub enum Command {
         /// What to change.
         patch: matty_api::TeamPatch,
     },
+    /// Moves `post_id`'s thread to `channel_id`; the server's post
+    /// events move it here.
+    MoveThread {
+        /// The thread's root, or one of its replies.
+        post_id: String,
+        /// Where it goes.
+        channel_id: String,
+    },
     /// Replaces a team's invite link (#987); the team comes back in
     /// [`ChangeSet::TeamSettings`](crate::ChangeSet::TeamSettings).
     RegenerateInvite {
@@ -1684,6 +1692,14 @@ impl std::fmt::Debug for Command {
                 .debug_struct("PatchTeam")
                 .field("team_id", team_id)
                 .field("patch", patch)
+                .finish(),
+            Self::MoveThread {
+                post_id,
+                channel_id,
+            } => f
+                .debug_struct("MoveThread")
+                .field("post_id", post_id)
+                .field("channel_id", channel_id)
                 .finish(),
             Self::RegenerateInvite { team_id } => f
                 .debug_struct("RegenerateInvite")
@@ -3044,6 +3060,13 @@ impl Engine {
                 Message::Command(Command::PatchTeam { team_id, patch }) => {
                     writes.push(Write::PatchTeam { team_id, patch });
                 }
+                Message::Command(Command::MoveThread {
+                    post_id,
+                    channel_id,
+                }) => writes.push(Write::MoveThread {
+                    post_id,
+                    channel_id,
+                }),
                 Message::Command(Command::RegenerateInvite { team_id }) => {
                     writes.push(Write::RegenerateInvite { team_id });
                 }

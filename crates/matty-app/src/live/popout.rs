@@ -100,6 +100,7 @@ impl Live {
             open: None,
             posts: None,
             max_post_size: self.max_post_size,
+            move_threads: self.move_threads.clone(),
             thread: None,
             thread_pages: (false, false),
             reply_roots: Arc::from([]),

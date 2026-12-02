@@ -230,6 +230,18 @@ mod style_preview;
 mod teams;
 mod triage;
 
+/// A thread the user is about to move, once the switcher picked where.
+#[derive(Clone, Debug)]
+struct MoveThread {
+    post: SharedString,
+    to: SharedString,
+    /// The destination's sidebar name.
+    name: SharedString,
+    /// Either side is private or a conversation, so who can read it
+    /// changes.
+    access_changes: bool,
+}
+
 pub struct MainWindow {
     settings: Entity<SettingsStore>,
     /// Shown until a session exists; sync replaces it with the workspace.
@@ -419,6 +431,10 @@ pub struct MainWindow {
     /// "Forward to …" with an optional comment, once the switcher picked
     /// where (#213).
     forward: Entity<crate::forward::ForwardView>,
+    /// "Move thread to …?", for the post and the channel the switcher
+    /// picked, with that channel's name and whether access changes.
+    move_thread_dialog: DialogHandle,
+    moving: std::rc::Rc<std::cell::RefCell<Option<MoveThread>>>,
     link_join_offer: Option<crate::links::JoinOffer>,
     /// A permalink's post to show once its channel, just joined, opens.
     link_jump: Option<(SharedString, SharedString)>,
@@ -1404,6 +1420,7 @@ impl MainWindow {
                     }
                 }
                 ChannelEvent::Forward(post) => this.start_forward(post.clone(), window, cx),
+                ChannelEvent::MoveThread(post) => this.start_move_thread(post.clone(), window, cx),
             },
         )
         .detach();
@@ -1742,6 +1759,8 @@ impl MainWindow {
             web_path: None,
             link_join: DialogHandle::new(false),
             forward,
+            move_thread_dialog: DialogHandle::new(false),
+            moving: Default::default(),
             link_join_offer: None,
             link_jump: None,
             login_server: None,
@@ -2285,6 +2304,129 @@ impl MainWindow {
         let popup =
             dialog_popup("forward.popup", "Forward message", cx).child(self.forward.clone());
         dialog("forward", &handle, popup, window, cx)
+    }
+
+    /// Moves `post`'s thread: the switcher picks where, among the shown
+    /// team's channels and conversations other than its own.
+    fn start_move_thread(
+        &mut self,
+        post: SharedString,
+        window: &mut Window,
+        _cx: &mut Context<Self>,
+    ) {
+        let Some(from) = self
+            .live
+            .as_ref()
+            .and_then(|live| live.post_channel(&post))
+            .map(SharedString::from)
+        else {
+            return;
+        };
+        // After the menu has closed and handed focus back, so the
+        // switcher's field keeps it.
+        let switcher = self.switcher.clone();
+        window.on_next_frame(move |window, cx| {
+            switcher.update(cx, |switcher, cx| {
+                switcher.open_move_thread(post, from, window, cx)
+            });
+        });
+    }
+
+    /// Asks "Move thread to …?" once the switcher picked `to`.
+    fn ask_move_thread(
+        &mut self,
+        post: SharedString,
+        to: SharedString,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let kind = |id: &str| {
+            self.sidebar
+                .read(cx)
+                .model()
+                .categories
+                .iter()
+                .flat_map(|category| category.rows.iter())
+                .find(|row| row.id.as_ref() == id)
+                .map(|row| row.kind.clone())
+        };
+        let from = self.live.as_ref().and_then(|live| live.post_channel(&post));
+        let private = |kind: Option<crate::sidebar::ChannelKind>| {
+            !matches!(kind, Some(crate::sidebar::ChannelKind::Public))
+        };
+        let access_changes = private(kind(&to)) || from.is_none_or(|from| private(kind(&from)));
+        *self.moving.borrow_mut() = Some(MoveThread {
+            name: self.channel_name(&to, cx),
+            post,
+            to,
+            access_changes,
+        });
+        // After the switcher has closed and handed focus back.
+        let handle = self.move_thread_dialog.clone();
+        cx.spawn_in(window, async move |_, cx| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(200))
+                .await;
+            cx.update(|window, cx| handle.open(window, cx)).ok();
+        })
+        .detach();
+    }
+
+    fn move_thread(&mut self, moving: MoveThread, cx: &mut Context<Self>) {
+        let Some(live) = &self.live else {
+            self.push_error(crate::t!("move-thread-offline").to_string(), cx);
+            return;
+        };
+        live.send(matty_sync::Command::MoveThread {
+            post_id: moving.post.to_string(),
+            channel_id: moving.to.to_string(),
+        });
+        self.toasts.update(cx, |toasts, cx| {
+            toasts.push(
+                "move-thread",
+                Notice::new(crate::t!(
+                    "move-thread-moved",
+                    name = moving.name.to_string()
+                ))
+                .timeout(std::time::Duration::from_secs(4)),
+                cx,
+            );
+        });
+    }
+
+    fn move_thread_dialog(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let (name, access_changes) = self
+            .moving
+            .borrow()
+            .as_ref()
+            .map(|moving| (moving.name.to_string(), moving.access_changes))
+            .unwrap_or_default();
+        let mut detail = crate::t!("move-thread-detail").to_string();
+        if access_changes {
+            detail = format!("{detail} {}", crate::t!("move-thread-access"));
+        }
+        let moving = self.moving.clone();
+        let main = cx.entity().downgrade();
+        crate::ui::alert_dialog::alert_dialog(
+            "move-thread.dialog",
+            &self.move_thread_dialog,
+            settings_pages::confirm_popup(
+                "move-thread",
+                crate::t!("move-thread-title", name = name),
+                detail.into(),
+                crate::t!("move-thread-confirm"),
+                cx,
+            ),
+            window,
+            cx,
+        )
+        .on_ok(move |_, _, cx| {
+            if let Some(moving) = moving.borrow_mut().take() {
+                main.update(cx, |this, cx| this.move_thread(moving, cx))
+                    .ok();
+            }
+            true
+        })
     }
 
     /// Marks the channel unread from `post` on, here and on the server.
@@ -6357,6 +6499,7 @@ impl Render for MainWindow {
             .child(self.directory_dialogs(window, cx))
             .child(self.link_join_dialog(window, cx))
             .child(self.forward_dialog(window, cx))
+            .child(self.move_thread_dialog(window, cx))
             .child(self.interactive_dialog.clone())
             .child(switcher_element)
             .child(self.toasts.clone())

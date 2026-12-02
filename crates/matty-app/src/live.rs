@@ -70,6 +70,8 @@ pub struct Live {
     /// ([`Self::open_early`]), and what sync has sent of it so far.
     early: Option<Early>,
     max_post_size: Option<usize>,
+    /// Move Thread's settings, when the server has it on.
+    move_threads: Option<matty_api::capabilities::MoveThreads>,
     /// The thread in the right pane: its root, and its posts once sync
     /// has published them (root first).
     thread: Option<(String, Option<Arc<[matty_api::models::Post]>>)>,
@@ -912,6 +914,7 @@ impl Live {
                 posts: None,
                 early: None,
                 max_post_size: None,
+                move_threads: None,
                 thread: None,
                 thread_pages: (false, false),
                 reply_roots: Arc::from([]),
@@ -1663,7 +1666,12 @@ impl Live {
         let public = match self.open.as_ref().map(|row| &row.kind) {
             Some(ChannelKind::Public) => true,
             Some(ChannelKind::Private) => false,
-            _ => return crate::channel::ChannelRights::NONE,
+            _ => {
+                return crate::channel::ChannelRights {
+                    move_thread: self.may_move_threads(),
+                    ..crate::channel::ChannelRights::NONE
+                };
+            }
         };
         let names = self.role_names();
         let known = !self.is_system_admin()
@@ -1709,7 +1717,27 @@ impl Live {
             unarchive: may("manage_team"),
             leave: !default,
             read_only: !may("create_post"),
+            move_thread: self.may_move_threads(),
         }
+    }
+
+    /// Whether Move Thread is on and lets the user move threads out of
+    /// the open channel, as the server would: their roles and email, and
+    /// the settings for private channels and conversations.
+    fn may_move_threads(&self) -> bool {
+        let (Some(settings), Some(row)) = (&self.move_threads, &self.open) else {
+            return false;
+        };
+        let from = match row.kind {
+            ChannelKind::Public => true,
+            ChannelKind::Private => settings.from_private,
+            ChannelKind::Direct { .. } => settings.from_direct,
+            ChannelKind::Group { .. } => settings.from_group,
+        };
+        from && self
+            .users
+            .get(&self.me.0)
+            .is_some_and(|me| settings.permits(&me.roles, &me.email))
     }
 
     /// A team's invite link from its invite id; none when the server left
@@ -4138,6 +4166,12 @@ impl Live {
             ChangeSet::Scheduled(posts) => update.scheduled = Some(posts.clone()),
             ChangeSet::Config(capabilities) => {
                 self.max_post_size = Some(capabilities.max_post_size);
+                if self.move_threads != capabilities.move_threads {
+                    self.move_threads = capabilities.move_threads.clone();
+                    if self.posts.is_some() {
+                        update.channel = self.channel_update();
+                    }
+                }
                 update.max_file_size = Some(capabilities.max_file_size);
                 update.features = Some(crate::priority::Features::of(capabilities));
                 update.help_links = Some(capabilities.help_links.clone());
@@ -6521,6 +6555,7 @@ mod tests {
             unarchive: false,
             leave: true,
             read_only: false,
+            move_thread: false,
         };
         assert_eq!(live.details(0).rights, member_rights);
         // The server names the scheme's admin role on the membership.
@@ -6547,6 +6582,7 @@ mod tests {
                 unarchive: true,
                 leave: true,
                 read_only: false,
+                move_thread: false,
             }
         );
         // A moderated channel: its scheme's member role has no
@@ -6577,6 +6613,39 @@ mod tests {
         let town = live.details(0).rights;
         assert!(!town.leave && !town.archive && !town.convert);
         assert!(town.edit && town.members);
+    }
+
+    #[test]
+    fn move_thread_follows_the_server_settings_and_the_channel_kind() {
+        let mut live = live();
+        live.apply(&ChangeSet::Users(Arc::from(vec![User {
+            id: "me".into(),
+            roles: "system_user".into(),
+            email: "ada@example.com".into(),
+            ..User::default()
+        }])));
+        live.open(ChannelRow::new("c1", "town", ChannelKind::Public));
+        // Off unless the server has it on.
+        assert!(!live.details(0).rights.move_thread);
+        live.move_threads = Some(matty_api::capabilities::MoveThreads {
+            allowed_email_domains: vec!["example.com".into()],
+            ..Default::default()
+        });
+        assert!(live.details(0).rights.move_thread);
+        live.open(ChannelRow::new("c2", "secret", ChannelKind::Private));
+        assert!(!live.details(0).rights.move_thread);
+        live.open(ChannelRow::new(
+            "d1",
+            "Ada",
+            ChannelKind::Group { members: 3 },
+        ));
+        assert!(!live.details(0).rights.move_thread);
+        if let Some(settings) = &mut live.move_threads {
+            settings.from_group = true;
+            settings.allowed_email_domains = vec!["elsewhere.test".into()];
+        }
+        // The user's address is outside the allowed domains.
+        assert!(!live.details(0).rights.move_thread);
     }
 
     #[test]
