@@ -802,6 +802,15 @@ pub fn channel(conn: &Connection, channel_id: &str) -> Result<Option<Channel>> {
     Ok(channel)
 }
 
+/// Every cached channel's id.
+pub fn channel_ids(conn: &Connection) -> Result<std::collections::HashSet<String>> {
+    let ids = conn
+        .prepare_cached("SELECT id FROM channels")?
+        .query_map([], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(ids)
+}
+
 /// A team's cached public channels, archived ones included, for browsing
 /// without the server.
 pub fn public_channels(conn: &Connection, team_id: &str) -> Result<Vec<Channel>> {

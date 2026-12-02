@@ -178,6 +178,9 @@ pub(crate) enum Write {
         query: Box<SearchQuery>,
         /// Every team the user is on, not just `team_id`.
         all_teams: bool,
+        /// The channels the cache has: results from any other (an
+        /// archived one, say) fetch theirs to be named.
+        cached: std::sync::Arc<std::collections::HashSet<String>>,
     },
     Listing(crate::Listing),
     Reminder {
@@ -1180,6 +1183,7 @@ pub(crate) async fn run(
                 team_id,
                 query,
                 all_teams,
+                cached,
             } => {
                 let results = if all_teams {
                     client.search_posts_everywhere(&query).await?
@@ -1209,7 +1213,20 @@ pub(crate) async fn run(
                 } else {
                     Vec::new()
                 };
+                let mut channels: Vec<matty_api::models::Channel> = Vec::new();
+                for post in &posts {
+                    if cached.contains(&post.channel_id)
+                        || channels.iter().any(|channel| channel.id == post.channel_id)
+                    {
+                        continue;
+                    }
+                    match client.channel(&post.channel_id).await {
+                        Ok(channel) => channels.push(channel),
+                        Err(error) => tracing::warn!(%error, "result's channel failed"),
+                    }
+                }
                 Some(Loaded::Search {
+                    channels,
                     more: posts.len() >= query.per_page as usize,
                     posts,
                     terms: query.terms,

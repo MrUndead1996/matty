@@ -3123,10 +3123,14 @@ impl Engine {
                     query.time_zone_offset = time_zone_offset;
                     query.page = page;
                     query.per_page = SEARCH_PAGE;
+                    // As the web app does: archived channels are searched
+                    // too, and their results say so.
+                    query.include_deleted_channels = true;
                     writes.push(Write::Search {
                         team_id,
                         query: Box::new(query),
                         all_teams,
+                        cached: Arc::new(sidebar::channel_ids(&tx)?),
                     });
                 }
                 Message::Command(Command::FindPeople { team_id }) => {
@@ -4832,16 +4836,34 @@ impl Engine {
                 mut posts,
                 more,
                 files,
+                channels,
             } => {
                 // Search leaves out whether the user follows a root's
                 // thread; the cache knows (Follow under the result).
                 posts::with_followed_threads(self.store.conn(), &mut posts)?;
+                let mut archived: Vec<matty_api::models::Channel> = Vec::new();
+                for post in &posts {
+                    if archived.iter().any(|channel| channel.id == post.channel_id) {
+                        continue;
+                    }
+                    let channel = match sidebar::channel(self.store.conn(), &post.channel_id)? {
+                        Some(channel) => Some(channel),
+                        None => channels
+                            .iter()
+                            .find(|channel| channel.id == post.channel_id)
+                            .cloned(),
+                    };
+                    if let Some(channel) = channel.filter(|channel| channel.delete_at != 0) {
+                        archived.push(channel);
+                    }
+                }
                 dirty.direct.push(ChangeSet::Search {
                     terms,
                     page,
                     posts: Arc::from(posts),
                     more,
                     files: Arc::from(files),
+                    archived: Arc::from(archived),
                 })
             }
             Loaded::Listing { listing, mut posts } => {
@@ -5934,6 +5956,7 @@ fn cached_search(
         more: found.len() == per_page,
         posts: Arc::from(found),
         files: Arc::default(),
+        archived: Arc::default(),
     })
 }
 

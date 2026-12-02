@@ -233,6 +233,8 @@ pub(crate) enum Loaded {
         posts: Vec<matty_api::models::Post>,
         more: bool,
         files: Vec<matty_api::models::FileInfo>,
+        /// The results' channels that the cache lacked.
+        channels: Vec<matty_api::models::Channel>,
     },
     /// A listing's posts, newest first.
     Listing {

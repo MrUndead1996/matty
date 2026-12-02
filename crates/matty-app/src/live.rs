@@ -2514,7 +2514,12 @@ impl Live {
             channel_id: info.channel_id.clone().into(),
             channel_name: self
                 .channel_name(&info.channel_id)
-                .unwrap_or_else(|| "Another channel".into()),
+                .or_else(|| {
+                    self.archived
+                        .get(&info.channel_id)
+                        .map(|row| crate::t!("listed-archived", name = row.name.to_string()))
+                })
+                .unwrap_or_else(|| crate::t!("listed-another-channel")),
             post_id: info.post_id.clone().into(),
             author: self
                 .users
@@ -2678,7 +2683,10 @@ impl Live {
             })
             .find(|(_, channel)| channel.id == post.channel_id);
         let Some((team_id, channel)) = channel else {
-            return "Another channel".into();
+            return match self.archived.get(&post.channel_id) {
+                Some(row) => crate::t!("listed-archived", name = row.name.to_string()),
+                None => crate::t!("listed-another-channel"),
+            };
         };
         let name = self.sidebar_name(channel);
         let name = if channel.kind == "D" {
@@ -3050,17 +3058,7 @@ impl Live {
                 self.archived = channels
                     .iter()
                     .filter(|channel| channel.delete_at != 0)
-                    .map(|channel| {
-                        let kind = if channel.kind == "P" {
-                            ChannelKind::Private
-                        } else {
-                            ChannelKind::Public
-                        };
-                        let row =
-                            ChannelRow::new(channel.id.clone(), channel.display_name.clone(), kind)
-                                .handle(channel.name.clone());
-                        (channel.id.clone(), row)
-                    })
+                    .map(|channel| (channel.id.clone(), archived_row(channel)))
                     .collect();
                 let mut rows: Vec<_> = channels
                     .iter()
@@ -3425,7 +3423,14 @@ impl Live {
                 posts,
                 more,
                 files,
+                archived,
             } => {
+                // Results from an archived channel open it to read, as
+                // Browse's do (#965).
+                for channel in archived.iter() {
+                    self.archived
+                        .insert(channel.id.clone(), archived_row(channel));
+                }
                 if let Some((asked, results)) = self.search.as_mut()
                     && asked == terms
                     && *page == self.search_page.0
@@ -4844,6 +4849,17 @@ fn effective_sorting(section: &SidebarSection) -> &str {
         "" => "alpha",
         sorting => sorting,
     }
+}
+
+/// An archived channel's row, to open it and read from Browse or search.
+fn archived_row(channel: &Channel) -> ChannelRow {
+    let kind = if channel.kind == "P" {
+        ChannelKind::Private
+    } else {
+        ChannelKind::Public
+    };
+    ChannelRow::new(channel.id.clone(), channel.display_name.clone(), kind)
+        .handle(channel.name.clone())
 }
 
 #[cfg(test)]
@@ -6998,6 +7014,7 @@ mod tests {
                     size: 2048,
                     ..Default::default()
                 }]),
+                archived: Arc::default(),
             })
             .search
             .unwrap();
@@ -7021,6 +7038,7 @@ mod tests {
                 posts: Arc::from(vec![hit("p2"), hit("p3")]),
                 more: false,
                 files: Arc::from(Vec::new()),
+                archived: Arc::default(),
             })
             .search
             .unwrap();
@@ -7071,6 +7089,7 @@ mod tests {
             terms: "lunc".into(),
             posts: Arc::from(vec![hit("p0", "town")]),
             files: Arc::from(Vec::new()),
+            archived: Arc::default(),
         });
         assert_eq!(stale.search, None);
         let model = live
@@ -7080,6 +7099,7 @@ mod tests {
                 terms: "lunch".into(),
                 posts: Arc::from(vec![hit("p1", "town"), hit("p2", "elsewhere")]),
                 files: Arc::from(Vec::new()),
+                archived: Arc::default(),
             })
             .search
             .unwrap();
@@ -7118,6 +7138,7 @@ mod tests {
                 terms: "lunch".into(),
                 posts: Arc::from(vec![hit("p1", "town"), reply]),
                 files: Arc::from(Vec::new()),
+                archived: Arc::default(),
             })
             .search
             .unwrap();

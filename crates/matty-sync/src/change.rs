@@ -362,6 +362,9 @@ pub enum ChangeSet {
         more: bool,
         /// The files that matched, on the first page only (#207).
         files: Arc<[matty_api::models::FileInfo]>,
+        /// The archived channels among the results' channels: the sidebar
+        /// no longer lists them, so this names them.
+        archived: Arc<[matty_api::models::Channel]>,
     },
     /// A channel's newest posts, oldest first: the answer to
     /// [`Command::Peek`](crate::Command::Peek). Their authors come ahead in

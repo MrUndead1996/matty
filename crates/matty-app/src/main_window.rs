@@ -5805,7 +5805,9 @@ impl MainWindow {
             Some(matty_sync::LinkAnswer::Channel(channel)) => {
                 use crate::links::Opening;
                 // Opening it shows its team first (#89).
-                let member = live.team_of(&channel.id).is_some();
+                // An archived channel a search found opens to read (#965).
+                let member =
+                    live.team_of(&channel.id).is_some() || live.row_to_open(&channel.id).is_some();
                 let on_team = channel.team_id.is_empty() || live.on_team(&channel.team_id);
                 match crate::links::opening(&channel, member, on_team) {
                     Opening::Open => self.open_at(channel.id.clone().into(), post, window, cx),
