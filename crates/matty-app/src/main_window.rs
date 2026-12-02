@@ -3304,14 +3304,14 @@ impl MainWindow {
                         let mut model = view.model().clone();
                         model.busy = false;
                         match checked {
-                            Ok(capabilities) => {
+                            Ok((capabilities, brand_image)) => {
                                 model.step = LoginStep::Methods {
                                     server_name: capabilities
                                         .site_name
                                         .clone()
                                         .unwrap_or_else(|| host(&url))
                                         .into(),
-                                    methods: crate::live::methods(&capabilities, &url),
+                                    methods: crate::live::methods(&capabilities, &url, brand_image),
                                 };
                                 model.error = None;
                             }
@@ -3438,6 +3438,8 @@ impl MainWindow {
                     server_name: host(url).into(),
                     methods: SignInMethods {
                         sso_names: Vec::new(),
+                        brand: None,
+                        title: None,
                         password: true,
                         ldap: false,
                         sso: vec![SsoProvider::GitLab],

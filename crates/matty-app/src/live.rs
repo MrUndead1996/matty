@@ -4730,14 +4730,34 @@ fn connection_state(state: &matty_api::ws::ConnectionState) -> ConnectionState {
 /// Checks `url` and reads how its server lets people sign in: `system/ping`
 /// first, then the client config. A server older than Matty supports is
 /// refused here, before anyone signs in.
-pub async fn check_server(url: String) -> Result<ServerCapabilities, String> {
+pub async fn check_server(
+    url: String,
+) -> Result<(ServerCapabilities, Option<Arc<gpui_kit::Image>>), String> {
     let address = url.clone();
     let answer = matty_sync::io::run(async move {
         let client = Client::new(&url).map_err(ProbeError::Ping)?;
-        client.probe().await
+        let capabilities = client.probe().await?;
+        // The sign-in page shows the brand image; without one the server
+        // answers 404 and the page keeps its welcome.
+        let brand = match capabilities.custom_brand {
+            Some(_) => match client
+                .get_bytes_query("brand/image", &[("t", "0".to_owned())], None)
+                .await
+            {
+                Ok(matty_api::Fetched::Fresh {
+                    bytes,
+                    content_type,
+                    ..
+                }) => image_format(&bytes, content_type.as_deref().unwrap_or_default())
+                    .map(|format| Arc::new(gpui_kit::Image::from_bytes(format, bytes))),
+                _ => None,
+            },
+            None => None,
+        };
+        Ok((capabilities, brand))
     });
     match answer.recv().await {
-        Ok(Ok(capabilities)) => supported(capabilities),
+        Ok(Ok((capabilities, brand))) => supported(capabilities).map(|caps| (caps, brand)),
         Ok(Err(error)) => Err(probe_error(&address, &error)),
         Err(_) => Err(STOPPED.into()),
     }
@@ -4833,7 +4853,11 @@ type ThreadList = (
 const STOPPED: &str = "Matty could not start its network thread. Quit and open it again.";
 
 /// What the sign-in card offers for the server at `server`.
-pub fn methods(capabilities: &ServerCapabilities, server: &str) -> SignInMethods {
+pub fn methods(
+    capabilities: &ServerCapabilities,
+    server: &str,
+    brand_image: Option<Arc<gpui_kit::Image>>,
+) -> SignInMethods {
     let sso = &capabilities.sso;
     let providers = [
         (sso.gitlab, SsoProvider::GitLab),
@@ -4866,6 +4890,14 @@ pub fn methods(capabilities: &ServerCapabilities, server: &str) -> SignInMethods
             .into_iter()
             .filter_map(|(on, provider)| on.then_some(provider))
             .collect(),
+        brand: capabilities
+            .custom_brand
+            .as_ref()
+            .map(|brand| crate::login::Brand {
+                image: brand_image.map(crate::login::BrandImage),
+                text: brand.text.clone().map(Into::into),
+            }),
+        title: capabilities.sign_in_title.clone().map(Into::into),
         sso_names: [
             (SsoProvider::GitLab, &sso.gitlab_name),
             (SsoProvider::OpenId, &sso.openid_name),

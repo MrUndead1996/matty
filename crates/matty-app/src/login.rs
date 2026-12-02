@@ -61,11 +61,37 @@ pub struct SignInMethods {
     /// The names the server gives its sign-in buttons, where an admin
     /// renamed them (`SamlLoginButtonText` and the like).
     pub sso_names: Vec<(SsoProvider, SharedString)>,
+    /// The admin's branding, shown in place of the welcome.
+    pub brand: Option<Brand>,
+    /// The admin's title for the sign-in card, in place of "Sign in".
+    pub title: Option<SharedString>,
     /// Where "Forgot your password?" goes, when the server offers it.
     pub forgot_password: Option<SharedString>,
     /// Where "Create an account" goes, when the server lets anyone sign up.
     pub sign_up: Option<SharedString>,
 }
+
+/// A server's custom branding on the sign-in page (`EnableCustomBrand`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Brand {
+    /// The brand image, when the admin uploaded one; without it the
+    /// welcome title shows.
+    pub image: Option<BrandImage>,
+    /// The text under it.
+    pub text: Option<SharedString>,
+}
+
+/// The brand image, compared by identity so the methods stay comparable.
+#[derive(Clone, Debug)]
+pub struct BrandImage(pub std::sync::Arc<gpui_kit::Image>);
+
+impl PartialEq for BrandImage {
+    fn eq(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for BrandImage {}
 
 impl SignInMethods {
     /// What the sign-in button and the waiting card call `provider`: the
@@ -782,7 +808,13 @@ impl LoginView {
             .flex()
             .flex_col()
             .gap(theme.space(4.))
-            .child(Self::card_title(t!("login-sign-in-title"), &theme))
+            .child(Self::card_title(
+                methods
+                    .title
+                    .clone()
+                    .unwrap_or_else(|| t!("login-sign-in-title")),
+                &theme,
+            ))
             .child(server_row);
         if password_form {
             card = card
@@ -1236,6 +1268,44 @@ impl Render for LoginView {
         // official clients.
         let wide = f32::from(window.viewport_size().width) >= f32::from(scaled(&theme, WIDE));
         let (title, hint) = self.hero_text();
+        let brand = match &self.model.step {
+            LoginStep::Methods { methods, .. } | LoginStep::Mfa { methods, .. } => {
+                methods.brand.clone()
+            }
+            _ => None,
+        };
+        let title_size = theme.text(if wide { 52. } else { 32. });
+        let title_line = theme.text(if wide { 58. } else { 38. });
+        let title_text = {
+            let theme = theme.clone();
+            move |title: SharedString| {
+                div()
+                    .text_size(title_size)
+                    .line_height(title_line)
+                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                    .text_color(theme.colors.foreground)
+                    .child(title)
+            }
+        };
+        let (title_element, hint) = match brand {
+            // As the official sign-in page: the brand image in place of the
+            // welcome, and the brand text, if any, in place of its hint.
+            Some(brand) => (
+                match brand.image {
+                    Some(image) => {
+                        use gpui_kit::StyledImage as _;
+                        gpui_kit::img(gpui_kit::ImageSource::Image(image.0))
+                            .max_w(scaled(&theme, 440.))
+                            .max_h(scaled(&theme, 160.))
+                            .object_fit(gpui_kit::ObjectFit::Contain)
+                            .into_any_element()
+                    }
+                    None => title_text(title).into_any_element(),
+                },
+                brand.text.unwrap_or_default(),
+            ),
+            None => (title_text(title).into_any_element(), hint),
+        };
         let hero = div()
             .flex()
             .flex_col()
@@ -1244,14 +1314,7 @@ impl Render for LoginView {
             .when(!wide, |hero| {
                 hero.w_full().max_w(scaled(&theme, CARD_WIDTH))
             })
-            .child(
-                div()
-                    .text_size(theme.text(if wide { 52. } else { 32. }))
-                    .line_height(theme.text(if wide { 58. } else { 38. }))
-                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                    .text_color(theme.colors.foreground)
-                    .child(title),
-            )
+            .child(title_element)
             .child(
                 div()
                     .max_w(scaled(&theme, 440.))
@@ -1366,6 +1429,8 @@ mod tests {
     fn methods(password: bool, ldap: bool) -> SignInMethods {
         SignInMethods {
             sso_names: Vec::new(),
+            brand: None,
+            title: None,
             password,
             ldap,
             sso: Vec::new(),
@@ -1477,6 +1542,8 @@ mod tests {
             server_name: "chat.example.com".into(),
             methods: SignInMethods {
                 sso_names: Vec::new(),
+                brand: None,
+                title: None,
                 password: true,
                 ldap: false,
                 sso: vec![SsoProvider::GitLab, SsoProvider::Saml],
@@ -1629,6 +1696,8 @@ mod tests {
                 server_name: "chat.example.com".into(),
                 methods: SignInMethods {
                     sso_names: Vec::new(),
+                    brand: None,
+                    title: None,
                     password: true,
                     ldap: false,
                     sso: vec![SsoProvider::GitLab],

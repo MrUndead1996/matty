@@ -113,6 +113,8 @@ pub fn login() -> Option<LoginModel> {
     let value = value()?;
     let methods = SignInMethods {
         sso_names: Vec::new(),
+        brand: None,
+        title: None,
         password: true,
         ldap: value == "login-ldap",
         sso: vec![SsoProvider::GitLab, SsoProvider::Google],

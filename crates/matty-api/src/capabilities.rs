@@ -277,10 +277,24 @@ pub struct ServerCapabilities {
     /// Profiles show the custom attributes an admin defined (an
     /// Enterprise license, as the official client decides).
     pub profile_attributes: bool,
+    /// The sign-in page's custom branding (`EnableCustomBrand`): the
+    /// brand image and text in place of the welcome, as the official
+    /// client shows them.
+    pub custom_brand: Option<CustomBrand>,
+    /// The sign-in card's title in place of "Sign in"
+    /// (`CustomDescriptionText`).
+    pub sign_in_title: Option<String>,
     /// The server has a license.
     pub licensed: bool,
     /// The license tier, such as `professional` or `enterprise`.
     pub sku: Option<String>,
+}
+
+/// The sign-in page's custom branding.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CustomBrand {
+    /// The text under the brand image (`CustomBrandText`, Markdown).
+    pub text: Option<String>,
 }
 
 /// Who may move threads, and from where (`WranglerSettings`).
@@ -635,6 +649,10 @@ impl ServerCapabilities {
                 },
             channel_banners: licensed
                 && matches!(text(license, "SkuShortName"), Some("advanced" | "entry")),
+            custom_brand: flag(config, "EnableCustomBrand").then(|| CustomBrand {
+                text: named(config, "CustomBrandText"),
+            }),
+            sign_in_title: named(config, "CustomDescriptionText"),
             profile_attributes: licensed
                 && matches!(
                     text(license, "SkuShortName"),
@@ -939,6 +957,34 @@ mod tests {
         assert_eq!(sso.openid_name.as_deref(), Some("Okta"));
         assert_eq!(sso.gitlab_name, None);
         assert_eq!(team().sso.saml_name, None);
+    }
+
+    #[test]
+    fn the_sign_in_page_takes_the_custom_brand() {
+        let base = load("config_client_team.json");
+        let license = load("license_client_unlicensed.json");
+        let read = |pairs: &[(&str, &str)]| {
+            let mut config = base.clone();
+            for (key, value) in pairs {
+                config.insert((*key).into(), (*value).into());
+            }
+            ServerCapabilities::from_old_format(&config, &license).unwrap()
+        };
+        let branded = read(&[
+            ("EnableCustomBrand", "true"),
+            ("CustomBrandText", "Welcome to **Acme** chat"),
+            ("CustomDescriptionText", "Sign in to Acme"),
+        ]);
+        assert_eq!(
+            branded.custom_brand,
+            Some(CustomBrand {
+                text: Some("Welcome to **Acme** chat".into())
+            })
+        );
+        assert_eq!(branded.sign_in_title.as_deref(), Some("Sign in to Acme"));
+        let off = read(&[("CustomBrandText", "Welcome")]);
+        assert_eq!(off.custom_brand, None);
+        assert_eq!(team().sign_in_title, None);
     }
 
     #[test]
