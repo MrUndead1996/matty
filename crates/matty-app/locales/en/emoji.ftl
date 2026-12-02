@@ -12,6 +12,7 @@ emoji-group-flags = Flags
 
 ## Spelling (spelling.rs)
 
+spelling-add = Add to Dictionary
 spelling-ignore = Ignore Spelling
 
 ## The composer's GIF picker (#958)

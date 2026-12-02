@@ -1,6 +1,7 @@
 //! Spell checking in the composers (#224): misspelled words get gpuicn's
 //! wavy underline a moment after typing stops, and right-clicking one
-//! offers the checker's suggestions and "Ignore Spelling".
+//! offers the checker's suggestions, "Add to Dictionary", which Matty
+//! remembers, and "Ignore Spelling", until Matty quits.
 //!
 //! The checker is `matty-spell`'s: the platform's on macOS, the Hunspell
 //! dictionary for the user's language on Linux. Without one, nothing is
@@ -29,6 +30,14 @@ pub struct IgnoreSpelling {
     pub word: SharedString,
 }
 
+/// Never underlines `word` again, as the desktop app's "Add to
+/// Dictionary" does; the settings keep it.
+#[derive(Clone, PartialEq, Debug, gpui_kit::Action)]
+#[action(namespace = matty, no_json)]
+pub struct AddToDictionary {
+    pub word: SharedString,
+}
+
 /// The checker, loaded on the first check, and the composers it watches.
 #[derive(Default)]
 struct Spelling {
@@ -41,14 +50,26 @@ impl gpui_kit::Global for Spelling {}
 
 /// The checker, loading it the first time.
 fn speller(cx: &mut App) -> Option<Rc<RefCell<Speller>>> {
-    let spelling = cx.default_global::<Spelling>();
-    if spelling.speller.is_none() {
-        let speller = Speller::system();
-        if speller.is_none() {
-            tracing::info!("no spell checker for this language; drafts are not checked");
+    let loaded = cx
+        .try_global::<Spelling>()
+        .is_some_and(|spelling| spelling.speller.is_some());
+    if !loaded {
+        let added = SettingsStore::try_global(cx)
+            .map(|store| store.read(cx).get().dictionary.clone())
+            .unwrap_or_default();
+        let mut speller = Speller::system();
+        match &mut speller {
+            Some(speller) => {
+                for word in &added {
+                    speller.ignore(word);
+                }
+            }
+            None => tracing::info!("no spell checker for this language; drafts are not checked"),
         }
-        spelling.speller = Some(speller.map(|speller| Rc::new(RefCell::new(speller))));
+        cx.default_global::<Spelling>().speller =
+            Some(speller.map(|speller| Rc::new(RefCell::new(speller))));
     }
+    let spelling = cx.default_global::<Spelling>();
     spelling.speller.clone().flatten()
 }
 
@@ -62,6 +83,7 @@ pub(crate) fn check(composer: &Entity<ComposerState>, cx: &mut App) {
     if !cx.has_global::<IgnoreRegistered>() {
         cx.set_global(IgnoreRegistered);
         cx.on_action(|action: &IgnoreSpelling, cx| ignore(&action.word, cx));
+        cx.on_action(|action: &AddToDictionary, cx| add_to_dictionary(&action.word, cx));
         // Turning checking off clears the underlines; on, checks again.
         if let Some(store) = SettingsStore::try_global(cx) {
             let mut was = enabled(cx);
@@ -88,6 +110,10 @@ pub(crate) fn check(composer: &Entity<ComposerState>, cx: &mut App) {
                     menu.suggestion(suggestion);
                 }
                 menu.separator();
+                menu.item(
+                    t!("spelling-add"),
+                    Box::new(AddToDictionary { word: word.clone() }),
+                );
                 menu.item(t!("spelling-ignore"), Box::new(IgnoreSpelling { word }));
             },
             cx,
@@ -160,6 +186,21 @@ fn ignore(word: &str, cx: &mut App) {
     };
     speller.borrow_mut().ignore(word);
     underline_all(cx);
+}
+
+/// Ignores `word` from now on, and keeps it in the settings so it stays
+/// ignored after Matty restarts.
+fn add_to_dictionary(word: &str, cx: &mut App) {
+    if let Some(store) = SettingsStore::try_global(cx) {
+        store.update(cx, |store, cx| {
+            store.update(cx, |settings| {
+                if !settings.dictionary.iter().any(|known| known == word) {
+                    settings.dictionary.push(word.to_owned());
+                }
+            })
+        });
+    }
+    ignore(word, cx);
 }
 
 #[cfg(test)]
@@ -245,5 +286,18 @@ mod tests {
         assert!(underlined(cx).is_empty(), "nothing is checked while off");
         set_checking(true, cx);
         assert_eq!(underlined(cx), ["wrold", "agian"]);
+
+        cx.update(|window, cx| {
+            window.dispatch_action(
+                Box::new(AddToDictionary {
+                    word: "agian".into(),
+                }),
+                cx,
+            )
+        });
+        cx.run_until_parked();
+        assert_eq!(underlined(cx), ["wrold"], "added words are not underlined");
+        let kept = cx.update(|_, cx| SettingsStore::global(cx).read(cx).get().dictionary.clone());
+        assert_eq!(kept, ["agian"], "the settings keep added words");
     }
 }

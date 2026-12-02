@@ -370,6 +370,8 @@ pub struct Settings {
     /// Misspelled words in drafts get a wavy underline, as the desktop
     /// app's "Check spelling" does.
     pub check_spelling: bool,
+    /// Words added with "Add to Dictionary": never underlined.
+    pub dictionary: Vec<String>,
     pub display: MessageDisplay,
     /// How people's names read in messages, threads and profiles.
     pub name_format: NameFormat,
@@ -503,6 +505,7 @@ impl Default for Settings {
             send_on: SendKey::Enter,
             format_bar: false,
             check_spelling: true,
+            dictionary: Vec::new(),
             display: MessageDisplay::Standard,
             name_format: NameFormat::NicknameFullName,
             reduce_motion: false,
