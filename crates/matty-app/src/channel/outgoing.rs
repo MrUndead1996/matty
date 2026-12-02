@@ -134,6 +134,64 @@ fn groups_to_ask_about(
     })
 }
 
+/// What sending an urgent post with persistent notifications needs first,
+/// as the web app checks it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum PersistentAsk {
+    /// "Send persistent notifications?", naming the person in a DM.
+    Confirm { person: Option<SharedString> },
+    /// @all, @channel or @here can't be used: the mention as written.
+    ChannelWide(String),
+    /// Nobody is mentioned.
+    TooFew,
+    /// More people mentioned than the server allows.
+    TooMany { max: u64, count: u64 },
+}
+
+/// Who `text` notifies persistently: each mentioned person once, a group
+/// as its members.
+fn persistent_recipients(text: &str, groups: &[matty_api::models::Group]) -> u64 {
+    mentioned_handles(text)
+        .iter()
+        .filter(|handle| !["all", "channel", "here"].contains(&handle.as_str()))
+        .map(|handle| {
+            groups
+                .iter()
+                .find(|group| group.name.eq_ignore_ascii_case(handle))
+                .map_or(1, |group| u64::try_from(group.member_count).unwrap_or(0))
+        })
+        .sum()
+}
+
+/// The check for persistent notifications on `text`: in a DM with
+/// `person` only the confirmation, elsewhere the mentions decide.
+pub(super) fn persistent_ask(
+    text: &str,
+    person: Option<SharedString>,
+    max: u64,
+    groups: &[matty_api::models::Group],
+) -> PersistentAsk {
+    if person.is_some() {
+        return PersistentAsk::Confirm { person };
+    }
+    if let Some(mention) = first_channel_wide(text) {
+        return PersistentAsk::ChannelWide(mention);
+    }
+    match persistent_recipients(text, groups) {
+        0 => PersistentAsk::TooFew,
+        count if count > max => PersistentAsk::TooMany { max, count },
+        _ => PersistentAsk::Confirm { person: None },
+    }
+}
+
+/// The first @all, @channel or @here in `text` outside code, as written.
+fn first_channel_wide(text: &str) -> Option<String> {
+    mentioned_handles(text)
+        .into_iter()
+        .find(|handle| ["all", "channel", "here"].contains(&handle.as_str()))
+        .map(|handle| format!("@{handle}"))
+}
+
 fn channel_wide_in(text: &str) -> bool {
     // `\B@(all|channel|here)\b` in the web app.
     let word = |c: char| c.is_alphanumeric() || c == '_';
@@ -173,6 +231,125 @@ impl ChannelView {
         }
         !rights.no_group_mentions
             && groups_to_ask_about(text, crate::user_groups::UserGroups::read(cx)).is_some()
+    }
+
+    /// Whether the post about to go asks for persistent notifications:
+    /// then [`persistent_ask`] decides what to say first.
+    pub(super) fn asks_persistent(&self, text: &str, cx: &Context<Self>) -> Option<PersistentAsk> {
+        let features = Features::read(cx);
+        let persistent = self
+            .priority
+            .to_api(features)
+            .is_some_and(|priority| priority.persistent_notifications);
+        if !persistent {
+            return None;
+        }
+        let person = self.model.as_ref().and_then(|channel| {
+            matches!(channel.kind, super::ChannelKind::Direct { .. }).then(|| channel.name.clone())
+        });
+        Some(persistent_ask(
+            text,
+            person,
+            features.max_recipients,
+            crate::user_groups::UserGroups::read(cx),
+        ))
+    }
+
+    pub(super) fn persistent_dialog(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl gpui_kit::IntoElement + use<> {
+        use crate::t;
+        use crate::ui::{
+            alert_dialog::{alert_dialog, alert_dialog_action, alert_dialog_cancel},
+            button::ButtonVariant,
+            dialog::{dialog_description, dialog_popup, dialog_title},
+            theme::UiTheme,
+        };
+        use gpui_kit::{ParentElement as _, Styled as _, div, prelude::FluentBuilder as _};
+        let theme = UiTheme::read(cx).clone();
+        let interval = Features::read(cx).interval_minutes;
+        let ask = self.persistent_ask.clone().unwrap_or(PersistentAsk::TooFew);
+        let (title, description, sends) = match &ask {
+            PersistentAsk::Confirm {
+                person: Some(person),
+            } => (
+                t!("persistent-confirm-title"),
+                t!(
+                    "persistent-confirm-person",
+                    person = person.to_string(),
+                    count = interval
+                ),
+                true,
+            ),
+            PersistentAsk::Confirm { person: None } => (
+                t!("persistent-confirm-title"),
+                t!("persistent-confirm-description", count = interval),
+                true,
+            ),
+            PersistentAsk::ChannelWide(mention) => (
+                t!("persistent-channel-wide", mention = mention.clone()),
+                SharedString::default(),
+                false,
+            ),
+            PersistentAsk::TooFew => (
+                t!("persistent-too-few-title"),
+                t!("persistent-too-few-description"),
+                false,
+            ),
+            PersistentAsk::TooMany { max, count } => (
+                t!("persistent-too-many-title"),
+                t!(
+                    "persistent-too-many-description",
+                    max = *max,
+                    count = *count
+                ),
+                false,
+            ),
+        };
+        let mut buttons = div()
+            .flex()
+            .justify_end()
+            .gap(theme.space(2.))
+            .pt(theme.space(2.));
+        if sends {
+            buttons = buttons
+                .child(
+                    alert_dialog_cancel("channel.persistent.cancel")
+                        .variant(ButtonVariant::Outline)
+                        .label(t!("chan-cancel")),
+                )
+                .child(
+                    alert_dialog_action("channel.persistent.confirm").label(t!("persistent-send")),
+                );
+        } else {
+            buttons = buttons.child(
+                alert_dialog_action("channel.persistent.confirm").label(t!("persistent-got-it")),
+            );
+        }
+        let popup = dialog_popup("channel.persistent.popup", t!("priority-persistent"), cx)
+            .child(dialog_title("channel.persistent.title", cx).child(title))
+            .when(!description.is_empty(), |popup| {
+                popup.child(
+                    dialog_description("channel.persistent.description", cx).child(description),
+                )
+            })
+            .child(buttons);
+        let view = cx.entity().downgrade();
+        alert_dialog("channel.persistent", &self.persistent, popup, window, cx).on_ok(
+            move |_, window, cx| {
+                view.update(cx, |this, cx| {
+                    let ask = this.persistent_ask.take();
+                    let text = this.held_send.take();
+                    if let (Some(PersistentAsk::Confirm { .. }), Some(text)) = (ask, text) {
+                        this.send_confirmed(text, window, cx);
+                    }
+                })
+                .ok();
+                true
+            },
+        )
     }
 
     pub(super) fn channel_wide_dialog(
@@ -743,5 +920,34 @@ mod tests {
             events.borrow().as_slice(),
             [ChannelEvent::Send { priority: None, .. }]
         ));
+    }
+
+    #[test]
+    fn persistent_notifications_need_named_recipients_within_the_limit() {
+        let team = matty_api::models::Group {
+            name: "team".into(),
+            member_count: 8,
+            ..Default::default()
+        };
+        let groups = [team];
+        let ask = |text: &str| persistent_ask(text, None, 5, &groups);
+        assert_eq!(ask("ping"), PersistentAsk::TooFew);
+        assert_eq!(ask("`@ada` in code"), PersistentAsk::TooFew);
+        assert_eq!(
+            ask("@ada and @Channel"),
+            PersistentAsk::ChannelWide("@channel".into())
+        );
+        assert_eq!(ask("@ada @ken"), PersistentAsk::Confirm { person: None });
+        assert_eq!(
+            ask("@ada and @team"),
+            PersistentAsk::TooMany { max: 5, count: 9 }
+        );
+        // A DM only confirms, naming the other person.
+        assert_eq!(
+            persistent_ask("hi", Some("ada".into()), 5, &groups),
+            PersistentAsk::Confirm {
+                person: Some("ada".into())
+            }
+        );
     }
 }

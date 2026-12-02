@@ -43,6 +43,9 @@ pub struct Features {
     pub interval_minutes: u64,
     /// How many times it repeats at most.
     pub max_count: u64,
+    /// How many people one post may notify persistently
+    /// (`PersistentNotificationMaxRecipients`).
+    pub max_recipients: u64,
     /// Ask before @all, @channel or @here notifies a big channel
     /// (`EnableConfirmNotificationsToChannel`, #960).
     pub confirm_channel_wide: bool,
@@ -145,6 +148,7 @@ impl Features {
             scheduled: capabilities.scheduled_posts,
             interval_minutes: capabilities.persistent_notification_interval_minutes,
             max_count: capabilities.persistent_notification_max_count,
+            max_recipients: capabilities.persistent_notification_max_recipients,
             confirm_channel_wide: capabilities.confirm_notifications_to_channel,
             email: capabilities.email_notifications,
             email_batching: capabilities.email_batching,
@@ -199,6 +203,7 @@ impl Features {
             scheduled: true,
             interval_minutes: 5,
             max_count: 6,
+            max_recipients: 5,
             confirm_channel_wide: true,
             email: true,
             email_batching: true,

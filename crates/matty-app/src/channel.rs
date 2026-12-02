@@ -1896,6 +1896,10 @@ pub struct ChannelView {
     /// holding the message until the answer.
     channel_wide: DialogHandle,
     held_send: Option<SharedString>,
+    /// Checks persistent notifications before an urgent post goes, as the
+    /// web app does; `held_send` holds the message meanwhile.
+    persistent: DialogHandle,
+    persistent_ask: Option<outgoing::PersistentAsk>,
     /// Confirmations for archiving the channel and making it private.
     archive: DialogHandle,
     convert: DialogHandle,
@@ -2567,6 +2571,8 @@ impl ChannelView {
             leave: DialogHandle::new(false),
             channel_wide: DialogHandle::new(false),
             held_send: None,
+            persistent: DialogHandle::new(false),
+            persistent_ask: None,
             archive: DialogHandle::new(false),
             convert: DialogHandle::new(false),
             picker,
@@ -4166,6 +4172,12 @@ impl ChannelView {
             self.composer
                 .update(cx, |composer, cx| composer.set_value("", window, cx));
             self.draft_len = 0;
+            return;
+        }
+        if let Some(ask) = self.asks_persistent(&text, cx) {
+            self.held_send = Some(text);
+            self.persistent_ask = Some(ask);
+            self.persistent.open(window, cx);
             return;
         }
         if self.asks_channel_wide(&text, cx) {
@@ -7755,6 +7767,7 @@ impl Render for ChannelView {
             .child(self.add_members_dialog(window, cx))
             .child(self.leave_dialog(window, cx))
             .child(self.channel_wide_dialog(window, cx))
+            .child(self.persistent_dialog(window, cx))
             .child(self.archive_dialog(window, cx))
             .child(self.convert_dialog(window, cx))
             .child(self.lightbox(window, cx))

@@ -185,6 +185,9 @@ pub struct ServerCapabilities {
     pub persistent_notification_interval_minutes: u64,
     /// How many times a persistent notification repeats at most.
     pub persistent_notification_max_count: u64,
+    /// How many people one post may notify persistently
+    /// (`PersistentNotificationMaxRecipients`, 5 by default).
+    pub persistent_notification_max_recipients: u64,
     /// Messages can be scheduled (`ScheduledPosts`, licensed servers).
     pub scheduled_posts: bool,
     /// The longest message the server accepts, in characters.
@@ -643,6 +646,12 @@ impl ServerCapabilities {
             persistent_notification_max_count: number(config, "PersistentNotificationMaxCount")
                 .filter(|count| *count > 0)
                 .unwrap_or(DEFAULT_PERSISTENT_COUNT),
+            persistent_notification_max_recipients: number(
+                config,
+                "PersistentNotificationMaxRecipients",
+            )
+            .filter(|count| *count > 0)
+            .unwrap_or(5),
             scheduled_posts: licensed && flag(config, "ScheduledPosts"),
             shared_channel_dms: flag(config, "EnableSharedChannelsDMs"),
             primary_team: named(config, "ExperimentalPrimaryTeam"),
