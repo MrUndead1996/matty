@@ -657,6 +657,31 @@ impl NotificationsView {
         state
     }
 
+    /// The notification levels, thread replies and sound back to the
+    /// account's, as Mattermost's "Reset to default"; mute and the other
+    /// switches stay.
+    fn reset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.prefs = Self::reset_prefs(self.prefs);
+        let name = SharedString::from(self.sound_name(cx).prop());
+        if let Some((sounds, _)) = &self.sounds {
+            sounds.update(cx, |state, cx| state.set_value(Some(name), window, cx));
+        }
+        cx.notify();
+    }
+
+    fn reset_prefs(prefs: ChannelNotifications) -> ChannelNotifications {
+        let default = ChannelNotifications::default();
+        ChannelNotifications {
+            desktop: default.desktop,
+            mobile: default.mobile,
+            desktop_threads: default.desktop_threads,
+            mobile_threads: default.mobile_threads,
+            sound: default.sound,
+            sound_name: default.sound_name,
+            ..prefs
+        }
+    }
+
     fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.handle.close(window, cx);
         cx.emit(NotificationsEvent::Save {
@@ -930,6 +955,17 @@ impl Render for NotificationsView {
                     .justify_end()
                     .gap(theme.space(2.))
                     .pt(theme.space(1.))
+                    .when(!muted && Self::reset_prefs(prefs) != prefs, |row| {
+                        row.child(
+                            Button::new("channel.notifications.reset")
+                                .variant(ButtonVariant::Ghost)
+                                .label(t!("channel-notifications-reset"))
+                                .on_click(
+                                    cx.listener(|this, _, window, cx| this.reset(window, cx)),
+                                ),
+                        )
+                        .child(div().flex_1())
+                    })
                     .child(
                         Button::new("channel.notifications.cancel")
                             .variant(ButtonVariant::Outline)

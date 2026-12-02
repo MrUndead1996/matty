@@ -51,6 +51,7 @@ channel-notifications-mentions-only = Mark unread for mentions only
 channel-notifications-mentions-only-detail = New messages do not bold the channel unless they mention you.
 channel-notifications-auto-follow = Follow all new threads
 channel-notifications-auto-follow-detail = New threads here show in Threads.
+channel-notifications-reset = Reset to default
 # A channel's notification level.
 notify-level-default = Use my default
 notify-level-all = All new messages
