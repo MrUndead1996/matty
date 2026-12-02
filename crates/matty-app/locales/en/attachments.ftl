@@ -10,6 +10,7 @@ attachments-empty-one = { $name } is empty. It was added anyway.
 attachments-empty-many = { $count } of the files are empty. They were added anyway.
 attachments-too-many-many = { $count } files were not added: a message can carry { $max } files.
 attachments-off = This server doesn't allow files in messages.
+attachments-pasted-name = Image Pasted at { $when }
 attachments-upload-failed = Not sent: an upload failed. Retry it or remove it, then send.
 attachments-downloading-percent = Downloading… { $percent }%
 attachments-downloading-size = Downloading… { $size }

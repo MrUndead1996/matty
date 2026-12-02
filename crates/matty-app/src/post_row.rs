@@ -890,7 +890,14 @@ pub(crate) fn file_items<H: PostHost>(
                 t!("chan-copy-image"),
             )
             .on_click(move |_, _, cx| {
-                cx.write_to_clipboard(gpui_kit::ClipboardItem::new_image(&image));
+                // A shown picture is a handle without bytes (they wait in
+                // decoded_images); the handle itself pastes as a 0 B file.
+                match crate::decoded_images::bytes(&image) {
+                    Some(image) => {
+                        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_image(&image))
+                    }
+                    None => tracing::warn!("copy image: its bytes have left the store"),
+                }
             }),
         );
     }

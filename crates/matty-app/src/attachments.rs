@@ -22,8 +22,22 @@ use crate::ui::{
     theme::UiTheme,
 };
 
-/// The name a pasted image gets; Mattermost uses the same.
-pub const PASTED_IMAGE: &str = "Pasted image.png"; // i18n-ignore: a file name
+/// The name a pasted image gets, the way the webapp names one: "Image
+/// Pasted at 2026-12-2 09-05.png". The time keeps two pastes in one message
+/// apart.
+pub fn pasted_image_name(format: ImageFormat, now: &jiff::Zoned) -> SharedString {
+    let mime = format.mime_type();
+    let extension = mime.rsplit('/').next().unwrap_or(mime);
+    let when = format!(
+        "{}-{}-{} {:02}-{:02}",
+        now.year(),
+        now.month(),
+        now.day(),
+        now.hour(),
+        now.minute()
+    );
+    format!("{}.{extension}", t!("attachments-pasted-name", when = when)).into()
+}
 
 /// Where an upload's bytes come from.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -153,7 +167,7 @@ impl Upload {
         let size = image.bytes.len() as u64;
         Self {
             id: id.into(),
-            name: PASTED_IMAGE.into(),
+            name: pasted_image_name(image.format, &crate::clock::now()),
             size,
             source: UploadSource::Image(image),
             status: AttachmentStatus::Uploading(0.),
@@ -1675,9 +1689,23 @@ mod tests {
     }
 
     #[test]
+    fn a_pasted_image_is_named_for_when_it_was_pasted() {
+        let now: jiff::Zoned = "2026-12-02T09:05:41[UTC]".parse().unwrap();
+        assert_eq!(
+            pasted_image_name(ImageFormat::Png, &now).as_ref(),
+            "Image Pasted at 2026-12-2 09-05.png"
+        );
+        assert_eq!(
+            pasted_image_name(ImageFormat::Jpeg, &now).as_ref(),
+            "Image Pasted at 2026-12-2 09-05.jpeg"
+        );
+    }
+
+    #[test]
     fn pasted_images_are_named_and_thumbnailed() {
         let upload = Upload::from_image("u1", png(b"not really png"));
-        assert_eq!(upload.name.as_ref(), PASTED_IMAGE);
+        assert!(upload.name.starts_with("Image Pasted at "));
+        assert!(upload.name.ends_with(".png"));
         assert!(upload.image().is_some());
         assert_eq!(upload.meta().as_ref(), "PNG · 14 B");
         assert!(!upload.is_ready());
