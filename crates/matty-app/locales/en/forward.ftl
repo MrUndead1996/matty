@@ -21,3 +21,19 @@ move-thread-access = Moving this thread changes who has access.
 move-thread-confirm = Move
 move-thread-moved = Moved the thread to { $name }
 move-thread-offline = Couldn't move the thread. Try again once you're connected.
+
+## Quarantine for Review (content flagging)
+flag-title = Quarantine for Review
+flag-description = Quarantined messages will be sent to Content Reviewers for review.
+flag-preview = Message to be quarantined
+flag-reason = Reason for quarantining this message
+flag-reason-placeholder = Select a reason
+flag-reason-missing = Please select a reason for quarantining this message.
+flag-comment-required = Comment (required)
+flag-comment-optional = Comment (optional)
+flag-comment-placeholder = Describe your concern…
+flag-comment-missing = Please add a comment explaining why you’re quarantining this message.
+flag-send = Submit
+flag-sent = Message sent to Content Reviewers.
+flag-offline = Couldn't report the message. Try again once you're connected.
+flag-unavailable = Reporting messages isn't available in this channel.

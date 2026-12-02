@@ -218,6 +218,37 @@ impl Client {
         .map(|_| ())
     }
 
+    /// `GET content_flagging/team/{team_id}/status`: whether people may
+    /// report messages in the team's channels for review.
+    pub async fn content_flagging_on(&self, team_id: &str) -> Result<bool, ApiError> {
+        let status: Value = self
+            .get(&format!("content_flagging/team/{team_id}/status"))
+            .await?;
+        Ok(status["enabled"].as_bool().unwrap_or(false))
+    }
+
+    /// `GET content_flagging/flag/config`: the reasons to pick from, and
+    /// whether a comment is required.
+    pub async fn flag_config(&self) -> Result<crate::models::FlagConfig, ApiError> {
+        self.get("content_flagging/flag/config").await
+    }
+
+    /// `POST content_flagging/post/{post_id}/flag`: reports the post to
+    /// the team's content reviewers (Quarantine for Review).
+    pub async fn flag_post(
+        &self,
+        post_id: &str,
+        reason: &str,
+        comment: &str,
+    ) -> Result<(), ApiError> {
+        self.post::<_, Value>(
+            &format!("content_flagging/post/{post_id}/flag"),
+            &json!({ "reason": reason, "comment": comment }),
+        )
+        .await
+        .map(|_| ())
+    }
+
     /// `POST posts/{post_id}/unpin`.
     pub async fn unpin_post(&self, post_id: &str) -> Result<(), ApiError> {
         self.post::<_, Value>(&format!("posts/{post_id}/unpin"), &json!({}))

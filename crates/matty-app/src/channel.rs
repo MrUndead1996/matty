@@ -873,6 +873,9 @@ pub struct ChannelRights {
     pub no_channel_mentions: bool,
     /// Group mentions notify nobody here (`use_group_mentions`).
     pub no_group_mentions: bool,
+    /// Report messages to the team's content reviewers ("Quarantine for
+    /// Review"): the server has content flagging on for this team.
+    pub flag: bool,
 }
 
 /// What the post menus may offer beyond the user's own posts.
@@ -884,6 +887,8 @@ struct PostRights {
     move_thread: bool,
     /// React to posts.
     react: bool,
+    /// Report posts for review.
+    flag: bool,
 }
 
 impl ChannelRights {
@@ -901,6 +906,7 @@ impl ChannelRights {
         no_reactions: false,
         no_channel_mentions: false,
         no_group_mentions: false,
+        flag: false,
     };
 }
 
@@ -919,6 +925,7 @@ impl Default for ChannelRights {
             no_reactions: false,
             no_channel_mentions: false,
             no_group_mentions: false,
+            flag: false,
         }
     }
 }
@@ -1614,6 +1621,8 @@ pub enum ChannelEvent {
     /// The user wants to move `post`'s thread to another channel, as
     /// licensed servers allow.
     MoveThread(SharedString),
+    /// The user wants to report `post` to the team's content reviewers.
+    Flag(crate::flag::FlagTarget),
     /// The user pressed an interactive message's button or picked from its
     /// menu (#211).
     PostAction(crate::interactive::ActionChoice),
@@ -2848,6 +2857,7 @@ impl ChannelView {
                 delete_others: model.delete_others,
                 move_thread: model.rights.move_thread,
                 react: !model.rights.no_reactions,
+                flag: model.rights.flag,
             },
         )
     }
@@ -4862,6 +4872,21 @@ impl ChannelView {
             ));
         }
         items.extend(copy_items);
+        if rights.flag && post.kind == PostKind::Regular && post.status == PostStatus::Sent {
+            let target = crate::flag::FlagTarget {
+                post: id.clone(),
+                author: post.author.clone(),
+                body: post.body.clone(),
+            };
+            items.push(
+                act(
+                    "flag",
+                    t!("chan-flag"),
+                    Box::new(move |_, _, cx| cx.emit(ChannelEvent::Flag(target.clone()))),
+                )
+                .destructive(),
+            );
+        }
         if deletable(post, away, rights.delete_others) {
             let delete_id = id.clone();
             items.push(

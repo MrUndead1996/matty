@@ -1137,6 +1137,22 @@ pub enum Command {
         /// The person.
         user_id: String,
     },
+    /// Asks whether people may report messages in `team_id`'s channels;
+    /// [`ChangeSet::ContentFlagging`](crate::ChangeSet::ContentFlagging)
+    /// answers.
+    ContentFlagging {
+        /// The team.
+        team_id: String,
+    },
+    /// Reports `post_id` to the team's content reviewers.
+    FlagPost {
+        /// The message.
+        post_id: String,
+        /// One of the admin's reasons.
+        reason: String,
+        /// Why, in the reporter's words; may be empty.
+        comment: String,
+    },
     /// Finds the teams everyone in a group message is in, where it may
     /// become a private channel;
     /// [`ChangeSet::CommonTeams`](crate::ChangeSet::CommonTeams) answers.
@@ -1680,6 +1696,17 @@ impl std::fmt::Debug for Command {
                 .debug_struct("ProfileAttributes")
                 .field("user_id", user_id)
                 .finish(),
+            Self::ContentFlagging { team_id } => f
+                .debug_struct("ContentFlagging")
+                .field("team_id", team_id)
+                .finish(),
+            Self::FlagPost {
+                post_id, reason, ..
+            } => f
+                .debug_struct("FlagPost")
+                .field("post_id", post_id)
+                .field("reason", reason)
+                .finish_non_exhaustive(),
             Self::CommonTeams { channel_id } => f
                 .debug_struct("CommonTeams")
                 .field("channel_id", channel_id)
@@ -3069,6 +3096,18 @@ impl Engine {
                 Message::Command(Command::CommonTeams { channel_id }) => {
                     writes.push(Write::CommonTeams { channel_id });
                 }
+                Message::Command(Command::ContentFlagging { team_id }) => {
+                    writes.push(Write::ContentFlagging { team_id });
+                }
+                Message::Command(Command::FlagPost {
+                    post_id,
+                    reason,
+                    comment,
+                }) => writes.push(Write::FlagPost {
+                    post_id,
+                    reason,
+                    comment,
+                }),
                 Message::Command(Command::ProfileAttributes { user_id }) => {
                     writes.push(Write::ProfileAttributes { user_id });
                 }

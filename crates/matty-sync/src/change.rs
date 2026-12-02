@@ -480,6 +480,15 @@ pub enum ChangeSet {
         /// What their profile shows.
         attributes: Arc<[matty_api::models::ProfileAttribute]>,
     },
+    /// Whether people may report messages in a team's channels, and what
+    /// reporting asks: the answer to
+    /// [`Command::ContentFlagging`](crate::Command::ContentFlagging).
+    ContentFlagging {
+        /// The team.
+        team_id: String,
+        /// What a report asks; none when reporting is off there.
+        config: Option<Arc<matty_api::models::FlagConfig>>,
+    },
     /// The teams everyone in a group message is in: the answer to
     /// [`Command::CommonTeams`](crate::Command::CommonTeams).
     CommonTeams {

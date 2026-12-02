@@ -175,6 +175,14 @@ pub(crate) enum Write {
     ProfileAttributes {
         user_id: String,
     },
+    ContentFlagging {
+        team_id: String,
+    },
+    FlagPost {
+        post_id: String,
+        reason: String,
+        comment: String,
+    },
     Roles {
         names: Vec<String>,
     },
@@ -416,6 +424,8 @@ impl Write {
             Self::NonMembers { .. } => "find people to add",
             Self::CommonTeams { .. } => "find teams for the group message",
             Self::ProfileAttributes { .. } => "load profile attributes",
+            Self::ContentFlagging { .. } => "check message reporting",
+            Self::FlagPost { .. } => "report the message",
             Self::Roles { .. } => "load roles",
             Self::TeamRoles => "load team roles",
             Self::ChannelAdmin { admin: true, .. } => "make channel admin",
@@ -572,6 +582,8 @@ impl Write {
             | Self::CreateAccessToken { .. } => user_id.to_owned(),
             Self::GroupMembers { group_id } => group_id.clone(),
             Self::ProfileAttributes { user_id } => user_id.clone(),
+            Self::ContentFlagging { team_id } => team_id.clone(),
+            Self::FlagPost { post_id, .. } => post_id.clone(),
             Self::ChangeGroup(change) => change.group_id().unwrap_or_default().to_owned(),
             Self::Integrations { team_id } => team_id.clone(),
             Self::FileLink { file_id } => file_id.clone(),
@@ -1239,6 +1251,25 @@ pub(crate) async fn run(
                     user_id,
                     attributes: attributes.into(),
                 }]))
+            }
+            Write::ContentFlagging { team_id } => {
+                // Unlicensed, or the admin left the team out: no reporting.
+                let config = match client.content_flagging_on(&team_id).await {
+                    Ok(true) => client.flag_config().await.ok().map(std::sync::Arc::new),
+                    _ => None,
+                };
+                Some(Loaded::Changes(vec![crate::ChangeSet::ContentFlagging {
+                    team_id,
+                    config,
+                }]))
+            }
+            Write::FlagPost {
+                post_id,
+                reason,
+                comment,
+            } => {
+                client.flag_post(&post_id, &reason, &comment).await?;
+                None
             }
             Write::CommonTeams { channel_id } => {
                 let team_ids = client

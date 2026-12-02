@@ -192,6 +192,18 @@ pub enum ProfileValueKind {
     Email,
 }
 
+/// What reporting a message for review asks (content flagging,
+/// `GET content_flagging/flag/config`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Deserialize)]
+pub struct FlagConfig {
+    /// The reasons the admin offers, in order.
+    #[serde(default, deserialize_with = "null_as_default")]
+    pub reasons: Vec<String>,
+    /// The reporter must say why.
+    #[serde(default, deserialize_with = "null_as_default")]
+    pub reporter_comment_required: bool,
+}
+
 /// A profile attribute ready to show: its label and value.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ProfileAttribute {

@@ -78,6 +78,12 @@ pub struct Live {
     max_post_size: Option<usize>,
     /// Move Thread's settings, when the server has it on.
     move_threads: Option<matty_api::capabilities::MoveThreads>,
+    /// The server has content flagging (licensed); each team turns it on.
+    content_flagging: bool,
+    /// What reporting asks, by team; none where it is off.
+    flagging: HashMap<String, Option<Arc<matty_api::models::FlagConfig>>>,
+    /// Teams already asked about.
+    asked_flagging: std::cell::RefCell<std::collections::HashSet<String>>,
     /// The thread in the right pane: its root, and its posts once sync
     /// has published them (root first).
     thread: Option<(String, Option<Arc<[matty_api::models::Post]>>)>,
@@ -941,6 +947,9 @@ impl Live {
                 early: None,
                 max_post_size: None,
                 move_threads: None,
+                content_flagging: false,
+                flagging: HashMap::new(),
+                asked_flagging: Default::default(),
                 thread: None,
                 thread_pages: (false, false),
                 reply_roots: Arc::from([]),
@@ -1753,6 +1762,7 @@ impl Live {
             no_reactions: !may("add_reaction"),
             no_channel_mentions: !may("use_channel_mentions"),
             no_group_mentions: !may("use_group_mentions"),
+            flag: self.may_flag(),
         }
     }
 
@@ -1768,6 +1778,32 @@ impl Live {
             .filter(|channel| channel.id == row.id.as_ref())?;
         let (text, color) = channel.banner_info.as_ref()?.shown()?;
         Some((text.to_owned().into(), color.to_owned().into()))
+    }
+
+    /// Whether people may report messages in the open channel: content
+    /// flagging is on for its team. Asks the server once per team.
+    fn may_flag(&self) -> bool {
+        self.flag_config().is_some()
+    }
+
+    /// What reporting a message in the open channel asks, when the
+    /// server has reporting on for its team.
+    pub fn flag_config(&self) -> Option<Arc<matty_api::models::FlagConfig>> {
+        if !self.content_flagging {
+            return None;
+        }
+        let team = self.open_team()?;
+        match self.flagging.get(team) {
+            Some(config) => config.clone(),
+            None => {
+                if self.asked_flagging.borrow_mut().insert(team.to_owned()) {
+                    self.send(Command::ContentFlagging {
+                        team_id: team.to_owned(),
+                    });
+                }
+                None
+            }
+        }
     }
 
     /// Whether Move Thread is on and lets the user move threads out of
@@ -4261,9 +4297,21 @@ impl Live {
                 ));
             }
             ChangeSet::Scheduled(posts) => update.scheduled = Some(posts.clone()),
+            ChangeSet::ContentFlagging { team_id, config } => {
+                self.flagging.insert(team_id.clone(), config.clone());
+                if self.open_team() == Some(team_id.as_str()) && self.posts.is_some() {
+                    update.channel = self.channel_update();
+                }
+            }
             ChangeSet::Config(capabilities) => {
                 self.max_post_size = Some(capabilities.max_post_size);
                 self.profile_attributes = capabilities.profile_attributes;
+                if self.content_flagging != capabilities.content_flagging {
+                    self.content_flagging = capabilities.content_flagging;
+                    if self.posts.is_some() {
+                        update.channel = self.channel_update();
+                    }
+                }
                 if self.guest_tags == capabilities.hide_guest_tags {
                     self.guest_tags = !capabilities.hide_guest_tags;
                     if self.posts.is_some() {
@@ -6728,6 +6776,7 @@ mod tests {
             no_reactions: false,
             no_channel_mentions: false,
             no_group_mentions: false,
+            flag: false,
         };
         assert_eq!(live.details(0).rights, member_rights);
         // The server names the scheme's admin role on the membership.
@@ -6758,6 +6807,7 @@ mod tests {
                 no_reactions: false,
                 no_channel_mentions: false,
                 no_group_mentions: false,
+                flag: false,
             }
         );
         // A moderated channel: its scheme's member role has no

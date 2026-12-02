@@ -277,6 +277,10 @@ pub struct ServerCapabilities {
     /// Profiles show the custom attributes an admin defined (an
     /// Enterprise license, as the official client decides).
     pub profile_attributes: bool,
+    /// People may report messages for review (content flagging: the
+    /// `ContentFlagging` feature flag and an Enterprise Advanced license);
+    /// each team turns it on or off.
+    pub content_flagging: bool,
     /// The admin turned guest tags off (`HideGuestTags`): guests' names
     /// carry no GUEST tag.
     pub hide_guest_tags: bool,
@@ -657,6 +661,9 @@ impl ServerCapabilities {
             }),
             sign_in_title: named(config, "CustomDescriptionText"),
             hide_guest_tags: flag(config, "HideGuestTags"),
+            content_flagging: licensed
+                && flag(config, "FeatureFlagContentFlagging")
+                && matches!(text(license, "SkuShortName"), Some("advanced" | "entry")),
             profile_attributes: licensed
                 && matches!(
                     text(license, "SkuShortName"),
@@ -747,6 +754,26 @@ mod tests {
         };
         assert!(attributes("enterprise") && attributes("E20") && attributes("advanced"));
         assert!(!attributes("professional") && !team().profile_attributes);
+    }
+
+    #[test]
+    fn reporting_messages_needs_the_flag_and_enterprise_advanced() {
+        let read = |sku: &str, flag: &str| {
+            let config = OldFormat::from([
+                ("Version".into(), serde_json::json!("11.0.0")),
+                ("FeatureFlagContentFlagging".into(), serde_json::json!(flag)),
+            ]);
+            let license = OldFormat::from([
+                ("IsLicensed".into(), serde_json::json!("true")),
+                ("SkuShortName".into(), serde_json::json!(sku)),
+            ]);
+            ServerCapabilities::from_old_format(&config, &license)
+                .unwrap()
+                .content_flagging
+        };
+        assert!(read("advanced", "true") && read("entry", "true"));
+        assert!(!read("advanced", "false") && !read("enterprise", "true"));
+        assert!(!team().content_flagging);
     }
 
     #[test]

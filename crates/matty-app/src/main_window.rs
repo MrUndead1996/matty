@@ -432,6 +432,9 @@ pub struct MainWindow {
     /// "Forward to …" with an optional comment, once the switcher picked
     /// where (#213).
     forward: Entity<crate::forward::ForwardView>,
+    /// "Quarantine for Review": a reason and a comment for the content
+    /// reviewers.
+    flag: Entity<crate::flag::FlagView>,
     /// "Move thread to …?", for the post and the channel the switcher
     /// picked, with that channel's name and whether access changes.
     move_thread_dialog: DialogHandle,
@@ -1432,6 +1435,7 @@ impl MainWindow {
                 }
                 ChannelEvent::Forward(post) => this.start_forward(post.clone(), window, cx),
                 ChannelEvent::MoveThread(post) => this.start_move_thread(post.clone(), window, cx),
+                ChannelEvent::Flag(target) => this.start_flag(target.clone(), window, cx),
             },
         )
         .detach();
@@ -1624,6 +1628,11 @@ impl MainWindow {
             },
         )
         .detach();
+        let flag = cx.new(|cx| crate::flag::FlagView::new(window, cx));
+        cx.subscribe(&flag, |this, _, event: &crate::flag::FlagEvent, cx| {
+            this.flag_post(event, cx)
+        })
+        .detach();
         let preview_props = crate::preview::enabled().then(crate::preview::notify_props);
         let keyword_input =
             |list: matty_notify::KeywordList, window: &mut Window, cx: &mut Context<Self>| {
@@ -1770,6 +1779,7 @@ impl MainWindow {
             web_path: None,
             link_join: DialogHandle::new(false),
             forward,
+            flag,
             move_thread_dialog: DialogHandle::new(false),
             terms: None,
             moving: Default::default(),
@@ -2318,6 +2328,50 @@ impl MainWindow {
         let popup =
             dialog_popup("forward.popup", "Forward message", cx).child(self.forward.clone());
         dialog("forward", &handle, popup, window, cx)
+    }
+
+    /// Asks for a reason and a comment before reporting `target`.
+    fn start_flag(
+        &mut self,
+        target: crate::flag::FlagTarget,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(config) = self.live.as_ref().and_then(|live| live.flag_config()) else {
+            self.push_error(crate::t!("flag-unavailable").to_string(), cx);
+            return;
+        };
+        // After the menu has closed and handed focus back.
+        let flag = self.flag.clone();
+        window.on_next_frame(move |window, cx| {
+            flag.update(cx, |flag, cx| flag.open(target, config, window, cx));
+        });
+    }
+
+    fn flag_post(&mut self, event: &crate::flag::FlagEvent, cx: &mut Context<Self>) {
+        let Some(live) = &self.live else {
+            self.push_error(crate::t!("flag-offline").to_string(), cx);
+            return;
+        };
+        live.send(matty_sync::Command::FlagPost {
+            post_id: event.post.to_string(),
+            reason: event.reason.clone(),
+            comment: event.comment.clone(),
+        });
+        self.toasts.update(cx, |toasts, cx| {
+            toasts.push(
+                "flag",
+                Notice::new(crate::t!("flag-sent")).timeout(std::time::Duration::from_secs(4)),
+                cx,
+            );
+        });
+    }
+
+    fn flag_dialog(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let handle = self.flag.read(cx).handle().clone();
+        let popup =
+            dialog_popup("flag.popup", crate::t!("flag-title"), cx).child(self.flag.clone());
+        dialog("flag", &handle, popup, window, cx)
     }
 
     /// Moves `post`'s thread: the switcher picks where, among the shown
@@ -6535,6 +6589,7 @@ impl Render for MainWindow {
             .child(self.directory_dialogs(window, cx))
             .child(self.link_join_dialog(window, cx))
             .child(self.forward_dialog(window, cx))
+            .child(self.flag_dialog(window, cx))
             .child(self.move_thread_dialog(window, cx))
             .child(self.interactive_dialog.clone())
             .child(switcher_element)
