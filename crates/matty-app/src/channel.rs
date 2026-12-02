@@ -7653,7 +7653,12 @@ impl Render for ChannelView {
                 if channel.archived || channel.deactivated || channel.rights.read_only {
                     view.child(Self::archived_note(&channel, cx))
                 } else {
-                    view.child(centered_row(
+                    view.children(
+                        dm_notes(&channel, cx).map(|notes| {
+                            centered_row(centered_width(cx), notes.into_any_element())
+                        }),
+                    )
+                    .child(centered_row(
                         centered_width(cx),
                         self.composer(cx).into_any_element(),
                     ))
@@ -7846,6 +7851,82 @@ pub(crate) fn typing_text(names: &[SharedString]) -> String {
         [one, two] => t!("chan-typing-two", first = first(one), second = first(two)).to_string(),
         _ => t!("chan-typing-many").to_string(),
     }
+}
+
+/// The hours the official client counts as late where the other person
+/// is: from 10 PM to 6 AM.
+const LATE_FROM: i8 = 22;
+const LATE_UNTIL: i8 = 6;
+
+/// Whether `hour` (0 to 23) is late at night.
+fn late_hour(hour: i8) -> bool {
+    !(LATE_UNTIL..LATE_FROM).contains(&hour)
+}
+
+/// Above a direct message's composer, as the official client: that the
+/// other person is on Do Not Disturb, and the time where they are when it
+/// is late there (#1286). `None` when neither applies, for a bot, and in
+/// a note to self.
+fn dm_notes(channel: &ChannelModel, cx: &App) -> Option<gpui_kit::Div> {
+    let person = channel.person.as_deref()?;
+    if person.own || person.tag == Some(crate::profile::AuthorTag::Bot) {
+        return None;
+    }
+    let theme = UiTheme::read(cx).clone();
+    let dnd = person.presence == crate::sidebar::Presence::Dnd;
+    let late = person.time_zone.as_ref().and_then(|zone| {
+        let now = jiff::Timestamp::now().to_zoned(jiff::tz::TimeZone::get(zone).ok()?);
+        late_hour(now.hour()).then(|| {
+            crate::settings::ClockFormat::current(cx)
+                .format(now.hour() as u16 * 60 + now.minute() as u16)
+        })
+    });
+    if !dnd && late.is_none() {
+        return None;
+    }
+    let muted = theme.colors.muted_foreground;
+    let line = || {
+        div()
+            .flex()
+            .items_center()
+            .gap(theme.space(1.5))
+            .type_style(style::META, &theme)
+            .text_color(muted)
+    };
+    Some(
+        div()
+            .px(theme.space(4.))
+            .pb(theme.space(1.))
+            .flex()
+            .flex_col()
+            .gap(theme.space(0.5))
+            .when(dnd, |notes| {
+                notes.child(
+                    line()
+                        .child(
+                            lucide(LucideIcon::CircleMinus)
+                                .size(scaled(&theme, metrics::ICON_SMALL))
+                                .text_color(theme.colors.destructive),
+                        )
+                        .child(t!("chan-dm-dnd", name = person.display_name.to_string())),
+                )
+            })
+            .when_some(late, |notes, time| {
+                notes.child(
+                    line()
+                        .child(
+                            lucide(LucideIcon::Moon)
+                                .size(scaled(&theme, metrics::ICON_SMALL))
+                                .text_color(muted),
+                        )
+                        .child(t!(
+                            "chan-dm-late",
+                            name = person.display_name.to_string(),
+                            time = time
+                        )),
+                )
+            }),
+    )
 }
 
 /// The typing line under the composer (#137), as in Mattermost. It is the
@@ -8177,6 +8258,12 @@ fn system_icon(lines: &[&str]) -> LucideIcon {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn late_is_from_ten_at_night_until_six_in_the_morning() {
+        let late: Vec<i8> = (0..24).filter(|hour| late_hour(*hour)).collect();
+        assert_eq!(late, [0, 1, 2, 3, 4, 5, 22, 23]);
+    }
 
     #[test]
     fn a_mention_starts_a_word() {

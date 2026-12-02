@@ -227,6 +227,9 @@ chan-drop = Files go into the message you are writing.
 chan-typing-one = { $name } is typing…
 chan-typing-two = { $first } and { $second } are typing…
 chan-typing-many = Several people are typing…
+# Above a direct message's composer (#1286).
+chan-dm-dnd = { $name } is set to Do Not Disturb
+chan-dm-late = The time for { $name } is { $time }
 chan-mention-here = Everyone online here
 chan-mention-channel = Everyone in the channel
 # Headings in the @ suggestions, as Mattermost groups them.
