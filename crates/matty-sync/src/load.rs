@@ -522,6 +522,7 @@ pub(crate) async fn run(client: Client, results: UnboundedSender<Loaded>) {
     // User groups and their mentions come with a license.
     let groups = capabilities.licensed;
     let synced_drafts = capabilities.synced_drafts;
+    let user_statuses = capabilities.user_statuses;
     let scheduled_posts = capabilities.scheduled_posts;
     let draft_teams = team_ids.clone();
     if results
@@ -577,7 +578,7 @@ pub(crate) async fn run(client: Client, results: UnboundedSender<Loaded>) {
             }
         }
         // After the teams, so the sidebar rows are there to take them.
-        if !partners.is_empty() {
+        if user_statuses && !partners.is_empty() {
             let ids: Vec<String> = partners.into_iter().collect();
             match client.statuses(&ids).await {
                 Ok(statuses) => {

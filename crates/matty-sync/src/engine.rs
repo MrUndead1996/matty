@@ -6009,6 +6009,11 @@ impl Engine {
         });
     }
 
+    /// Whether the server tracks statuses; until its config comes, yes.
+    fn statuses_on(&self) -> bool {
+        self.capabilities.as_ref().is_none_or(|c| c.user_statuses)
+    }
+
     /// The batch window closed: asks for its statuses in one request.
     fn fetch_statuses(&mut self) {
         let Some(session) = self.session.as_ref() else {
@@ -6017,6 +6022,9 @@ impl Engine {
         let Some(ids) = self.statuses.take(Instant::now()) else {
             return;
         };
+        if !self.statuses_on() {
+            return;
+        }
         let client = session.client.clone();
         let loaded = self.loaded.clone();
         matty_api::rt::spawn(async move {
@@ -6032,6 +6040,9 @@ impl Engine {
     /// After a reconnect: statuses changed while the socket was down went
     /// unannounced, so asks again for everyone shown, over the socket.
     fn refresh_statuses(&self) {
+        if !self.statuses_on() {
+            return;
+        }
         let Some(connection) = self.session.as_ref().and_then(|s| s.socket.connection()) else {
             return;
         };

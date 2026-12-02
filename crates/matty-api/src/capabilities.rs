@@ -272,6 +272,9 @@ pub struct ServerCapabilities {
     pub email_invitations: bool,
     /// Typing notices go out (`EnableUserTypingMessages`).
     pub typing: bool,
+    /// The server tracks who is online (`EnableUserStatuses`, on unless
+    /// sent as false): when off, the web app asks for no statuses.
+    pub user_statuses: bool,
     /// The shortest gap between typing notices for one place
     /// (`TimeBetweenUserTypingUpdatesMilliseconds`), when set.
     pub typing_interval_ms: Option<u64>,
@@ -766,6 +769,7 @@ impl ServerCapabilities {
                 .filter(|limit| *limit > 0),
             email_invitations: flag(config, "EnableEmailInvitations"),
             typing: !off(config, "EnableUserTypingMessages"),
+            user_statuses: !off(config, "EnableUserStatuses"),
             typing_interval_ms: number(config, "TimeBetweenUserTypingUpdatesMilliseconds")
                 .filter(|ms| *ms > 0),
             max_notifications_per_channel: number(config, "MaxNotificationsPerChannel")
@@ -1282,6 +1286,7 @@ mod tests {
             None
         );
         assert!(!gate("EnableUserTypingMessages", "false").typing);
+        assert!(!gate("EnableUserStatuses", "false").user_statuses);
         assert!(gate("RestrictDirectMessage", "team").dms_within_team);
         let rules = gate("PasswordRequireSymbol", "true").password_rules;
         assert!(!rules.accepts("longenough"));
