@@ -329,14 +329,20 @@ impl Render for UserGroupsView {
                 div()
                     .flex()
                     .justify_between()
+                    // Only where the server lets people make groups, as
+                    // the web app (`EnableCustomGroups`).
                     .child(
-                        Button::new("user-groups.create")
-                            .variant(ButtonVariant::Outline)
-                            .label(t!("user-groups-create"))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.handle.close(window, cx);
-                                cx.emit(UserGroupsEvent::Create);
-                            })),
+                        div().when(crate::priority::Features::read(cx).custom_groups, |this| {
+                            this.child(
+                                Button::new("user-groups.create")
+                                    .variant(ButtonVariant::Outline)
+                                    .label(t!("user-groups-create"))
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.handle.close(window, cx);
+                                        cx.emit(UserGroupsEvent::Create);
+                                    })),
+                            )
+                        }),
                     )
                     .child(
                         Button::new("user-groups.close")

@@ -120,6 +120,8 @@ pub struct Features {
     pub burn_on_read: Option<u32>,
     /// SVG files show as pictures (`EnableSVGs`).
     pub svgs: bool,
+    /// People may make their own user groups (`EnableCustomGroups`).
+    pub custom_groups: bool,
 }
 
 impl Global for Features {}
@@ -172,6 +174,7 @@ impl Features {
             password: capabilities.password_rules,
             burn_on_read: capabilities.burn_on_read,
             svgs: capabilities.svgs,
+            custom_groups: capabilities.custom_groups,
         }
     }
 
@@ -217,6 +220,7 @@ impl Features {
             password: matty_api::PasswordRules::default(),
             burn_on_read: Some(600),
             svgs: true,
+            custom_groups: true,
         }
     }
 
