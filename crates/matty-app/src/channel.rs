@@ -976,6 +976,15 @@ pub struct ChannelNotifications {
     pub mark_unread_mentions_only: bool,
     /// Follow every new thread in the channel (#995).
     pub auto_follow_threads: bool,
+    /// Replies in followed threads notify on the desktop while the channel
+    /// notifies only for mentions; `None` follows the account setting.
+    pub desktop_threads: Option<bool>,
+    /// The same for mobile push notifications.
+    pub mobile_threads: Option<bool>,
+    /// Desktop notifications here play a sound; `None` follows the account.
+    pub sound: Option<bool>,
+    /// Which sound they play; `None` follows the account.
+    pub sound_name: Option<matty_notify::Sound>,
 }
 
 /// A row in the transcript: posts interleaved with dividers.

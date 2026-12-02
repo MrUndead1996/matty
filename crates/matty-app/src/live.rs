@@ -601,6 +601,11 @@ pub fn notifications(member: &ChannelMember) -> (bool, crate::channel::ChannelNo
         "none" => NotifyLevel::None,
         _ => NotifyLevel::Default,
     };
+    let threads = |key: &str| match prop(key) {
+        "all" => Some(true),
+        "mention" => Some(false),
+        _ => None,
+    };
     let muted = prop("mark_unread") == "mention";
     (
         muted,
@@ -610,6 +615,17 @@ pub fn notifications(member: &ChannelMember) -> (bool, crate::channel::ChannelNo
             ignore_channel_mentions: prop("ignore_channel_mentions") == "on",
             mark_unread_mentions_only: muted,
             auto_follow_threads: prop("channel_auto_follow_threads") == "on",
+            desktop_threads: threads("desktop_threads"),
+            mobile_threads: threads("push_threads"),
+            sound: match prop("desktop_sound") {
+                "on" => Some(true),
+                "off" => Some(false),
+                _ => None,
+            },
+            sound_name: match prop("desktop_notification_sound") {
+                "" | "default" | "Default" => None,
+                name => Some(matty_notify::Sound::from_prop(Some(name))),
+            },
         },
     )
 }
@@ -626,6 +642,11 @@ pub fn notify_props(
         NotifyLevel::Mentions => "mention",
         NotifyLevel::None => "none",
     };
+    let threads = |threads: Option<bool>| match threads {
+        Some(true) => "all",
+        Some(false) => "mention",
+        None => "default",
+    };
     let mark_unread = if muted || notifications.mark_unread_mentions_only {
         "mention"
     } else {
@@ -638,6 +659,30 @@ pub fn notify_props(
         ),
         ("push".to_string(), level(notifications.mobile).to_string()),
         ("mark_unread".to_string(), mark_unread.to_string()),
+        (
+            "desktop_threads".to_string(),
+            threads(notifications.desktop_threads).to_string(),
+        ),
+        (
+            "push_threads".to_string(),
+            threads(notifications.mobile_threads).to_string(),
+        ),
+        (
+            "desktop_sound".to_string(),
+            match notifications.sound {
+                Some(true) => "on",
+                Some(false) => "off",
+                None => "default",
+            }
+            .to_string(),
+        ),
+        (
+            "desktop_notification_sound".to_string(),
+            notifications
+                .sound_name
+                .map_or("default", matty_notify::Sound::prop)
+                .to_string(),
+        ),
         (
             "ignore_channel_mentions".to_string(),
             if notifications.ignore_channel_mentions {
@@ -7067,6 +7112,13 @@ mod tests {
                 ("mark_unread".to_string(), "mention".to_string()),
                 ("ignore_channel_mentions".to_string(), "on".to_string()),
                 ("channel_auto_follow_threads".to_string(), "on".to_string()),
+                ("desktop_threads".to_string(), "mention".to_string()),
+                ("push_threads".to_string(), "all".to_string()),
+                ("desktop_sound".to_string(), "off".to_string()),
+                (
+                    "desktop_notification_sound".to_string(),
+                    "Crackle".to_string(),
+                ),
             ]),
             ..ChannelMember::default()
         };
@@ -7080,6 +7132,10 @@ mod tests {
                 ignore_channel_mentions: true,
                 mark_unread_mentions_only: true,
                 auto_follow_threads: true,
+                desktop_threads: Some(false),
+                mobile_threads: Some(true),
+                sound: Some(false),
+                sound_name: Some(matty_notify::Sound::from_prop(Some("Crackle"))),
             }
         );
         let props = notify_props(muted, &prefs);

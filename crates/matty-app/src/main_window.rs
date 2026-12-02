@@ -2896,6 +2896,15 @@ impl MainWindow {
             self.collapsed_threads = Some(threads);
             cx.notify();
         }
+        if let Some(props) = &self.notify_props {
+            let defaults = crate::channel_settings::NotifyDefaults::of(
+                props,
+                self.collapsed_threads.is_none_or(|(_, on)| on),
+            );
+            if cx.try_global::<crate::channel_settings::NotifyDefaults>() != Some(&defaults) {
+                cx.set_global(defaults);
+            }
+        }
         if let Some(preferences) = &update.account_preferences {
             self.mirror_account_preferences(preferences, cx);
         }
