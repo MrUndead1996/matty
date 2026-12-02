@@ -5908,7 +5908,15 @@ impl MainWindow {
     /// password part shows only for accounts that sign in with one.
     fn open_security(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let me = self.live.as_ref().and_then(|live| live.me_user());
-        let password = me.is_none_or(|user| user.auth_service.is_empty());
+        let password = me.is_none_or(matty_api::models::User::signs_in_with_password);
+        let (sign_in, password_updated) = me.map_or_else(Default::default, |user| {
+            let service = if user.signs_in_with_password() {
+                String::new()
+            } else {
+                user.auth_service.clone()
+            };
+            (service, user.last_password_update)
+        });
         let features = crate::priority::Features::read(cx);
         let mfa = features.mfa.then(|| {
             (
@@ -5923,8 +5931,10 @@ impl MainWindow {
                     .split_whitespace()
                     .any(|role| matches!(role, "system_admin" | "system_user_access_token"))
             });
-        self.security
-            .update(cx, |view, cx| view.open(password, mfa, tokens, window, cx));
+        self.security.update(cx, |view, cx| {
+            view.open(password, mfa, tokens, window, cx);
+            view.set_account(&sign_in, password_updated, cx);
+        });
         if let Some(live) = &self.live {
             live.send(matty_sync::Command::Sessions);
             if tokens {

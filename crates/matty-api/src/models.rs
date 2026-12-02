@@ -32,6 +32,9 @@ pub struct User {
     /// Whether sign-in asks this user for a code from an authenticator
     /// app; the server sends it only for the signed-in user.
     pub mfa_active: bool,
+    /// Milliseconds since the epoch the password last changed; the server
+    /// sends it only for the signed-in user.
+    pub last_password_update: i64,
     /// The user's locale, such as `en`.
     pub locale: String,
     /// Job title, when the user set one.
@@ -56,6 +59,12 @@ pub struct User {
 }
 
 impl User {
+    /// Whether the user signs in with a password Mattermost keeps rather
+    /// than single sign-on; an account switched back from SSO says `email`.
+    pub fn signs_in_with_password(&self) -> bool {
+        matches!(self.auth_service.as_str(), "" | "email")
+    }
+
     /// The custom status the user set, expired or not; `None` when they
     /// set none or it is cleared.
     pub fn custom_status(&self) -> Option<CustomStatus> {
@@ -628,6 +637,18 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_account_switched_back_from_sso_signs_in_with_a_password() {
+        let user = |service: &str| User {
+            auth_service: service.into(),
+            ..User::default()
+        };
+        assert!(user("").signs_in_with_password());
+        assert!(user("email").signs_in_with_password());
+        assert!(!user("gitlab").signs_in_with_password());
+        assert!(!user("ldap").signs_in_with_password());
+    }
 
     #[test]
     fn profile_attributes_follow_the_fields_order_and_visibility() {

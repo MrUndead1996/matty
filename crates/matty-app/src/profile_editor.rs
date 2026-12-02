@@ -54,7 +54,7 @@ impl ProfileFields {
             position: user.position.clone(),
             username: user.username.clone(),
             email: user.email.clone(),
-            email_editable: user.auth_service.is_empty(),
+            email_editable: user.signs_in_with_password(),
             sign_in: user.auth_service.clone(),
         }
     }
@@ -82,7 +82,7 @@ impl ProfileFields {
 }
 
 /// The sign-in service as Mattermost names it to people.
-fn service_name(service: &str) -> String {
+pub fn service_name(service: &str) -> String {
     match service {
         "gitlab" => "GitLab".into(),         // i18n-ignore: product name
         "google" => "Google".into(),         // i18n-ignore: product name

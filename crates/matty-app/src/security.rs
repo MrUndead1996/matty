@@ -104,6 +104,11 @@ pub struct SecurityView {
     confirm: Entity<InputState>,
     /// Whether the account signs in with a password Mattermost keeps.
     password: bool,
+    /// The single sign-on service the account signs in through, such as
+    /// `gitlab` or `ldap`; empty for a password.
+    sign_in: String,
+    /// When the password last changed, in milliseconds; 0 when unknown.
+    password_updated: i64,
     /// How the last change went: `Ok`, or the server's reason.
     result: Option<Result<(), SharedString>>,
     /// `None` until the server answers.
@@ -227,6 +232,8 @@ impl SecurityView {
             new,
             confirm,
             password: true,
+            sign_in: String::new(),
+            password_updated: 0,
             result: None,
             sessions: None,
             mfa: None,
@@ -241,6 +248,14 @@ impl SecurityView {
             focus_first: false,
             _subscriptions: subscriptions,
         }
+    }
+
+    /// How the account signs in, as `users/me` says (#958): its single
+    /// sign-on service, or when its password last changed.
+    pub fn set_account(&mut self, sign_in: &str, password_updated: i64, cx: &mut Context<Self>) {
+        self.sign_in = sign_in.to_owned();
+        self.password_updated = password_updated;
+        cx.notify();
     }
 
     /// Opens the dialog; `password` says whether the account has a
@@ -1021,6 +1036,19 @@ impl SecurityView {
             .flex_col()
             .gap(theme.space(3.))
             .child(section_heading(t!("security-password"), &theme))
+            .when(self.password_updated > 0, |section| {
+                let when = crate::scheduled::when_label(
+                    self.password_updated,
+                    &crate::clock::now(),
+                    crate::settings::ClockFormat::current(cx),
+                );
+                section.child(
+                    div()
+                        .text_size(theme.text(12.))
+                        .text_color(theme.colors.muted_foreground)
+                        .child(t!("security-password-updated", when = when.to_string())),
+                )
+            })
             .child(Field::new("security.current", &self.current).label(t!("security-current")))
             .child(
                 div()
@@ -1068,6 +1096,25 @@ impl SecurityView {
                                 })),
                         ),
                     ),
+            )
+    }
+
+    /// For single sign-on, where the password lives instead (#958).
+    fn sign_in_section(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let theme = UiTheme::read(cx).clone();
+        div()
+            .flex()
+            .flex_col()
+            .gap(theme.space(1.))
+            .child(section_heading(t!("security-sign-in"), &theme))
+            .child(
+                div()
+                    .text_size(theme.text(13.))
+                    .text_color(theme.colors.muted_foreground)
+                    .child(t!(
+                        "security-sign-in-sso",
+                        service = crate::profile_editor::service_name(&self.sign_in)
+                    )),
             )
     }
 
@@ -1196,7 +1243,11 @@ impl Render for SecurityView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = UiTheme::read(cx).clone();
         let full = !self.mfa_only;
-        let password = (full && self.password).then(|| self.password_section(cx));
+        let password =
+            (full && self.password).then(|| self.password_section(cx).into_any_element());
+        let password = password.or_else(|| {
+            (full && !self.sign_in.is_empty()).then(|| self.sign_in_section(cx).into_any_element())
+        });
         let mfa = self.mfa.clone().map(|mfa| self.mfa_section(&mfa, cx));
         let tokens = self
             .tokens
