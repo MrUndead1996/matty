@@ -3235,6 +3235,15 @@ impl RightPaneView {
         };
         let has_back = self.back.is_some()
             && matches!(&self.content, Some(RightPaneContent::Thread(_)) | None);
+        // Named for where it goes, as Mattermost's "Back to search results".
+        let back_label = match self.back.as_ref().map(|(_, listing)| listing) {
+            Some(RightPaneContent::Search(_)) => t!("pane-back-search"),
+            Some(RightPaneContent::Saved(_)) => t!("pane-back-saved"),
+            Some(RightPaneContent::Pinned { .. }) => t!("pane-back-pinned"),
+            Some(RightPaneContent::Mentions(_)) => t!("pane-back-mentions"),
+            Some(RightPaneContent::ChannelFiles { .. }) => t!("pane-back-files"),
+            _ => t!("pane-back"),
+        };
         let action = |id: &'static str, label: SharedString, glyph: LucideIcon| {
             Button::new(id)
                 .variant(ButtonVariant::Ghost)
@@ -3266,8 +3275,8 @@ impl RightPaneView {
                     .when(has_back, |row| {
                         row.child(style::tipped(
                             "right-pane.back.tip",
-                            t!("pane-back"),
-                            action("right-pane.back", t!("pane-back"), LucideIcon::ArrowLeft)
+                            back_label.clone(),
+                            action("right-pane.back", back_label.clone(), LucideIcon::ArrowLeft)
                                 .ml(-theme.space(2.))
                                 .on_click(cx.listener(|this, _, _, cx| this.go_back(cx))),
                         ))
