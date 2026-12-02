@@ -4866,6 +4866,14 @@ pub fn methods(capabilities: &ServerCapabilities, server: &str) -> SignInMethods
             .into_iter()
             .filter_map(|(on, provider)| on.then_some(provider))
             .collect(),
+        sso_names: [
+            (SsoProvider::GitLab, &sso.gitlab_name),
+            (SsoProvider::OpenId, &sso.openid_name),
+            (SsoProvider::Saml, &sso.saml_name),
+        ]
+        .into_iter()
+        .filter_map(|(provider, name)| Some((provider, name.clone()?.into())))
+        .collect(),
     }
 }
 

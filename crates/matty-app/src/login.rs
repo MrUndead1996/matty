@@ -58,6 +58,9 @@ pub struct SignInMethods {
     /// LDAP/AD, which shares the password form and changes its wording.
     pub ldap: bool,
     pub sso: Vec<SsoProvider>,
+    /// The names the server gives its sign-in buttons, where an admin
+    /// renamed them (`SamlLoginButtonText` and the like).
+    pub sso_names: Vec<(SsoProvider, SharedString)>,
     /// Where "Forgot your password?" goes, when the server offers it.
     pub forgot_password: Option<SharedString>,
     /// Where "Create an account" goes, when the server lets anyone sign up.
@@ -65,6 +68,15 @@ pub struct SignInMethods {
 }
 
 impl SignInMethods {
+    /// What the sign-in button and the waiting card call `provider`: the
+    /// admin's name for it, else its own.
+    pub fn sso_name(&self, provider: SsoProvider) -> SharedString {
+        self.sso_names
+            .iter()
+            .find(|(named, _)| *named == provider)
+            .map_or_else(|| provider.label().into(), |(_, name)| name.clone())
+    }
+
     /// Whether the form offers a choice between the server's own accounts
     /// and AD/LDAP: only when both are on.
     pub fn ldap_choice(&self) -> bool {
@@ -814,6 +826,7 @@ impl LoginView {
             }
             let buttons = methods.sso.iter().map(|provider| {
                 let provider = *provider;
+                let name = methods.sso_name(provider).to_string();
                 Button::new(gpui_kit::ElementId::Name(
                     format!("login.sso.{}", provider.label()).into(),
                 ))
@@ -821,14 +834,14 @@ impl LoginView {
                 .size(ButtonSize::Lg)
                 .w_full()
                 .disabled(self.model.busy)
-                .aria_label(t!("login-continue-with", provider = provider.label()))
+                .aria_label(t!("login-continue-with", provider = name.clone()))
                 .on_click(cx.listener(move |_, _, _, cx| cx.emit(LoginEvent::Sso(provider))))
                 .child(
                     lucide(LucideIcon::ExternalLink)
                         .size(scaled(&theme, 14.))
                         .text_color(muted),
                 )
-                .child(t!("login-continue-with", provider = provider.label()))
+                .child(t!("login-continue-with", provider = name))
             });
             card = card.child(
                 div()
@@ -994,7 +1007,7 @@ impl LoginView {
     fn browser_step(
         &self,
         server_name: &SharedString,
-        provider: SsoProvider,
+        (provider, name): (SsoProvider, SharedString),
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let theme = UiTheme::read(cx).clone();
@@ -1003,7 +1016,7 @@ impl LoginView {
         let status = if self.model.busy {
             t!("login-signing-in")
         } else {
-            t!("login-waiting-for", provider = provider.label())
+            t!("login-waiting-for", provider = name.to_string())
         };
         let status_row = div()
             .flex()
@@ -1060,7 +1073,7 @@ impl LoginView {
             .variant(ButtonVariant::Default)
             .size(ButtonSize::Lg)
             .w_full()
-            .aria_label(t!("login-retry-label", provider = provider.label()))
+            .aria_label(t!("login-retry-label", provider = name.to_string()))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.model.error = None;
                 cx.emit(LoginEvent::Sso(provider));
@@ -1214,9 +1227,9 @@ impl Render for LoginView {
             LoginStep::Browser {
                 server_name,
                 provider,
-                ..
+                methods,
             } => self
-                .browser_step(&server_name, provider, cx)
+                .browser_step(&server_name, (provider, methods.sso_name(provider)), cx)
                 .into_any_element(),
         };
         // Side by side when there is room, stacked otherwise, like the
@@ -1352,6 +1365,7 @@ mod tests {
 
     fn methods(password: bool, ldap: bool) -> SignInMethods {
         SignInMethods {
+            sso_names: Vec::new(),
             password,
             ldap,
             sso: Vec::new(),
@@ -1462,6 +1476,7 @@ mod tests {
         let methods = LoginStep::Methods {
             server_name: "chat.example.com".into(),
             methods: SignInMethods {
+                sso_names: Vec::new(),
                 password: true,
                 ldap: false,
                 sso: vec![SsoProvider::GitLab, SsoProvider::Saml],
@@ -1613,6 +1628,7 @@ mod tests {
             step: LoginStep::Browser {
                 server_name: "chat.example.com".into(),
                 methods: SignInMethods {
+                    sso_names: Vec::new(),
                     password: true,
                     ldap: false,
                     sso: vec![SsoProvider::GitLab],

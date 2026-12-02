@@ -3437,6 +3437,7 @@ impl MainWindow {
                 model.step = LoginStep::Methods {
                     server_name: host(url).into(),
                     methods: SignInMethods {
+                        sso_names: Vec::new(),
                         password: true,
                         ldap: false,
                         sso: vec![SsoProvider::GitLab],

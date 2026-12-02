@@ -112,6 +112,7 @@ pub fn scheduled_rows() -> Vec<crate::scheduled::Row> {
 pub fn login() -> Option<LoginModel> {
     let value = value()?;
     let methods = SignInMethods {
+        sso_names: Vec::new(),
         password: true,
         ldap: value == "login-ldap",
         sso: vec![SsoProvider::GitLab, SsoProvider::Google],

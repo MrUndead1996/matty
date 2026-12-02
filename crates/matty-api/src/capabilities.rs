@@ -83,7 +83,7 @@ impl CollapsedThreads {
 }
 
 /// SSO providers the server has turned on.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SsoProviders {
     /// GitLab.
     pub gitlab: bool,
@@ -95,11 +95,17 @@ pub struct SsoProviders {
     pub openid: bool,
     /// SAML 2.0.
     pub saml: bool,
+    /// What the admin named the GitLab button (`GitLabButtonText`).
+    pub gitlab_name: Option<String>,
+    /// What the admin named the OpenID Connect button (`OpenIdButtonText`).
+    pub openid_name: Option<String>,
+    /// What the admin named the SAML button (`SamlLoginButtonText`).
+    pub saml_name: Option<String>,
 }
 
 impl SsoProviders {
     /// Whether any SSO provider is on.
-    pub fn any(self) -> bool {
+    pub fn any(&self) -> bool {
         self.gitlab || self.google || self.office365 || self.openid || self.saml
     }
 }
@@ -436,6 +442,14 @@ fn text<'a>(map: &'a OldFormat, key: &str) -> Option<&'a str> {
         .filter(|value| !value.is_empty())
 }
 
+/// A setting's text when the admin set one.
+fn named(map: &OldFormat, key: &str) -> Option<String> {
+    text(map, key)
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned)
+}
+
 fn flag(map: &OldFormat, key: &str) -> bool {
     match map.get(key) {
         Some(serde_json::Value::String(value)) => value.eq_ignore_ascii_case("true"),
@@ -533,6 +547,9 @@ impl ServerCapabilities {
                 office365: flag(config, "EnableSignUpWithOffice365"),
                 openid: flag(config, "EnableSignUpWithOpenId"),
                 saml: flag(config, "EnableSaml"),
+                gitlab_name: named(config, "GitLabButtonText"),
+                openid_name: named(config, "OpenIdButtonText"),
+                saml_name: named(config, "SamlLoginButtonText"),
             },
             collapsed_threads,
             custom_emoji: flag(config, "EnableCustomEmoji"),
@@ -905,6 +922,23 @@ mod tests {
         assert_eq!(caps.collapsed_threads, CollapsedThreads::AlwaysOn);
         assert!(caps.post_priority);
         assert!(caps.image_proxy);
+    }
+
+    #[test]
+    fn sign_in_buttons_take_the_admins_names() {
+        let base = load("config_client_team.json");
+        let license = load("license_client_unlicensed.json");
+        let mut config = base.clone();
+        config.insert("SamlLoginButtonText".into(), "Company SSO".into());
+        config.insert("GitLabButtonText".into(), "  ".into());
+        config.insert("OpenIdButtonText".into(), "Okta".into());
+        let sso = ServerCapabilities::from_old_format(&config, &license)
+            .unwrap()
+            .sso;
+        assert_eq!(sso.saml_name.as_deref(), Some("Company SSO"));
+        assert_eq!(sso.openid_name.as_deref(), Some("Okta"));
+        assert_eq!(sso.gitlab_name, None);
+        assert_eq!(team().sso.saml_name, None);
     }
 
     #[test]
