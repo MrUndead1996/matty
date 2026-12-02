@@ -672,6 +672,15 @@ impl MainWindow {
                 crate::user_groups::UserGroupsEvent::Create => {
                     this.edit_group(None, Vec::new(), window, cx)
                 }
+                crate::user_groups::UserGroupsEvent::Restore(group_id) => {
+                    if let Some(live) = &this.live {
+                        live.send(matty_sync::Command::ChangeGroup(
+                            matty_sync::GroupChange::Restore {
+                                group_id: group_id.clone(),
+                            },
+                        ));
+                    }
+                }
                 crate::user_groups::UserGroupsEvent::Membership { group_id, join } => {
                     if let Some(live) = &this.live {
                         let group_id = group_id.clone();

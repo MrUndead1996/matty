@@ -1712,6 +1712,10 @@ pub(crate) async fn run(
                         client.archive_group(&group_id).await?;
                         group_id
                     }
+                    GroupChange::Restore { group_id } => {
+                        client.restore_group(&group_id).await?;
+                        group_id
+                    }
                 };
                 // The server also says so over the WebSocket, but the
                 // dialog that asked should not wait for it.

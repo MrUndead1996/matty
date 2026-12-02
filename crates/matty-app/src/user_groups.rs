@@ -36,19 +36,31 @@ use matty_sync::GroupChange;
 pub struct UserGroups {
     groups: Arc<[Group]>,
     mine: Arc<[String]>,
+    /// Archived custom groups, which can be restored (#1279).
+    archived: Arc<[Group]>,
 }
 
 impl Global for UserGroups {}
 
 impl UserGroups {
     /// Keeps the live groups that have an `@name`.
-    pub fn set(groups: &[Group], mine: Arc<[String]>, cx: &mut App) {
-        let groups: Arc<[Group]> = groups
+    pub fn set(all: &[Group], mine: Arc<[String]>, cx: &mut App) {
+        let groups: Arc<[Group]> = all
             .iter()
             .filter(|group| group.allow_reference && group.delete_at == 0 && !group.name.is_empty())
             .cloned()
             .collect();
-        cx.set_global(Self { groups, mine });
+        let archived: Arc<[Group]> = groups_archived(all);
+        cx.set_global(Self {
+            groups,
+            mine,
+            archived,
+        });
+    }
+
+    fn archived(cx: &App) -> &[Group] {
+        cx.try_global::<Self>()
+            .map_or(&[], |groups| &groups.archived)
     }
 
     pub fn read(cx: &App) -> &[Group] {
@@ -72,6 +84,25 @@ impl UserGroups {
             .iter()
             .find(|group| group.name.eq_ignore_ascii_case(name))
     }
+}
+
+/// The archived custom groups among `groups`: the ones a person can bring
+/// back.
+fn groups_archived(groups: &[Group]) -> Arc<[Group]> {
+    groups
+        .iter()
+        .filter(|group| group.delete_at != 0 && group.source == "custom" && !group.name.is_empty())
+        .cloned()
+        .collect()
+}
+
+/// Which groups the User groups dialog lists.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Showing {
+    #[default]
+    All,
+    Mine,
+    Archived,
 }
 
 /// `@` suggestions for the groups whose handle starts with `query`
@@ -110,13 +141,15 @@ pub enum UserGroupsEvent {
     Create,
     /// Join (`true`) or leave a custom group (#1277).
     Membership { group_id: String, join: bool },
+    /// Bring an archived custom group back (#1279).
+    Restore(String),
 }
 
 /// "User groups…" (#1063): every group `@name` mentions, or only the
 /// user's, with search. A click shows the group's people.
 pub struct UserGroupsView {
     search: Entity<InputState>,
-    mine_only: bool,
+    showing: Showing,
     handle: DialogHandle,
     focus_search: bool,
     _subscription: gpui_kit::Subscription,
@@ -142,7 +175,7 @@ impl UserGroupsView {
         );
         Self {
             search,
-            mine_only: false,
+            showing: Showing::All,
             handle: DialogHandle::new(false),
             focus_search: false,
             _subscription: subscription,
@@ -163,9 +196,13 @@ impl UserGroupsView {
 
     fn matches(&self, cx: &App) -> Vec<Group> {
         let query = self.search.read(cx).value().trim().to_lowercase();
-        let mut found: Vec<Group> = UserGroups::read(cx)
+        let listed = match self.showing {
+            Showing::Archived => UserGroups::archived(cx),
+            Showing::All | Showing::Mine => UserGroups::read(cx),
+        };
+        let mut found: Vec<Group> = listed
             .iter()
-            .filter(|group| !self.mine_only || UserGroups::is_mine(cx, &group.id))
+            .filter(|group| self.showing != Showing::Mine || UserGroups::is_mine(cx, &group.id))
             .filter(|group| {
                 query.is_empty()
                     || group.name.to_lowercase().contains(&query)
@@ -187,7 +224,10 @@ impl UserGroupsView {
         let chosen = group.clone();
         // Only custom groups take members from the app; the others follow
         // the directory they were synced from.
-        let membership = (group.source == "custom").then(|| UserGroups::is_mine(cx, &group.id));
+        let archived = group.delete_at != 0;
+        let membership =
+            (group.source == "custom" && !archived).then(|| UserGroups::is_mine(cx, &group.id));
+        let restore_id = group.id.clone();
         let group_id = group.id.clone();
         div()
             .id(gpui_kit::ElementId::Name(
@@ -285,6 +325,34 @@ impl UserGroupsView {
                         ),
                 )
             })
+            .when(archived, |row| {
+                row.child(
+                    div()
+                        .id(gpui_kit::ElementId::Name(
+                            format!("user-groups.{}.restore-cell", group.name).into(),
+                        ))
+                        .flex_shrink_0()
+                        .on_click(|_, _, cx| cx.stop_propagation())
+                        .child(
+                            Button::new(gpui_kit::ElementId::Name(
+                                format!("user-groups.{}.restore", group.name).into(),
+                            ))
+                            .variant(ButtonVariant::Outline)
+                            .size(ButtonSize::Sm)
+                            .label(t!("user-groups-restore"))
+                            .aria_label(t!(
+                                "user-groups-restore-named",
+                                name = group.display_name.clone()
+                            ))
+                            .on_click(cx.listener(
+                                move |_, _, _, cx| {
+                                    cx.stop_propagation();
+                                    cx.emit(UserGroupsEvent::Restore(restore_id.clone()));
+                                },
+                            )),
+                        ),
+                )
+            })
     }
 }
 
@@ -302,12 +370,15 @@ impl Render for UserGroupsView {
             .iter()
             .map(|group| self.row(group, cx).into_any_element())
             .collect();
-        let empty = match (rows.is_empty(), query.is_empty(), self.mine_only) {
+        let empty = match (rows.is_empty(), query.is_empty(), self.showing) {
             (false, ..) => None,
             (true, false, _) => Some(t!("user-groups-none-match", query = query)),
-            (true, true, true) => Some(t!("user-groups-none-mine")),
-            (true, true, false) => Some(t!("user-groups-none")),
+            (true, true, Showing::Mine) => Some(t!("user-groups-none-mine")),
+            (true, true, Showing::Archived) => Some(t!("user-groups-none-archived")),
+            (true, true, Showing::All) => Some(t!("user-groups-none")),
         };
+        let any_archived =
+            !UserGroups::archived(cx).is_empty() || self.showing == Showing::Archived;
         let view = cx.entity().downgrade();
         div()
             .flex()
@@ -327,7 +398,11 @@ impl Render for UserGroupsView {
             .child(
                 Tabs::new("user-groups.tabs")
                     .aria_label(t!("user-groups-title"))
-                    .selected(if self.mine_only { "mine" } else { "all" })
+                    .selected(match self.showing {
+                        Showing::All => "all",
+                        Showing::Mine => "mine",
+                        Showing::Archived => "archived",
+                    })
                     .item(Tab::new(
                         "user-groups.tabs.all",
                         "all",
@@ -338,9 +413,20 @@ impl Render for UserGroupsView {
                         "mine",
                         t!("user-groups-mine"),
                     ))
+                    .when(any_archived, |tabs| {
+                        tabs.item(Tab::new(
+                            "user-groups.tabs.archived",
+                            "archived",
+                            t!("user-groups-archived"),
+                        ))
+                    })
                     .on_change(move |value, _, cx| {
                         view.update(cx, |this, cx| {
-                            this.mine_only = value == "mine";
+                            this.showing = match value.as_ref() {
+                                "mine" => Showing::Mine,
+                                "archived" => Showing::Archived,
+                                _ => Showing::All,
+                            };
                             cx.notify();
                         })
                         .ok();
@@ -980,6 +1066,24 @@ mod tests {
             member_count: 4,
             ..Group::default()
         }
+    }
+
+    #[test]
+    fn only_archived_custom_groups_can_be_restored() {
+        let archived = |source: &str, delete_at: i64| Group {
+            source: source.into(),
+            delete_at,
+            ..group("book-club", "Book club")
+        };
+        let groups = [
+            archived("custom", 5),
+            archived("ldap", 5),
+            archived("custom", 0),
+        ];
+        let found = groups_archived(&groups);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].source, "custom");
+        assert_ne!(found[0].delete_at, 0);
     }
 
     #[test]

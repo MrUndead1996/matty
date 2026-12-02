@@ -81,6 +81,11 @@ pub enum GroupChange {
         /// The group.
         group_id: String,
     },
+    /// An archived group comes back (#1279).
+    Restore {
+        /// The group.
+        group_id: String,
+    },
 }
 
 /// A change to a team's integrations (#1071).
@@ -226,7 +231,8 @@ impl GroupChange {
             Self::Rename { group_id, .. }
             | Self::AddMembers { group_id, .. }
             | Self::RemoveMembers { group_id, .. }
-            | Self::Archive { group_id } => Some(group_id),
+            | Self::Archive { group_id }
+            | Self::Restore { group_id } => Some(group_id),
         }
     }
 }

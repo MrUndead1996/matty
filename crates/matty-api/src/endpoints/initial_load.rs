@@ -156,6 +156,9 @@ impl Client {
             &[
                 ("filter_allow_reference", "true".to_owned()),
                 ("include_member_count", "true".to_owned()),
+                // Archived custom groups come too, for User groups'
+                // Archived tab (#1279); mentions skip them.
+                ("include_archived", "true".to_owned()),
                 ("page", page.to_string()),
                 ("per_page", PAGE_SIZE.to_string()),
             ],
@@ -253,6 +256,18 @@ impl Client {
     /// longer mentions it.
     pub async fn archive_group(&self, group_id: &str) -> Result<(), ApiError> {
         let _: serde_json::Value = self.delete(&format!("groups/{group_id}")).await?;
+        Ok(())
+    }
+
+    /// `POST groups/{group_id}/restore`: brings an archived custom group
+    /// back, so `@name` mentions it again.
+    pub async fn restore_group(&self, group_id: &str) -> Result<(), ApiError> {
+        let _: serde_json::Value = self
+            .post(
+                &format!("groups/{group_id}/restore"),
+                &serde_json::json!({}),
+            )
+            .await?;
         Ok(())
     }
 

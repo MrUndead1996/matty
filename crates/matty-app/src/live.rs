@@ -3447,7 +3447,9 @@ impl Live {
             ChangeSet::Groups { groups, mine } => {
                 self.my_groups = groups
                     .iter()
-                    .filter(|group| mine.contains(&group.id) && !group.name.is_empty())
+                    .filter(|group| {
+                        mine.contains(&group.id) && !group.name.is_empty() && group.delete_at == 0
+                    })
                     .map(|group| group.name.clone())
                     .collect();
                 self.prefs.keys.groups = self.my_groups.clone();
