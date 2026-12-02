@@ -165,6 +165,8 @@ chan-info = Channel info
 chan-header = Channel header
 # In the header bar when a channel has none, as in Mattermost.
 chan-add-header = Add a channel header
+chan-has-guests = Channel has guests
+chan-group-has-guests = This group message has guests
 chan-swap-panes = Swap panes
 chan-close-pane = Close pane
 chan-local-time = { $time } local time

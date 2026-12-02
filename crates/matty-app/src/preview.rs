@@ -1144,6 +1144,8 @@ pub fn channel(id: &str) -> Option<ChannelModel> {
         members: 42,
         pinned: 3,
         files: 0,
+        // A channel with guests says so in its header.
+        guests: if id == "general" { 2 } else { 0 },
         favorite: id == "design",
         muted: id == "random",
         purpose: (id == "release-2026-11").then(|| {
@@ -1617,6 +1619,7 @@ pub fn empty_channel(
         members,
         pinned: 0,
         files: 0,
+        guests: 0,
         favorite: false,
         muted: false,
         purpose,

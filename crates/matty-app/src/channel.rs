@@ -875,6 +875,8 @@ pub struct ChannelModel {
     pub pinned: usize,
     /// How many files the channel holds, from its stats; 0 until they come.
     pub files: usize,
+    /// How many guests are in it: the header says so, as Mattermost's does.
+    pub guests: usize,
     pub favorite: bool,
     /// Muted channels fade in the sidebar and skip notifications.
     pub muted: bool,
@@ -3207,6 +3209,7 @@ impl ChannelView {
             model.members = details.members;
             model.pinned = details.pinned;
             model.files = details.files;
+            model.guests = details.guests;
             let menu_changed = model.rights != details.rights;
             model.rights = details.rights;
             model.delete_others = details.delete_others;
@@ -5615,6 +5618,23 @@ impl ChannelView {
                             .person
                             .as_ref()
                             .and_then(|person| person_details(person, cx)),
+                    )
+                    .when(
+                        channel.guests > 0 && !matches!(channel.kind, ChannelKind::Direct { .. }),
+                        |row| {
+                            row.child(
+                                div()
+                                    .id("channel.has-guests")
+                                    .flex_shrink_0()
+                                    .whitespace_nowrap()
+                                    .type_style(style::UI, &theme)
+                                    .text_color(muted)
+                                    .child(match channel.kind {
+                                        ChannelKind::Group { .. } => t!("chan-group-has-guests"),
+                                        _ => t!("chan-has-guests"),
+                                    }),
+                            )
+                        },
                     )
                     .children(
                         channel
@@ -8127,6 +8147,7 @@ mod tests {
             members: 3,
             pinned: 0,
             files: 0,
+            guests: 0,
             favorite: false,
             muted: false,
             posts: vec![],
@@ -8222,6 +8243,7 @@ mod tests {
             members: 1,
             pinned: 0,
             files: 0,
+            guests: 0,
             favorite: false,
             muted: false,
             posts: vec![two, one],
@@ -8316,6 +8338,7 @@ mod tests {
             members: 1,
             pinned: 0,
             files: 0,
+            guests: 0,
             favorite: false,
             muted: false,
             posts: vec![post("1", "Today"), queued],
@@ -8435,6 +8458,7 @@ mod tests {
             members: 1,
             pinned: 0,
             files: 0,
+            guests: 0,
             favorite: false,
             muted: false,
             posts: vec![mine],
@@ -8531,6 +8555,7 @@ mod tests {
             members: 1,
             pinned: 0,
             files: 0,
+            guests: 0,
             favorite: false,
             muted: false,
             posts: vec![
@@ -8615,6 +8640,7 @@ mod tests {
             members: 1,
             pinned: 0,
             files: 0,
+            guests: 0,
             favorite: false,
             muted: false,
             posts: vec![
@@ -8677,6 +8703,7 @@ mod tests {
             members: 1,
             pinned: 0,
             files: 0,
+            guests: 0,
             favorite: false,
             muted: false,
             posts: vec![
@@ -8784,6 +8811,7 @@ mod tests {
             members: 1,
             pinned: 0,
             files: 0,
+            guests: 0,
             favorite: false,
             muted: false,
             posts: vec![post("1", "Today"), system("2")],
@@ -8871,6 +8899,7 @@ mod tests {
             members: 1,
             pinned: 0,
             files: 0,
+            guests: 0,
             favorite: false,
             muted: false,
             posts: vec![post("3", "Today"), post("4", "Today")],

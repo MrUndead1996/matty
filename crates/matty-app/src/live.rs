@@ -244,6 +244,7 @@ pub struct Details {
     pub members: usize,
     pub pinned: usize,
     pub files: usize,
+    pub guests: usize,
     /// See [`crate::channel::ChannelModel::rights`].
     pub rights: crate::channel::ChannelRights,
     /// See [`crate::channel::ChannelModel::delete_others`].
@@ -1324,6 +1325,7 @@ impl Live {
         model.members = details.members;
         model.pinned = details.pinned;
         model.files = details.files;
+        model.guests = details.guests;
         model.typing = self.typing_names();
         if let Some(member) = &self.member {
             (model.muted, model.notifications) = notifications(member);
@@ -1564,6 +1566,7 @@ impl Live {
                 .as_ref()
                 .map_or(pinned_loaded, |s| count(s.pinnedpost_count)),
             files: self.stats.as_ref().map_or(0, |s| count(s.files_count)),
+            guests: self.stats.as_ref().map_or(0, |s| count(s.guest_count)),
             rights: self.rights(),
             delete_others: self.is_system_admin(),
             bookmarks: self.bookmarks_model(),
@@ -6642,6 +6645,7 @@ mod tests {
                 members: 0,
                 pinned: 1,
                 files: 0,
+                guests: 0,
                 rights: crate::channel::ChannelRights::default(),
                 delete_others: false,
                 bookmarks: None,
