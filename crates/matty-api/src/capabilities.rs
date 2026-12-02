@@ -277,6 +277,9 @@ pub struct ServerCapabilities {
     /// Profiles show the custom attributes an admin defined (an
     /// Enterprise license, as the official client decides).
     pub profile_attributes: bool,
+    /// The admin turned guest tags off (`HideGuestTags`): guests' names
+    /// carry no GUEST tag.
+    pub hide_guest_tags: bool,
     /// The sign-in page's custom branding (`EnableCustomBrand`): the
     /// brand image and text in place of the welcome, as the official
     /// client shows them.
@@ -653,6 +656,7 @@ impl ServerCapabilities {
                 text: named(config, "CustomBrandText"),
             }),
             sign_in_title: named(config, "CustomDescriptionText"),
+            hide_guest_tags: flag(config, "HideGuestTags"),
             profile_attributes: licensed
                 && matches!(
                     text(license, "SkuShortName"),
@@ -997,7 +1001,7 @@ mod tests {
             ServerCapabilities::from_old_format(&config, &license).unwrap()
         };
         type Gate = fn(&ServerCapabilities) -> bool;
-        let cases: [(&str, Gate); 19] = [
+        let cases: [(&str, Gate); 20] = [
             ("EnableBotAccountCreation", |c| c.bot_accounts),
             ("EnableOutgoingWebhooks", |c| c.outgoing_webhooks),
             ("EnableIncomingWebhooks", |c| c.incoming_webhooks),
@@ -1019,6 +1023,7 @@ mod tests {
                 c.teammate_name_display_locked
             }),
             ("EnableEmailInvitations", |c| c.email_invitations),
+            ("HideGuestTags", |c| c.hide_guest_tags),
         ];
         for (key, read) in cases {
             assert!(read(&gate(key, "true")), "{key} on");

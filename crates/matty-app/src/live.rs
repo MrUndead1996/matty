@@ -110,6 +110,8 @@ pub struct Live {
     /// Whether joins and leaves show (#967), from the user's
     /// `advanced_settings/join_leave`.
     join_leave: bool,
+    /// The server shows guest tags (not `HideGuestTags`).
+    guest_tags: bool,
     /// Each team's admins, once asked for, for the Team Admin tag on
     /// profile cards; an empty set while the answer is on its way.
     team_admins: HashMap<String, std::collections::HashSet<String>>,
@@ -951,6 +953,7 @@ impl Live {
                 kept_unread: None,
                 archived: HashMap::new(),
                 join_leave: true,
+                guest_tags: true,
                 team_admins: HashMap::new(),
                 names: crate::settings::NameFormat::default(),
                 offline: crate::offline(),
@@ -1308,6 +1311,7 @@ impl Live {
             collapsed_threads: self.threads_on.unwrap_or(false),
             names: self.names,
             join_leave: self.join_leave,
+            guest_tags: self.guest_tags,
         };
         let model =
             crate::transcript::channel_model(&row, Some(posts), &self.users, &viewer, None, &[]);
@@ -1326,6 +1330,7 @@ impl Live {
             collapsed_threads: self.threads_on.unwrap_or(false),
             names: self.names,
             join_leave: self.join_leave,
+            guest_tags: self.guest_tags,
         };
         let with_ephemeral = crate::interactive::with_ephemeral(
             self.posts.as_deref(),
@@ -2268,6 +2273,7 @@ impl Live {
             collapsed_threads: self.threads_on.unwrap_or(false),
             names: self.names,
             join_leave: self.join_leave,
+            guest_tags: self.guest_tags,
         };
         let mut listed: Vec<_> = posts
             .iter()
@@ -2511,6 +2517,7 @@ impl Live {
             collapsed_threads: self.threads_on.unwrap_or(false),
             names: self.names,
             join_leave: self.join_leave,
+            guest_tags: self.guest_tags,
         };
         let rows = threads
             .iter()
@@ -2548,6 +2555,7 @@ impl Live {
             collapsed_threads: self.threads_on.unwrap_or(false),
             names: self.names,
             join_leave: self.join_leave,
+            guest_tags: self.guest_tags,
         };
         let shown = |post| crate::transcript::listed_post(post, &self.users, &viewer);
         let mut model = crate::right_pane::ThreadModel {
@@ -2661,6 +2669,7 @@ impl Live {
             collapsed_threads: self.threads_on.unwrap_or(false),
             names: self.names,
             join_leave: self.join_leave,
+            guest_tags: self.guest_tags,
         };
         Some(
             files
@@ -2713,6 +2722,7 @@ impl Live {
             collapsed_threads: self.threads_on.unwrap_or(false),
             names: self.names,
             join_leave: self.join_leave,
+            guest_tags: self.guest_tags,
         };
         let files = self
             .search_files
@@ -2975,7 +2985,7 @@ impl Live {
             presence,
             status: crate::custom_status::StatusLine::of(user),
             time_zone: crate::profile::time_zone(&user.timezone),
-            tag: crate::profile::AuthorTag::of(user),
+            tag: crate::profile::AuthorTag::shown(user, self.guest_tags),
             email: (!user.email.is_empty()).then(|| user.email.clone().into()),
             last_active,
             full_name: Some(
@@ -4254,6 +4264,14 @@ impl Live {
             ChangeSet::Config(capabilities) => {
                 self.max_post_size = Some(capabilities.max_post_size);
                 self.profile_attributes = capabilities.profile_attributes;
+                if self.guest_tags == capabilities.hide_guest_tags {
+                    self.guest_tags = !capabilities.hide_guest_tags;
+                    if self.posts.is_some() {
+                        update.channel = self.channel_update();
+                    }
+                    update.thread = self.thread_model();
+                    update.categories = self.shown_categories();
+                }
                 if self.channel_banners != capabilities.channel_banners {
                     self.channel_banners = capabilities.channel_banners;
                     if self.posts.is_some() {
@@ -4573,7 +4591,9 @@ impl Live {
                             {
                                 row = row.status(status);
                             }
-                            row.tag = person.and_then(crate::profile::AuthorTag::of);
+                            row.tag = person.and_then(|person| {
+                                crate::profile::AuthorTag::shown(person, self.guest_tags)
+                            });
                             row.deactivated = person.is_some_and(|person| person.delete_at != 0);
                         }
                         if let Some(person) = &channel.dm_user {

@@ -116,6 +116,7 @@ impl Live {
             kept_unread: None,
             archived: self.archived.clone(),
             join_leave: self.join_leave,
+            guest_tags: self.guest_tags,
             team_admins: self.team_admins.clone(),
             names: self.names,
             offline: self.offline,

@@ -1320,6 +1320,7 @@ fn activity(row: &ChannelRow) -> Vec<Post> {
         collapsed_threads: value().as_deref() != Some("crt-off"),
         names: crate::settings::NameFormat::default(),
         join_leave: true,
+        guest_tags: true,
     };
     crate::transcript::channel_model(row, Some(&posts), &users, &viewer, None, &[]).posts
 }

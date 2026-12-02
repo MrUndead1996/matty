@@ -103,6 +103,12 @@ impl AuthorTag {
         }
     }
 
+    /// The tag as shown: none for a guest when the admin turned guest
+    /// tags off (`HideGuestTags`).
+    pub fn shown(user: &matty_api::models::User, guest_tags: bool) -> Option<Self> {
+        Self::of(user).filter(|tag| guest_tags || *tag != Self::Guest)
+    }
+
     pub fn label(self) -> SharedString {
         match self {
             Self::Bot => t!("author-tag-bot"),
@@ -905,6 +911,11 @@ mod tests {
             ..user(false, "system_user")
         };
         assert_eq!(AuthorTag::of(&remote), Some(AuthorTag::Remote));
+        assert_eq!(AuthorTag::shown(&user(false, "system_guest"), false), None);
+        assert_eq!(
+            AuthorTag::shown(&user(true, "system_user"), false),
+            Some(AuthorTag::Bot)
+        );
     }
 
     #[test]

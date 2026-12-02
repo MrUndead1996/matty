@@ -41,6 +41,9 @@ pub struct Viewer<'a> {
     /// Show joins and leaves (`advanced_settings/join_leave`, #967); the
     /// viewer's own always show, as in the web app.
     pub join_leave: bool,
+    /// Guests' names carry a GUEST tag unless the admin turned it off
+    /// (`HideGuestTags`).
+    pub guest_tags: bool,
 }
 
 /// The name Matty shows when the user has not chosen a format: nickname,
@@ -363,7 +366,7 @@ fn display_post(
         } else if from_system {
             None
         } else {
-            known.and_then(crate::profile::AuthorTag::of)
+            known.and_then(|user| crate::profile::AuthorTag::shown(user, viewer.guest_tags))
         },
         created_ms: post.create_at,
         id: post.id.clone().into(),
@@ -965,6 +968,7 @@ mod tests {
             collapsed_threads: false,
             names: NameFormat::default(),
             join_leave: true,
+            guest_tags: true,
         }
     }
 
@@ -1203,6 +1207,7 @@ mod tests {
         let row = ChannelRow::new("c1", "town", ChannelKind::Public);
         let hidden = Viewer {
             join_leave: false,
+            guest_tags: true,
             ..viewer(&zone)
         };
         let model = channel_model(&row, Some(&posts), &users, &hidden, None, &[]);
