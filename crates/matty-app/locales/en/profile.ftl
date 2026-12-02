@@ -38,6 +38,8 @@ profile-username-start = Start with a lowercase letter.
 profile-username-characters = Use lowercase letters, digits, '.', '-' or '_'.
 profile-email = Email
 profile-email-hint = Where notifications and password resets go.
+# The email of someone who signs in through GitLab, LDAP or another service.
+profile-email-sso = You sign in through { $service }, so your email can't be changed here. Email notifications go to this address.
 profile-email-confirm = Confirm the change with your current password.
 profile-email-invalid = Enter an email address, such as ada@example.com.
 profile-current-password = Current password

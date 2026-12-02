@@ -9,7 +9,7 @@ use gpui_kit::{
 };
 use matty_api::ProfilePatch;
 
-use crate::style::TypeStyleExt as _;
+use crate::style::{self, TypeStyleExt as _};
 use crate::t;
 
 use crate::ui::{
@@ -33,6 +33,9 @@ pub struct ProfileFields {
     /// Whether the user signs in with email and password, the only users
     /// whose email Matty may change; SSO and LDAP keep it in sync.
     pub email_editable: bool,
+    /// How the user signs in when not with a password: Mattermost's
+    /// `auth_service`, such as `gitlab` or `ldap`.
+    pub sign_in: String,
     /// Whose profile it is, for the picture.
     pub user_id: String,
     /// True when the user uploaded a picture, rather than the generated one.
@@ -52,6 +55,7 @@ impl ProfileFields {
             username: user.username.clone(),
             email: user.email.clone(),
             email_editable: user.auth_service.is_empty(),
+            sign_in: user.auth_service.clone(),
         }
     }
 
@@ -74,6 +78,19 @@ impl ProfileFields {
             timezone: None,
             props: None,
         }
+    }
+}
+
+/// The sign-in service as Mattermost names it to people.
+fn service_name(service: &str) -> String {
+    match service {
+        "gitlab" => "GitLab".into(),         // i18n-ignore: product name
+        "google" => "Google".into(),         // i18n-ignore: product name
+        "office365" => "Entra ID".into(),    // i18n-ignore: product name
+        "ldap" => "AD/LDAP".into(),          // i18n-ignore: product name
+        "saml" => "SAML".into(),             // i18n-ignore: product name
+        "openid" => "OpenID Connect".into(), // i18n-ignore: product name
+        other => other.to_string(),
     }
 }
 
@@ -342,6 +359,7 @@ impl ProfileEditor {
             username: value(&self.inputs.username),
             email: value(&self.inputs.email),
             email_editable: self.before.email_editable,
+            sign_in: self.before.sign_in.clone(),
         }
     }
 
@@ -472,6 +490,37 @@ impl Render for ProfileEditor {
                             Some(email_hint),
                         ))
                     })
+                    // As Mattermost says it: the email comes from the
+                    // sign-in service, and notifications still go there.
+                    .when(!self.before.email_editable, |fields| {
+                        fields.child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(theme.space(1.))
+                                .child(
+                                    div()
+                                        .type_style(style::LABEL, &theme)
+                                        .text_color(theme.colors.foreground)
+                                        .child(t!("profile-email")),
+                                )
+                                .child(
+                                    div()
+                                        .type_style(style::UI, &theme)
+                                        .text_color(theme.colors.foreground)
+                                        .child(self.before.email.clone()),
+                                )
+                                .child(
+                                    div()
+                                        .type_style(style::META, &theme)
+                                        .text_color(theme.colors.muted_foreground)
+                                        .child(t!(
+                                            "profile-email-sso",
+                                            service = service_name(&self.before.sign_in)
+                                        )),
+                                ),
+                        )
+                    })
                     .when(email_changed, |fields| {
                         fields.child(Self::field(
                             "profile.edit.password",
@@ -516,6 +565,14 @@ impl Render for ProfileEditor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sign_in_services_read_as_people_know_them() {
+        assert_eq!(service_name("gitlab"), "GitLab");
+        assert_eq!(service_name("ldap"), "AD/LDAP");
+        assert_eq!(service_name("office365"), "Entra ID");
+        assert_eq!(service_name("keycloak"), "keycloak");
+    }
 
     #[test]
     fn pictures_are_images_the_server_takes() {
