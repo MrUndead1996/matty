@@ -330,6 +330,8 @@ pub enum ChangeSet {
         outgoing: Arc<[matty_api::models::OutgoingWebhook]>,
         /// The bot accounts the user may see, disabled ones too (#1075).
         bots: Arc<[matty_api::models::Bot]>,
+        /// The OAuth 2.0 applications the user may manage.
+        apps: Arc<[matty_api::models::OAuthApp]>,
         /// The id of the webhook or command just made, so its URL or
         /// token can be shown.
         created: Option<String>,

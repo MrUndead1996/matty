@@ -474,6 +474,18 @@ impl Write {
             Self::ChangeIntegration(crate::IntegrationChange::BotToken { .. }) => {
                 "create a bot token"
             }
+            Self::ChangeIntegration(crate::IntegrationChange::CreateApp { .. }) => {
+                "create an OAuth app"
+            }
+            Self::ChangeIntegration(crate::IntegrationChange::UpdateApp { .. }) => {
+                "change an OAuth app"
+            }
+            Self::ChangeIntegration(crate::IntegrationChange::DeleteApp { .. }) => {
+                "delete an OAuth app"
+            }
+            Self::ChangeIntegration(crate::IntegrationChange::RegenerateAppSecret { .. }) => {
+                "regenerate an OAuth secret"
+            }
             Self::CreateAccessToken { .. } => "create an access token",
             Self::SetAccessTokenActive { active: true, .. } => "turn on an access token",
             Self::SetAccessTokenActive { active: false, .. } => "turn off an access token",
@@ -1606,6 +1618,30 @@ pub(crate) async fn run(
                         }
                         return Ok(Some(loaded));
                     }
+                    IntegrationChange::CreateApp { app, .. } => {
+                        let made = client.create_oauth_app(&app).await?;
+                        let mut loaded = integrations(&client, team_id, Some(made.id)).await?;
+                        if let Loaded::Integrations { secret, .. } = &mut loaded {
+                            *secret = Some(made.client_secret);
+                        }
+                        return Ok(Some(loaded));
+                    }
+                    IntegrationChange::UpdateApp { app, .. } => {
+                        client.update_oauth_app(&app).await?;
+                        None
+                    }
+                    IntegrationChange::DeleteApp { app_id, .. } => {
+                        client.delete_oauth_app(&app_id).await?;
+                        None
+                    }
+                    IntegrationChange::RegenerateAppSecret { app_id, .. } => {
+                        let app = client.regenerate_oauth_secret(&app_id).await?;
+                        let mut loaded = integrations(&client, team_id, None).await?;
+                        if let Loaded::Integrations { secret, .. } = &mut loaded {
+                            *secret = Some(app.client_secret);
+                        }
+                        return Ok(Some(loaded));
+                    }
                 };
                 Some(integrations(&client, team_id, created).await?)
             }
@@ -1914,14 +1950,15 @@ async fn integrations(
     team_id: String,
     created: Option<String>,
 ) -> Result<Loaded, ApiError> {
-    let (hooks, commands, outgoing, bots) = tokio::join!(
+    let (hooks, commands, outgoing, bots, apps) = tokio::join!(
         client.incoming_webhooks(&team_id),
         client.custom_commands(&team_id),
         client.outgoing_webhooks(&team_id),
-        client.bots()
+        client.bots(),
+        client.oauth_apps()
     );
-    let hooks = match (hooks, &commands, &outgoing, &bots) {
-        (Err(error), Err(_), Err(_), Err(_)) => return Err(error),
+    let hooks = match (hooks, &commands, &outgoing, &bots, &apps) {
+        (Err(error), Err(_), Err(_), Err(_), Err(_)) => return Err(error),
         (hooks, ..) => hooks.unwrap_or_default(),
     };
     Ok(Loaded::Integrations {
@@ -1930,6 +1967,7 @@ async fn integrations(
         commands: commands.unwrap_or_default(),
         outgoing: outgoing.unwrap_or_default(),
         bots: bots.unwrap_or_default(),
+        apps: apps.unwrap_or_default(),
         created,
         secret: None,
     })

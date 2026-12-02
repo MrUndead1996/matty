@@ -1738,6 +1738,7 @@ impl Live {
                 "create_bot",
                 "manage_bots",
                 "manage_others_bots",
+                "manage_oauth",
             ],
         )
     }
@@ -1769,7 +1770,7 @@ impl Live {
     }
 
     /// Whether the user is a system admin.
-    fn is_system_admin(&self) -> bool {
+    pub(crate) fn is_system_admin(&self) -> bool {
         self.users.get(&self.me.0).is_some_and(|me| {
             me.roles
                 .split_whitespace()
@@ -3264,6 +3265,7 @@ impl Live {
                 commands,
                 outgoing,
                 bots,
+                apps,
                 created,
                 secret,
             } => {
@@ -3273,6 +3275,7 @@ impl Live {
                     commands: commands.clone(),
                     outgoing: outgoing.clone(),
                     bots: bots.clone(),
+                    apps: apps.clone(),
                     secret: secret.clone(),
                     created: created.clone(),
                 }));
@@ -3291,7 +3294,11 @@ impl Live {
                     | "delete an outgoing webhook"
                     | "create a bot"
                     | "change a bot"
-                    | "create a bot token",
+                    | "create a bot token"
+                    | "create an OAuth app"
+                    | "change an OAuth app"
+                    | "delete an OAuth app"
+                    | "regenerate an OAuth secret",
                 error,
                 ..
             }) => {

@@ -546,7 +546,11 @@ impl MainWindow {
             team_id: id.to_string(),
         });
         let channels = self.sidebar.read(cx).channel_choices();
+        // Only a system admin's apps can skip the consent screen; the
+        // server quietly drops Trusted for anyone else.
+        let may_trust = live.is_system_admin();
         self.integrations.update(cx, |view, cx| {
+            view.may_trust = may_trust;
             view.open(id.to_string(), server, channels, window, cx)
         });
     }

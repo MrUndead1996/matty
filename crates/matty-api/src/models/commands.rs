@@ -166,6 +166,40 @@ pub struct Bot {
     pub delete_at: i64,
 }
 
+/// An OAuth 2.0 application that signs people in with their Mattermost
+/// account (`oauth/apps`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default)]
+pub struct OAuthApp {
+    /// Also its client ID.
+    pub id: String,
+    /// Who made it.
+    #[serde(deserialize_with = "null_as_default")]
+    pub creator_id: String,
+    /// Created, in epoch milliseconds.
+    pub create_at: i64,
+    /// Its secret; empty where the server keeps it back.
+    #[serde(deserialize_with = "null_as_default")]
+    pub client_secret: String,
+    /// Name shown in lists and on the sign-in prompt.
+    #[serde(deserialize_with = "null_as_default")]
+    pub name: String,
+    /// What it is for.
+    #[serde(deserialize_with = "null_as_default")]
+    pub description: String,
+    /// Its picture's address.
+    #[serde(deserialize_with = "null_as_default")]
+    pub icon_url: String,
+    /// Where the server may send people back to after they sign in.
+    #[serde(deserialize_with = "null_as_default")]
+    pub callback_urls: Vec<String>,
+    /// Its home page.
+    #[serde(deserialize_with = "null_as_default")]
+    pub homepage: String,
+    /// Trusted apps sign people in without asking them first.
+    pub is_trusted: bool,
+}
+
 /// One row of `teams/{team_id}/commands/autocomplete_suggestions`: a
 /// command, a subcommand or an argument value. The server spells these
 /// fields with capitals.

@@ -5,7 +5,7 @@ use crate::{
     ApiError, Client,
     models::{
         Bot, CommandResponse, CommandSuggestion, CustomCommand, ExecuteCommand, IncomingWebhook,
-        OutgoingWebhook, SlashCommand,
+        OAuthApp, OutgoingWebhook, SlashCommand,
     },
 };
 
@@ -79,6 +79,43 @@ impl Client {
     pub async fn delete_outgoing_webhook(&self, hook_id: &str) -> Result<(), ApiError> {
         let _: serde_json::Value = self.delete(&format!("hooks/outgoing/{hook_id}")).await?;
         Ok(())
+    }
+
+    /// `GET oauth/apps`: the OAuth 2.0 applications the user may manage.
+    pub async fn oauth_apps(&self) -> Result<Vec<OAuthApp>, ApiError> {
+        let apps: Option<Vec<OAuthApp>> = self
+            .get_query(
+                "oauth/apps",
+                &[("page", "0".to_owned()), ("per_page", "200".to_owned())],
+            )
+            .await?;
+        Ok(apps.unwrap_or_default())
+    }
+
+    /// `POST oauth/apps`; the answer carries the new secret.
+    pub async fn create_oauth_app(&self, app: &OAuthApp) -> Result<OAuthApp, ApiError> {
+        self.post("oauth/apps", app).await
+    }
+
+    /// `PUT oauth/apps/{id}`.
+    pub async fn update_oauth_app(&self, app: &OAuthApp) -> Result<OAuthApp, ApiError> {
+        self.put(&format!("oauth/apps/{}", app.id), app).await
+    }
+
+    /// `DELETE oauth/apps/{id}`.
+    pub async fn delete_oauth_app(&self, app_id: &str) -> Result<(), ApiError> {
+        let _: serde_json::Value = self.delete(&format!("oauth/apps/{app_id}")).await?;
+        Ok(())
+    }
+
+    /// `POST oauth/apps/{id}/regen_secret`: a new secret; the old one stops
+    /// working.
+    pub async fn regenerate_oauth_secret(&self, app_id: &str) -> Result<OAuthApp, ApiError> {
+        self.post(
+            &format!("oauth/apps/{app_id}/regen_secret"),
+            &serde_json::json!({}),
+        )
+        .await
     }
 
     /// `GET bots?include_deleted=true`: the bot accounts the user may see,

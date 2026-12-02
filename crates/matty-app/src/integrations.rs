@@ -10,7 +10,7 @@ use gpui_kit::{
     InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
     StatefulInteractiveElement as _, Styled as _, Window, div, prelude::FluentBuilder as _,
 };
-use matty_api::models::{Bot, CustomCommand, IncomingWebhook, OutgoingWebhook};
+use matty_api::models::{Bot, CustomCommand, IncomingWebhook, OAuthApp, OutgoingWebhook};
 use matty_sync::IntegrationChange;
 
 use crate::priority::Features;
@@ -35,9 +35,10 @@ pub struct Integrations {
     pub commands: Arc<[CustomCommand]>,
     pub outgoing: Arc<[OutgoingWebhook]>,
     pub bots: Arc<[Bot]>,
-    /// The webhook, command or bot just made.
+    pub apps: Arc<[OAuthApp]>,
+    /// The webhook, command, bot or app just made.
     pub created: Option<String>,
-    /// A bot token just made.
+    /// A bot token or app secret just made.
     pub secret: Option<String>,
 }
 
@@ -53,6 +54,8 @@ enum Kind {
     Outgoing,
     Commands,
     Bots,
+    /// OAuth 2.0 applications.
+    Apps,
 }
 
 impl Kind {
@@ -62,6 +65,7 @@ impl Kind {
             Self::Outgoing => "outgoing",
             Self::Commands => "commands",
             Self::Bots => "bots",
+            Self::Apps => "apps",
         }
     }
 
@@ -73,6 +77,7 @@ impl Kind {
             (Self::Outgoing, features.outgoing_webhooks),
             (Self::Commands, features.custom_commands),
             (Self::Bots, features.bot_accounts),
+            (Self::Apps, features.oauth_apps),
         ]
         .into_iter()
         .filter_map(|(kind, on)| on.then_some(kind))
@@ -89,8 +94,14 @@ enum Mode {
     Saving,
     /// Made: its URL or token shows once here.
     Created(String),
-    /// A bot's new access token, shown once (#1075).
+    /// A bot's new access token, or an app's new secret, shown once
+    /// (#1075).
     Secret(String),
+    /// An app just made: its client ID and secret.
+    AppMade {
+        id: String,
+        secret: String,
+    },
 }
 
 /// The server's limits on a command's trigger.
@@ -183,6 +194,11 @@ pub struct IntegrationsView {
     callbacks: Entity<InputState>,
     content_type: Entity<SelectState>,
     username: Entity<InputState>,
+    homepage: Entity<InputState>,
+    icon: Entity<InputState>,
+    trusted: bool,
+    /// Whether the Trusted box is offered: only system admins can set it.
+    pub may_trust: bool,
     /// The pending save is a bot token, so a refusal goes back to the list.
     making_token: bool,
     handle: DialogHandle,
@@ -209,6 +225,8 @@ impl IntegrationsView {
         let words = input(t!("integrations-words-placeholder"), window, cx);
         let callbacks = input(t!("integrations-callbacks-placeholder"), window, cx);
         let username = input(t!("integrations-username-placeholder"), window, cx);
+        let homepage = input(t!("integrations-homepage-placeholder"), window, cx);
+        let icon = input(t!("integrations-icon-placeholder"), window, cx);
         let select =
             |items: Vec<SelectItem>, first: &str, window: &mut Window, cx: &mut Context<Self>| {
                 let first: SharedString = first.to_owned().into();
@@ -262,6 +280,8 @@ impl IntegrationsView {
             &words,
             &callbacks,
             &username,
+            &homepage,
+            &icon,
         ] {
             subscriptions.push(cx.subscribe_in(
                 field,
@@ -304,6 +324,10 @@ impl IntegrationsView {
             callbacks,
             content_type,
             username,
+            homepage,
+            icon,
+            trusted: false,
+            may_trust: false,
             making_token: false,
             handle: DialogHandle::new(false),
             focus_first: false,
@@ -376,7 +400,11 @@ impl IntegrationsView {
                     self.refocus = true;
                     self.copied = false;
                     self.mode = match (&integrations.secret, &integrations.created) {
-                        (Some(secret), _) => Mode::Secret(secret.clone()),
+                        (Some(secret), Some(id)) => Mode::AppMade {
+                            id: id.clone(),
+                            secret: secret.clone(),
+                        },
+                        (Some(secret), None) => Mode::Secret(secret.clone()),
                         (None, Some(created)) => Mode::Created(created.clone()),
                         (None, None) => Mode::List,
                     };
@@ -410,6 +438,7 @@ impl IntegrationsView {
 
     /// The form, empty for a new one or filled from the one with `id`.
     fn start_form(&mut self, id: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        self.making_token = false;
         let loaded = self.loaded.clone().unwrap_or_default();
         let hook = id
             .as_ref()
@@ -431,12 +460,21 @@ impl IntegrationsView {
             .and_then(|id| loaded.bots.iter().find(|bot| &bot.user_id == id))
             .cloned()
             .unwrap_or_default();
+        let app = id
+            .as_ref()
+            .and_then(|id| loaded.apps.iter().find(|app| &app.id == id))
+            .cloned()
+            .unwrap_or_default();
         let (name, description) = match self.kind {
             Kind::Webhooks => (hook.display_name.clone(), hook.description.clone()),
             Kind::Commands => (command.display_name.clone(), command.description.clone()),
             Kind::Outgoing => (outgoing.display_name.clone(), outgoing.description.clone()),
             Kind::Bots => (bot.display_name.clone(), bot.description.clone()),
+            Kind::Apps => (app.name.clone(), app.description.clone()),
         };
+        self.set_text(&self.homepage, &app.homepage, window, cx);
+        self.set_text(&self.icon, &app.icon_url, window, cx);
+        self.trusted = app.is_trusted;
         self.set_text(&self.username, &bot.username, window, cx);
         self.set_text(&self.name, &name, window, cx);
         self.set_text(&self.description, &description, window, cx);
@@ -444,12 +482,12 @@ impl IntegrationsView {
         self.set_text(&self.url, &command.url, window, cx);
         self.set_text(&self.hint, &command.auto_complete_hint, window, cx);
         self.set_text(&self.words, &outgoing.trigger_words.join(", "), window, cx);
-        self.set_text(
-            &self.callbacks,
-            &outgoing.callback_urls.join(" "),
-            window,
-            cx,
-        );
+        let callbacks = if self.kind == Kind::Apps {
+            &app.callback_urls
+        } else {
+            &outgoing.callback_urls
+        };
+        self.set_text(&self.callbacks, &callbacks.join(" "), window, cx);
         let first = self
             .channels
             .first()
@@ -521,7 +559,28 @@ impl IntegrationsView {
                     || callbacks_problem(&split_list(&Self::value(&self.callbacks, cx))).is_some()
             }
             Kind::Bots => username_problem(&Self::value(&self.username, cx)).is_some(),
+            Kind::Apps => {
+                Self::value(&self.name, cx).is_empty()
+                    || url_problem(&Self::value(&self.homepage, cx)).is_some()
+                    || callbacks_problem(&split_list(&Self::value(&self.callbacks, cx))).is_some()
+            }
         }
+    }
+
+    /// Asks for a new secret for the app with `app_id`; the old one stops
+    /// working.
+    fn regenerate_secret(&mut self, app_id: String, cx: &mut Context<Self>) {
+        self.mode = Mode::Saving;
+        self.making_token = true;
+        self.error = None;
+        self.refocus = true;
+        cx.emit(IntegrationsEvent::Change(
+            IntegrationChange::RegenerateAppSecret {
+                team_id: self.team_id.clone(),
+                app_id,
+            },
+        ));
+        cx.notify();
     }
 
     /// Asks for a new token for the bot with `user_id`.
@@ -673,6 +732,28 @@ impl IntegrationsView {
                     },
                 }
             }
+            Kind::Apps => {
+                let base = editing
+                    .as_ref()
+                    .and_then(|id| loaded.apps.iter().find(|app| &app.id == id))
+                    .cloned()
+                    .unwrap_or_default();
+                let app = Box::new(OAuthApp {
+                    name: display_name,
+                    description,
+                    homepage: Self::value(&self.homepage, cx),
+                    icon_url: Self::value(&self.icon, cx),
+                    callback_urls: split_list(&Self::value(&self.callbacks, cx)),
+                    is_trusted: self.trusted,
+                    ..base
+                });
+                let team_id = self.team_id.clone();
+                if editing.is_some() {
+                    IntegrationChange::UpdateApp { team_id, app }
+                } else {
+                    IntegrationChange::CreateApp { team_id, app }
+                }
+            }
         };
         self.making_token = false;
         self.mode = Mode::Saving;
@@ -709,6 +790,10 @@ impl IntegrationsView {
                 user_id: id,
                 active: false,
             },
+            Kind::Apps => IntegrationChange::DeleteApp {
+                team_id,
+                app_id: id,
+            },
         }));
         cx.notify();
     }
@@ -738,6 +823,8 @@ impl IntegrationsView {
         let theme = UiTheme::read(cx).clone();
         let confirming = self.confirm_delete.as_deref() == Some(id.as_str());
         let bot = self.kind == Kind::Bots;
+        let app = self.kind == Kind::Apps;
+        let secreted = id.clone();
         let deleted = id.clone();
         let edited = id.clone();
         let tokened = id.clone();
@@ -766,6 +853,7 @@ impl IntegrationsView {
                             Kind::Outgoing => LucideIcon::Send,
                             Kind::Commands => LucideIcon::SquareSlash,
                             Kind::Bots => LucideIcon::Bot,
+                            Kind::Apps => LucideIcon::KeyRound,
                         })
                         .size(scaled(&theme, 15.))
                         .text_color(theme.colors.muted_foreground),
@@ -816,6 +904,19 @@ impl IntegrationsView {
                     .on_click(
                         cx.listener(move |this, _, _, cx| this.make_token(tokened.clone(), cx)),
                     ),
+                )
+            })
+            .when(app && !confirming, |row| {
+                row.child(
+                    Button::new(gpui_kit::ElementId::Name(
+                        format!("integrations.secret.{id}").into(),
+                    ))
+                    .variant(ButtonVariant::Ghost)
+                    .size(ButtonSize::Sm)
+                    .label(t!("integrations-new-secret"))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.regenerate_secret(secreted.clone(), cx)
+                    })),
                 )
             })
             .when(!disabled && !confirming, |row| {
@@ -963,6 +1064,20 @@ impl IntegrationsView {
                     })
                     .collect()
             }
+            (Some(loaded), Kind::Apps) => loaded
+                .apps
+                .iter()
+                .map(|app| {
+                    let title: SharedString = if app.is_trusted {
+                        t!("integrations-app-trusted", name = app.name.clone())
+                    } else {
+                        app.name.clone().into()
+                    };
+                    let detail = t!("integrations-app-detail", id = app.id.clone());
+                    self.row(app.id.clone(), title, detail, false, cx)
+                        .into_any_element()
+                })
+                .collect(),
         };
         let empty = match (&self.loaded, rows.is_empty(), self.kind) {
             (None, ..) if self.error.is_none() => Some(t!("integrations-loading")),
@@ -971,6 +1086,7 @@ impl IntegrationsView {
             (Some(_), true, Kind::Outgoing) => Some(t!("integrations-no-outgoing")),
             (Some(_), true, Kind::Commands) => Some(t!("integrations-no-commands")),
             (Some(_), true, Kind::Bots) => Some(t!("integrations-no-bots")),
+            (Some(_), true, Kind::Apps) => Some(t!("integrations-no-apps")),
         };
         div()
             .id("integrations.list")
@@ -1053,6 +1169,72 @@ impl IntegrationsView {
                     .child(when)
                     .child(callbacks)
                     .child(content_type)
+                    .into_any_element()
+            }
+            Kind::Apps => {
+                let mut name =
+                    Field::new("integrations.name", &self.name).label(t!("integrations-app-name"));
+                if self.tried && Self::value(&self.name, cx).is_empty() {
+                    name = name.error(t!("integrations-app-name-missing"));
+                }
+                let mut homepage = Field::new("integrations.homepage", &self.homepage)
+                    .label(t!("integrations-homepage"));
+                if let Some(problem) =
+                    url_problem(&Self::value(&self.homepage, cx)).filter(|_| self.tried)
+                {
+                    homepage = homepage.error(problem);
+                }
+                let icon = Field::new("integrations.icon", &self.icon)
+                    .label(t!("integrations-icon"))
+                    .description(t!("integrations-icon-hint"));
+                let mut callbacks = Field::new("integrations.callbacks", &self.callbacks)
+                    .label(t!("integrations-app-callbacks"));
+                callbacks = match callbacks_problem(&split_list(&Self::value(&self.callbacks, cx)))
+                    .filter(|_| self.tried)
+                {
+                    Some(problem) => callbacks.error(problem),
+                    None => callbacks.description(t!("integrations-app-callbacks-hint")),
+                };
+                let view = cx.weak_entity();
+                let trusted = div()
+                    .flex()
+                    .items_center()
+                    .gap(theme.space(2.))
+                    .child(
+                        Checkbox::new("integrations.trusted")
+                            .checked(self.trusted)
+                            .aria_label(t!("integrations-trusted"))
+                            .on_change(move |&next, _, cx| {
+                                view.update(cx, |this, cx| {
+                                    this.trusted = next;
+                                    cx.notify();
+                                })
+                                .ok();
+                            }),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .child(
+                                div()
+                                    .type_style(style::UI, &theme)
+                                    .text_color(theme.colors.foreground)
+                                    .child(t!("integrations-trusted")),
+                            )
+                            .child(
+                                div()
+                                    .type_style(style::META, &theme)
+                                    .text_color(theme.colors.muted_foreground)
+                                    .child(t!("integrations-trusted-hint")),
+                            ),
+                    );
+                body.child(name)
+                    .child(description)
+                    .child(homepage)
+                    .child(icon)
+                    .child(callbacks)
+                    .when(self.may_trust, |body| body.child(trusted))
                     .into_any_element()
             }
             Kind::Bots => {
@@ -1166,7 +1348,7 @@ impl IntegrationsView {
                 .into_any_element();
         }
         let (note, secret) = match self.kind {
-            Kind::Bots => (SharedString::default(), String::new()),
+            Kind::Bots | Kind::Apps => (SharedString::default(), String::new()),
             Kind::Webhooks => (t!("integrations-hook-created"), self.hook_url(id)),
             Kind::Commands => (
                 t!("integrations-command-created"),
@@ -1296,7 +1478,28 @@ impl IntegrationsView {
             (Mode::Created(_), Kind::Bots) => {
                 (t!("integrations-add-bot"), t!("integrations-add-bot-text"))
             }
-            (Mode::Secret(_), _) => (t!("integrations-add-token"), t!("integrations-token-text")),
+            (Mode::Form | Mode::Saving, Kind::Apps) if self.making_token => (
+                t!("integrations-new-secret"),
+                t!("integrations-new-secret-text"),
+            ),
+            (Mode::Form | Mode::Saving, Kind::Apps) => (
+                if editing {
+                    t!("integrations-edit-app")
+                } else {
+                    t!("integrations-add-app")
+                },
+                t!("integrations-add-app-text"),
+            ),
+            (Mode::Created(_) | Mode::AppMade { .. }, Kind::Apps) => {
+                (t!("integrations-add-app"), t!("integrations-app-made-text"))
+            }
+            (Mode::Secret(_), Kind::Apps) => (
+                t!("integrations-new-secret"),
+                t!("integrations-new-secret-text"),
+            ),
+            (Mode::AppMade { .. }, _) | (Mode::Secret(_), _) => {
+                (t!("integrations-add-token"), t!("integrations-token-text"))
+            }
         }
     }
 }
@@ -1310,6 +1513,7 @@ impl Render for IntegrationsView {
                 Kind::Webhooks | Kind::Outgoing => &self.name,
                 Kind::Commands => &self.trigger,
                 Kind::Bots => &self.username,
+                Kind::Apps => &self.name,
             };
             let focus = first.read(cx).focus_handle(cx);
             window.on_next_frame(move |window, cx| window.focus(&focus, cx));
@@ -1334,7 +1538,16 @@ impl Render for IntegrationsView {
             }
             Mode::Secret(token) => {
                 let token = token.clone();
-                self.secret_view(t!("integrations-token-created"), token, cx)
+                let note = if self.kind == Kind::Apps {
+                    t!("integrations-secret-created")
+                } else {
+                    t!("integrations-token-created")
+                };
+                self.secret_view(note, token, cx)
+            }
+            Mode::AppMade { id, secret } => {
+                let (id, secret) = (id.clone(), secret.clone());
+                self.secret_view(t!("integrations-app-made", id = id), secret, cx)
             }
         };
         let footer = div().flex().items_center().gap(theme.space(2.));
@@ -1348,6 +1561,7 @@ impl Render for IntegrationsView {
                             Kind::Outgoing => t!("integrations-add-outgoing"),
                             Kind::Commands => t!("integrations-add-command"),
                             Kind::Bots => t!("integrations-add-bot"),
+                            Kind::Apps => t!("integrations-add-app"),
                         })
                         .on_click(
                             cx.listener(|this, _, window, cx| this.start_form(None, window, cx)),
@@ -1379,15 +1593,17 @@ impl Render for IntegrationsView {
                         .label(t!("integrations-save"))
                         .on_click(cx.listener(|this, _, window, cx| this.save(window, cx))),
                 ),
-            Mode::Created(_) | Mode::Secret(_) => footer.child(div().flex_1()).child(
-                Button::new("integrations.done")
-                    .label(t!("integrations-done"))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.mode = Mode::List;
-                        this.refocus = true;
-                        cx.notify();
-                    })),
-            ),
+            Mode::Created(_) | Mode::Secret(_) | Mode::AppMade { .. } => {
+                footer.child(div().flex_1()).child(
+                    Button::new("integrations.done")
+                        .label(t!("integrations-done"))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.mode = Mode::List;
+                            this.refocus = true;
+                            cx.notify();
+                        })),
+                )
+            }
         };
         let tabs = Kind::available(cx).into_iter().fold(
             Tabs::new("integrations.tabs")
@@ -1402,6 +1618,7 @@ impl Render for IntegrationsView {
                         Kind::Outgoing => t!("integrations-outgoing"),
                         Kind::Commands => t!("integrations-commands"),
                         Kind::Bots => t!("integrations-bots"),
+                        Kind::Apps => t!("integrations-apps"),
                     },
                 ))
             },
@@ -1425,6 +1642,7 @@ impl Render for IntegrationsView {
                         this.kind = match value.as_ref() {
                             "commands" => Kind::Commands,
                             "bots" => Kind::Bots,
+                            "apps" => Kind::Apps,
                             "outgoing" => Kind::Outgoing,
                             _ => Kind::Webhooks,
                         };

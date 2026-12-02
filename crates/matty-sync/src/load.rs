@@ -85,6 +85,7 @@ pub(crate) enum Loaded {
         commands: Vec<matty_api::models::CustomCommand>,
         outgoing: Vec<matty_api::models::OutgoingWebhook>,
         bots: Vec<matty_api::models::Bot>,
+        apps: Vec<matty_api::models::OAuthApp>,
         created: Option<String>,
         secret: Option<String>,
     },

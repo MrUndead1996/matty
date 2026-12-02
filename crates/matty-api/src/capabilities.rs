@@ -199,6 +199,8 @@ pub struct ServerCapabilities {
     pub outgoing_webhooks: bool,
     /// Bot accounts can be made (`EnableBotAccountCreation`, #1075).
     pub bot_accounts: bool,
+    /// OAuth 2.0 applications can be made (`EnableOAuthServiceProvider`).
+    pub oauth_apps: bool,
     /// Profiles show when someone was last online, unless they turned
     /// sharing it off (`EnableLastActiveTime`).
     pub last_active_time: bool,
@@ -483,6 +485,7 @@ impl ServerCapabilities {
             custom_commands: flag(config, "EnableCommands"),
             outgoing_webhooks: flag(config, "EnableOutgoingWebhooks"),
             bot_accounts: flag(config, "EnableBotAccountCreation"),
+            oauth_apps: flag(config, "EnableOAuthServiceProvider"),
             last_active_time: flag(config, "EnableLastActiveTime"),
             synced_drafts: flag(config, "AllowSyncedDrafts"),
             post_priority,

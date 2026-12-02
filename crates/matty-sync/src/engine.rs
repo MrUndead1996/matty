@@ -164,6 +164,35 @@ pub enum IntegrationChange {
         /// The command.
         command_id: String,
     },
+    /// A new OAuth 2.0 application; its secret shows once.
+    CreateApp {
+        /// The team whose lists come back.
+        team_id: String,
+        /// The app as typed.
+        app: Box<matty_api::models::OAuthApp>,
+    },
+    /// An OAuth 2.0 application as changed.
+    UpdateApp {
+        /// The team whose lists come back.
+        team_id: String,
+        /// The app as changed.
+        app: Box<matty_api::models::OAuthApp>,
+    },
+    /// An OAuth 2.0 application goes away; apps signed in with it stop
+    /// working.
+    DeleteApp {
+        /// The team whose lists come back.
+        team_id: String,
+        /// The app.
+        app_id: String,
+    },
+    /// A new secret for an OAuth 2.0 application, shown once.
+    RegenerateAppSecret {
+        /// The team whose lists come back.
+        team_id: String,
+        /// The app.
+        app_id: String,
+    },
 }
 
 impl IntegrationChange {
@@ -177,7 +206,11 @@ impl IntegrationChange {
             | Self::CreateBot { team_id, .. }
             | Self::UpdateBot { team_id, .. }
             | Self::SetBotActive { team_id, .. }
-            | Self::BotToken { team_id, .. } => team_id,
+            | Self::BotToken { team_id, .. }
+            | Self::CreateApp { team_id, .. }
+            | Self::UpdateApp { team_id, .. }
+            | Self::DeleteApp { team_id, .. }
+            | Self::RegenerateAppSecret { team_id, .. } => team_id,
             Self::UpdateWebhook(hook) => &hook.team_id,
             Self::CreateCommand(command) | Self::UpdateCommand(command) => &command.team_id,
             Self::CreateOutgoing(hook) | Self::UpdateOutgoing(hook) => &hook.team_id,
@@ -4462,6 +4495,7 @@ impl Engine {
                 commands,
                 outgoing,
                 bots,
+                apps,
                 created,
                 secret,
             } => {
@@ -4471,6 +4505,7 @@ impl Engine {
                     commands: Arc::from(commands),
                     outgoing: Arc::from(outgoing),
                     bots: Arc::from(bots),
+                    apps: Arc::from(apps),
                     created,
                     secret,
                 });
