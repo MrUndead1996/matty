@@ -198,6 +198,36 @@ pub enum IntegrationChange {
         /// The app.
         app_id: String,
     },
+    /// A new outgoing OAuth connection.
+    CreateConnection {
+        /// The team it belongs to.
+        team_id: String,
+        /// The connection as typed.
+        connection: Box<matty_api::models::OutgoingOAuthConnection>,
+    },
+    /// An outgoing OAuth connection as changed.
+    UpdateConnection {
+        /// The team it belongs to.
+        team_id: String,
+        /// The connection as changed.
+        connection: Box<matty_api::models::OutgoingOAuthConnection>,
+    },
+    /// Asks the token service for a token with these credentials, to
+    /// check them; nothing is saved.
+    ValidateConnection {
+        /// The team it belongs to.
+        team_id: String,
+        /// The connection as typed.
+        connection: Box<matty_api::models::OutgoingOAuthConnection>,
+    },
+    /// An outgoing OAuth connection goes away; webhooks and commands
+    /// calling its audiences go without a token.
+    DeleteConnection {
+        /// The team whose lists come back.
+        team_id: String,
+        /// The connection.
+        connection_id: String,
+    },
 }
 
 impl IntegrationChange {
@@ -215,7 +245,11 @@ impl IntegrationChange {
             | Self::CreateApp { team_id, .. }
             | Self::UpdateApp { team_id, .. }
             | Self::DeleteApp { team_id, .. }
-            | Self::RegenerateAppSecret { team_id, .. } => team_id,
+            | Self::RegenerateAppSecret { team_id, .. }
+            | Self::CreateConnection { team_id, .. }
+            | Self::UpdateConnection { team_id, .. }
+            | Self::ValidateConnection { team_id, .. }
+            | Self::DeleteConnection { team_id, .. } => team_id,
             Self::UpdateWebhook(hook) => &hook.team_id,
             Self::CreateCommand(command) | Self::UpdateCommand(command) => &command.team_id,
             Self::CreateOutgoing(hook) | Self::UpdateOutgoing(hook) => &hook.team_id,
@@ -4777,8 +4811,10 @@ impl Engine {
                 outgoing,
                 bots,
                 apps,
+                connections,
                 created,
                 secret,
+                validated,
             } => {
                 dirty.direct.push(ChangeSet::Integrations {
                     team_id,
@@ -4787,8 +4823,10 @@ impl Engine {
                     outgoing: Arc::from(outgoing),
                     bots: Arc::from(bots),
                     apps: Arc::from(apps),
+                    connections: Arc::from(connections),
                     created,
                     secret,
+                    validated,
                 });
             }
             Loaded::GroupMembers {

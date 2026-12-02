@@ -359,6 +359,26 @@ impl Client {
         self.json(Method::POST, path, query, None::<&()>).await
     }
 
+    /// `POST` a JSON body with query parameters and decode the JSON answer.
+    pub async fn post_body_query<B: Serialize + ?Sized, T: DeserializeOwned>(
+        &self,
+        path: &str,
+        query: &[(&str, String)],
+        body: &B,
+    ) -> Result<T, ApiError> {
+        self.json(Method::POST, path, query, Some(body)).await
+    }
+
+    /// `PUT` a JSON body with query parameters and decode the JSON answer.
+    pub async fn put_body_query<B: Serialize + ?Sized, T: DeserializeOwned>(
+        &self,
+        path: &str,
+        query: &[(&str, String)],
+        body: &B,
+    ) -> Result<T, ApiError> {
+        self.json(Method::PUT, path, query, Some(body)).await
+    }
+
     /// `PUT` a JSON body and decode the JSON answer.
     pub async fn put<B: Serialize + ?Sized, T: DeserializeOwned>(
         &self,

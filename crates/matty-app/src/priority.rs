@@ -87,6 +87,8 @@ pub struct Features {
     pub bot_accounts: bool,
     /// OAuth 2.0 applications can be made.
     pub oauth_apps: bool,
+    /// Outgoing OAuth connections can be made (#1317).
+    pub outgoing_oauth_connections: bool,
     /// Files can be shared by a public link (`EnablePublicLink`).
     pub public_links: bool,
     /// Security offers Deactivate account (`EnableUserDeactivation`).
@@ -167,12 +169,14 @@ impl Features {
                 || capabilities.custom_commands
                 || capabilities.outgoing_webhooks
                 || capabilities.bot_accounts
-                || capabilities.oauth_apps,
+                || capabilities.oauth_apps
+                || capabilities.outgoing_oauth_connections,
             incoming_webhooks: capabilities.incoming_webhooks,
             outgoing_webhooks: capabilities.outgoing_webhooks,
             custom_commands: capabilities.custom_commands,
             bot_accounts: capabilities.bot_accounts,
             oauth_apps: capabilities.oauth_apps,
+            outgoing_oauth_connections: capabilities.outgoing_oauth_connections,
             public_links: capabilities.public_links,
             deactivation: capabilities.user_deactivation,
             edit_limit_secs: capabilities.post_edit_time_limit,
@@ -235,6 +239,7 @@ impl Features {
             custom_commands: true,
             bot_accounts: true,
             oauth_apps: true,
+            outgoing_oauth_connections: true,
             // Preview has no server to make the link.
             public_links: false,
             deactivation: true,

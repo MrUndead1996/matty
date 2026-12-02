@@ -546,6 +546,18 @@ impl Write {
             Self::ChangeIntegration(crate::IntegrationChange::RegenerateAppSecret { .. }) => {
                 "regenerate an OAuth secret"
             }
+            Self::ChangeIntegration(crate::IntegrationChange::CreateConnection { .. }) => {
+                "create an OAuth connection"
+            }
+            Self::ChangeIntegration(crate::IntegrationChange::UpdateConnection { .. }) => {
+                "change an OAuth connection"
+            }
+            Self::ChangeIntegration(crate::IntegrationChange::DeleteConnection { .. }) => {
+                "delete an OAuth connection"
+            }
+            Self::ChangeIntegration(crate::IntegrationChange::ValidateConnection { .. }) => {
+                "validate an OAuth connection"
+            }
             Self::CreateAccessToken { .. } => "create an access token",
             Self::SetAccessTokenActive { active: true, .. } => "turn on an access token",
             Self::SetAccessTokenActive { active: false, .. } => "turn off an access token",
@@ -1869,6 +1881,44 @@ pub(crate) async fn run(
                         }
                         return Ok(Some(loaded));
                     }
+                    IntegrationChange::CreateConnection {
+                        team_id,
+                        connection,
+                    } => {
+                        client
+                            .create_outgoing_oauth_connection(&team_id, &connection)
+                            .await?;
+                        // Nothing to show once, so the list comes back.
+                        None
+                    }
+                    IntegrationChange::UpdateConnection {
+                        team_id,
+                        connection,
+                    } => {
+                        client
+                            .update_outgoing_oauth_connection(&team_id, &connection)
+                            .await?;
+                        None
+                    }
+                    IntegrationChange::ValidateConnection {
+                        team_id,
+                        connection,
+                    } => {
+                        client
+                            .validate_outgoing_oauth_connection(&team_id, &connection)
+                            .await?;
+                        let mut loaded = integrations(&client, team_id, None).await?;
+                        if let Loaded::Integrations { validated, .. } = &mut loaded {
+                            *validated = true;
+                        }
+                        return Ok(Some(loaded));
+                    }
+                    IntegrationChange::DeleteConnection { connection_id, .. } => {
+                        client
+                            .delete_outgoing_oauth_connection(&connection_id)
+                            .await?;
+                        None
+                    }
                 };
                 Some(integrations(&client, team_id, created).await?)
             }
@@ -2187,15 +2237,16 @@ async fn integrations(
     team_id: String,
     created: Option<String>,
 ) -> Result<Loaded, ApiError> {
-    let (hooks, commands, outgoing, bots, apps) = tokio::join!(
+    let (hooks, commands, outgoing, bots, apps, connections) = tokio::join!(
         client.incoming_webhooks(&team_id),
         client.custom_commands(&team_id),
         client.outgoing_webhooks(&team_id),
         client.bots(),
-        client.oauth_apps()
+        client.oauth_apps(),
+        client.outgoing_oauth_connections(&team_id)
     );
-    let hooks = match (hooks, &commands, &outgoing, &bots, &apps) {
-        (Err(error), Err(_), Err(_), Err(_), Err(_)) => return Err(error),
+    let hooks = match (hooks, &commands, &outgoing, &bots, &apps, &connections) {
+        (Err(error), Err(_), Err(_), Err(_), Err(_), Err(_)) => return Err(error),
         (hooks, ..) => hooks.unwrap_or_default(),
     };
     Ok(Loaded::Integrations {
@@ -2205,8 +2256,10 @@ async fn integrations(
         outgoing: outgoing.unwrap_or_default(),
         bots: bots.unwrap_or_default(),
         apps: apps.unwrap_or_default(),
+        connections: connections.unwrap_or_default(),
         created,
         secret: None,
+        validated: false,
     })
 }
 

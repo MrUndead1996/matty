@@ -200,6 +200,63 @@ pub struct OAuthApp {
     pub is_trusted: bool,
 }
 
+/// An outgoing OAuth connection (`oauth/outgoing_connections`): the
+/// credentials outgoing webhooks and slash commands use to get a token
+/// before they call a URL among its audiences.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default)]
+pub struct OutgoingOAuthConnection {
+    /// Empty for a new one.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub id: String,
+    /// Who made it.
+    #[serde(
+        deserialize_with = "null_as_default",
+        skip_serializing_if = "String::is_empty"
+    )]
+    pub creator_id: String,
+    /// Created, in epoch milliseconds.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub create_at: i64,
+    /// Last changed, in epoch milliseconds.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub update_at: i64,
+    /// Name shown in lists.
+    #[serde(deserialize_with = "null_as_default")]
+    pub name: String,
+    /// The client ID the token service knows it by.
+    #[serde(deserialize_with = "null_as_default")]
+    pub client_id: String,
+    /// Its secret. The server never sends it back, so an empty one on an
+    /// edit keeps the saved secret.
+    #[serde(
+        deserialize_with = "null_as_default",
+        skip_serializing_if = "String::is_empty"
+    )]
+    pub client_secret: String,
+    /// The token service's address.
+    #[serde(deserialize_with = "null_as_default")]
+    pub oauth_token_url: String,
+    /// `client_credentials` or `password`.
+    #[serde(deserialize_with = "null_as_default")]
+    pub grant_type: String,
+    /// The username for the `password` grant.
+    #[serde(
+        deserialize_with = "null_as_default",
+        skip_serializing_if = "String::is_empty"
+    )]
+    pub credentials_username: String,
+    /// The password for the `password` grant; never sent back.
+    #[serde(
+        deserialize_with = "null_as_default",
+        skip_serializing_if = "String::is_empty"
+    )]
+    pub credentials_password: String,
+    /// The URLs whose calls use this connection's token.
+    #[serde(deserialize_with = "null_as_default")]
+    pub audiences: Vec<String>,
+}
+
 /// One row of `teams/{team_id}/commands/autocomplete_suggestions`: a
 /// command, a subcommand or an argument value. The server spells these
 /// fields with capitals.
@@ -269,5 +326,40 @@ impl CommandResponse {
     /// Whether only the user sees the answer.
     pub fn is_ephemeral(&self) -> bool {
         self.response_type.is_empty() || self.response_type == "ephemeral"
+    }
+}
+
+fn is_zero(value: &i64) -> bool {
+    *value == 0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_connection_reads_nulls_and_sends_no_blank_secret() {
+        let connection: OutgoingOAuthConnection = serde_json::from_value(serde_json::json!({
+            "id": "c1",
+            "name": "Build service",
+            "client_id": "ci",
+            "client_secret": null,
+            "credentials_username": null,
+            "oauth_token_url": "https://auth.example.com/token",
+            "grant_type": "client_credentials",
+            "audiences": null,
+        }))
+        .unwrap();
+        assert!(connection.audiences.is_empty());
+        let sent = serde_json::to_value(OutgoingOAuthConnection {
+            id: String::new(),
+            create_at: 0,
+            ..connection
+        })
+        .unwrap();
+        for absent in ["id", "client_secret", "credentials_password", "create_at"] {
+            assert!(sent.get(absent).is_none(), "{absent} sent");
+        }
+        assert_eq!(sent["client_id"], "ci");
     }
 }

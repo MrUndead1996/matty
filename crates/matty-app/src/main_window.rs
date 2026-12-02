@@ -6436,7 +6436,7 @@ impl MainWindow {
                 "integrations",
                 &self.integrations.read(cx).handle().clone(),
                 dialog_popup("integrations.popup", crate::t!("integrations-title"), cx)
-                    .max_w(UiTheme::read(cx).space(160.))
+                    .max_w(UiTheme::read(cx).space(200.))
                     .child(self.integrations.clone()),
                 window,
                 cx,

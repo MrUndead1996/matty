@@ -1943,6 +1943,7 @@ impl Live {
                 "manage_bots",
                 "manage_others_bots",
                 "manage_oauth",
+                "manage_outgoing_oauth_connections",
             ],
         )
     }
@@ -3626,8 +3627,10 @@ impl Live {
                 outgoing,
                 bots,
                 apps,
+                connections,
                 created,
                 secret,
+                validated,
             } => {
                 update.integrations = Some(Ok(crate::integrations::Integrations {
                     team_id: team_id.clone(),
@@ -3636,8 +3639,10 @@ impl Live {
                     outgoing: outgoing.clone(),
                     bots: bots.clone(),
                     apps: apps.clone(),
+                    connections: connections.clone(),
                     secret: secret.clone(),
                     created: created.clone(),
+                    validated: *validated,
                 }));
             }
             ChangeSet::Failed(matty_sync::CommandError::Server {
@@ -3658,7 +3663,11 @@ impl Live {
                     | "create an OAuth app"
                     | "change an OAuth app"
                     | "delete an OAuth app"
-                    | "regenerate an OAuth secret",
+                    | "regenerate an OAuth secret"
+                    | "create an OAuth connection"
+                    | "change an OAuth connection"
+                    | "delete an OAuth connection"
+                    | "validate an OAuth connection",
                 error,
                 ..
             }) => {

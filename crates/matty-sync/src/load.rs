@@ -89,8 +89,10 @@ pub(crate) enum Loaded {
         outgoing: Vec<matty_api::models::OutgoingWebhook>,
         bots: Vec<matty_api::models::Bot>,
         apps: Vec<matty_api::models::OAuthApp>,
+        connections: Vec<matty_api::models::OutgoingOAuthConnection>,
         created: Option<String>,
         secret: Option<String>,
+        validated: bool,
     },
     /// The first page of a group's people.
     GroupMembers {

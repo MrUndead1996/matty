@@ -5,7 +5,7 @@ use crate::{
     ApiError, Client,
     models::{
         Bot, CommandResponse, CommandSuggestion, CustomCommand, ExecuteCommand, IncomingWebhook,
-        OAuthApp, OutgoingWebhook, SlashCommand,
+        OAuthApp, OutgoingOAuthConnection, OutgoingWebhook, SlashCommand,
     },
 };
 
@@ -116,6 +116,84 @@ impl Client {
             &serde_json::json!({}),
         )
         .await
+    }
+
+    /// `GET oauth/outgoing_connections?team_id=`: the team's outgoing
+    /// OAuth connections.
+    pub async fn outgoing_oauth_connections(
+        &self,
+        team_id: &str,
+    ) -> Result<Vec<OutgoingOAuthConnection>, ApiError> {
+        let connections: Option<Vec<OutgoingOAuthConnection>> = self
+            .get_query(
+                "oauth/outgoing_connections",
+                &[
+                    ("team_id", team_id.to_owned()),
+                    ("page", "0".to_owned()),
+                    ("per_page", "200".to_owned()),
+                ],
+            )
+            .await?;
+        Ok(connections.unwrap_or_default())
+    }
+
+    /// `POST oauth/outgoing_connections?team_id=`.
+    pub async fn create_outgoing_oauth_connection(
+        &self,
+        team_id: &str,
+        connection: &OutgoingOAuthConnection,
+    ) -> Result<OutgoingOAuthConnection, ApiError> {
+        self.post_body_query(
+            "oauth/outgoing_connections",
+            &[("team_id", team_id.to_owned())],
+            connection,
+        )
+        .await
+    }
+
+    /// `PUT oauth/outgoing_connections/{id}?team_id=`.
+    pub async fn update_outgoing_oauth_connection(
+        &self,
+        team_id: &str,
+        connection: &OutgoingOAuthConnection,
+    ) -> Result<OutgoingOAuthConnection, ApiError> {
+        self.put_body_query(
+            &format!("oauth/outgoing_connections/{}", connection.id),
+            &[("team_id", team_id.to_owned())],
+            connection,
+        )
+        .await
+    }
+
+    /// `POST oauth/outgoing_connections/validate?team_id=`: whether the
+    /// token service hands out a token for these credentials. For a saved
+    /// connection with blank secrets, the server uses the saved ones.
+    pub async fn validate_outgoing_oauth_connection(
+        &self,
+        team_id: &str,
+        connection: &OutgoingOAuthConnection,
+    ) -> Result<(), ApiError> {
+        let body = serde_json::to_vec(connection).map_err(|e| ApiError::Decode(e.to_string()))?;
+        // The answer has no body to read.
+        self.send(
+            reqwest::Method::POST,
+            "oauth/outgoing_connections/validate",
+            &[("team_id", team_id.to_owned())],
+            Some(body),
+        )
+        .await?;
+        Ok(())
+    }
+
+    /// `DELETE oauth/outgoing_connections/{id}`.
+    pub async fn delete_outgoing_oauth_connection(
+        &self,
+        connection_id: &str,
+    ) -> Result<(), ApiError> {
+        let _: serde_json::Value = self
+            .delete(&format!("oauth/outgoing_connections/{connection_id}"))
+            .await?;
+        Ok(())
     }
 
     /// `GET bots?include_deleted=true`: the bot accounts the user may see,
