@@ -76,6 +76,9 @@ pub struct ThreadModel {
     pub older: bool,
     /// The last older page failed; that row offers Retry.
     pub failed_older: bool,
+    /// A moderated channel took `add_reaction` from the user: no
+    /// reacting in the thread either.
+    pub no_reactions: bool,
 }
 
 impl ThreadModel {
@@ -809,6 +812,13 @@ impl PostHost for RightPaneView {
         self.toggle_reaction(id, emoji, cx);
     }
 
+    fn may_react(&self) -> bool {
+        match &self.content {
+            Some(RightPaneContent::Thread(thread)) => !thread.no_reactions,
+            _ => true,
+        }
+    }
+
     fn pick_reaction(
         &mut self,
         id: SharedString,
@@ -862,6 +872,7 @@ impl PostHost for RightPaneView {
             post,
             self.away,
             reply,
+            self.may_react(),
             crate::priority::Features::read(cx),
         );
         self.open_menu(items, at, window, cx);
@@ -893,6 +904,7 @@ impl PostHost for RightPaneView {
             &post,
             self.away,
             reply,
+            self.may_react(),
             crate::priority::Features::read(cx),
         ));
         self.select_post(&id, window, cx);
@@ -929,6 +941,7 @@ impl PostHost for RightPaneView {
             &post,
             self.away,
             reply,
+            self.may_react(),
             crate::priority::Features::read(cx),
         ));
         self.select_post(&id, window, cx);
@@ -2207,6 +2220,9 @@ impl RightPaneView {
     }
 
     fn toggle_reaction(&mut self, id: SharedString, emoji: SharedString, cx: &mut Context<Self>) {
+        if !self.may_react() {
+            return;
+        }
         let mine = self.thread_post(&id).is_some_and(|post| {
             post.reactions
                 .iter()
@@ -2964,27 +2980,30 @@ impl RightPaneView {
         post: &Post,
         away: bool,
         reply: bool,
+        react: bool,
         features: crate::priority::Features,
     ) -> Vec<MenuItem> {
         let body = post.body.clone();
         let markdown_body = post.body.clone();
         // The server does not have an unsent reply yet: nothing to react to.
-        let mut items =
-            if post.status == PostStatus::Sent && features.can_react_anew(post.reactions.len()) {
-                let (view, id) = (view.clone(), post.id.clone());
-                vec![
-                    MenuItem::new("thread.context.react", t!("pane-add-reaction-menu")).on_click(
-                        move |event, _, cx| {
-                            let (id, at) = (id.clone(), crate::post_row::pointer(event));
-                            view.update(cx, |this, cx| this.pick_reaction(id, at, cx))
-                                .ok();
-                        },
-                    ),
-                    MenuItem::separator(),
-                ]
-            } else {
-                Vec::new()
-            };
+        let mut items = if react
+            && post.status == PostStatus::Sent
+            && features.can_react_anew(post.reactions.len())
+        {
+            let (view, id) = (view.clone(), post.id.clone());
+            vec![
+                MenuItem::new("thread.context.react", t!("pane-add-reaction-menu")).on_click(
+                    move |event, _, cx| {
+                        let (id, at) = (id.clone(), crate::post_row::pointer(event));
+                        view.update(cx, |this, cx| this.pick_reaction(id, at, cx))
+                            .ok();
+                    },
+                ),
+                MenuItem::separator(),
+            ]
+        } else {
+            Vec::new()
+        };
         let copy_items = [
             MenuItem::new("thread.context.copy", t!("pane-copy-text"))
                 .shortcut("c")
@@ -3501,7 +3520,9 @@ impl RightPaneView {
                 editor,
                 above_body: None,
                 embeds: menus.map(|menus| (menus, collapsed)),
-                reactable: in_thread && post.status == PostStatus::Sent,
+                reactable: in_thread
+                    && post.status == PostStatus::Sent
+                    && view.upgrade().is_none_or(|pane| pane.read(cx).may_react()),
             },
             cx,
         )
@@ -3530,6 +3551,9 @@ impl RightPaneView {
                         &menu_post,
                         away,
                         !root,
+                        menu_view
+                            .upgrade()
+                            .is_none_or(|pane| pane.read(cx).may_react()),
                         crate::priority::Features::read(cx),
                     );
                     menu_view
@@ -5869,6 +5893,7 @@ mod tests {
             reply_count: 500,
             older,
             failed_older: failed,
+            no_reactions: false,
         }
     }
 
@@ -6208,6 +6233,7 @@ mod tests {
             reply_count: 1,
             older: false,
             failed_older: false,
+            no_reactions: false,
         };
         let window = cx.add_window(|window, cx| RightPaneView::new("me", window, cx));
         let view = window.root(cx).unwrap();
@@ -6283,6 +6309,7 @@ mod tests {
             reply_count: 1,
             older: false,
             failed_older: false,
+            no_reactions: false,
         };
         let window = cx.add_window(|window, cx| RightPaneView::new("me", window, cx));
         let view = window.root(cx).unwrap();
@@ -6364,6 +6391,7 @@ mod tests {
             reply_count: 1,
             older: false,
             failed_older: false,
+            no_reactions: false,
         };
         let window = cx.add_window(|window, cx| RightPaneView::new("me", window, cx));
         let view = window.root(cx).unwrap();
@@ -6437,6 +6465,7 @@ mod tests {
             reply_count: 2,
             older: false,
             failed_older: false,
+            no_reactions: false,
         };
         let window = cx.add_window(|window, cx| RightPaneView::new("me", window, cx));
         let view = window.root(cx).unwrap();

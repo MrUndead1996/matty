@@ -2538,6 +2538,11 @@ impl Live {
             reply_count: usize::try_from(root.reply_count).unwrap_or(0),
             older: self.thread_pages.0,
             failed_older: self.thread_pages.1,
+            no_reactions: self
+                .open
+                .as_ref()
+                .is_some_and(|row| row.id == root.channel_id)
+                && self.rights().no_reactions,
         };
         for post in std::iter::once(&mut model.root).chain(model.replies.iter_mut()) {
             if self.failed.contains(post.id.as_ref()) {

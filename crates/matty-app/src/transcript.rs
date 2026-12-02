@@ -789,6 +789,7 @@ pub fn thread_row(
             reply_count: usize::try_from(thread.reply_count).unwrap_or(0),
             older: false,
             failed_older: false,
+            no_reactions: false,
         },
         summary: crate::channel::ReplySummary {
             count: usize::try_from(thread.reply_count).unwrap_or(0),

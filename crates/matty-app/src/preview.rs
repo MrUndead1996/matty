@@ -2106,6 +2106,7 @@ pub fn thread(channel_id: &str, post_id: &str) -> Option<ThreadModel> {
             reply_count: 3,
             older: false,
             failed_older: false,
+            no_reactions: false,
         });
     }
     Some(ThreadModel {
@@ -2149,6 +2150,7 @@ pub fn thread(channel_id: &str, post_id: &str) -> Option<ThreadModel> {
         reply_count: if post_id == "p5" { 12 } else { 3 },
         older: post_id == "p5",
         failed_older: false,
+        no_reactions: false,
     })
 }
 
