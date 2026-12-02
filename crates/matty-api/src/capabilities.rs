@@ -266,6 +266,12 @@ pub struct ServerCapabilities {
     pub email_invitations: bool,
     /// Typing notices go out (`EnableUserTypingMessages`).
     pub typing: bool,
+    /// The shortest gap between typing notices for one place
+    /// (`TimeBetweenUserTypingUpdatesMilliseconds`), when set.
+    pub typing_interval_ms: Option<u64>,
+    /// Channels with this many members or more get no typing notices, as
+    /// in the web app (`MaxNotificationsPerChannel`), when set.
+    pub max_notifications_per_channel: Option<u64>,
     /// What a new password must have.
     pub password_rules: PasswordRules,
     /// Direct messages stay within a team (`RestrictDirectMessage` =
@@ -672,6 +678,10 @@ impl ServerCapabilities {
                 .filter(|limit| *limit > 0),
             email_invitations: flag(config, "EnableEmailInvitations"),
             typing: !off(config, "EnableUserTypingMessages"),
+            typing_interval_ms: number(config, "TimeBetweenUserTypingUpdatesMilliseconds")
+                .filter(|ms| *ms > 0),
+            max_notifications_per_channel: number(config, "MaxNotificationsPerChannel")
+                .filter(|max| *max > 0),
             dms_within_team: text(config, "RestrictDirectMessage") == Some("team"),
             password_rules: PasswordRules {
                 min_length: number(config, "PasswordMinimumLength")

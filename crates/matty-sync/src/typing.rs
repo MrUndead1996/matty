@@ -8,9 +8,9 @@ use web_time::Instant;
 /// The shortest gap between two typing notices for one place.
 pub(crate) const TYPING_INTERVAL: Duration = Duration::from_secs(5);
 
-/// Lets a typing notice through at most once per [`TYPING_INTERVAL`] for
-/// each channel and thread. Takes the time as an argument, so tests can use
-/// any clock.
+/// Lets a typing notice through at most once per interval (the server's,
+/// or [`TYPING_INTERVAL`]) for each channel and thread. Takes the time as
+/// an argument, so tests can use any clock.
 #[derive(Debug, Default)]
 pub(crate) struct TypingThrottle {
     last: HashMap<(String, String), Instant>,
@@ -19,10 +19,24 @@ pub(crate) struct TypingThrottle {
 impl TypingThrottle {
     /// Whether to send a notice for typing in `channel_id` (and the thread
     /// `parent_id`, or empty) at `now`; records it when so.
+    #[cfg(test)]
     pub(crate) fn allow(&mut self, channel_id: &str, parent_id: &str, now: Instant) -> bool {
+        self.allow_every(channel_id, parent_id, now, TYPING_INTERVAL)
+    }
+
+    /// Whether to send a notice for typing in `channel_id` (and the thread
+    /// `parent_id`, or empty) at `now`, at most once per `interval`;
+    /// records it when so.
+    pub(crate) fn allow_every(
+        &mut self,
+        channel_id: &str,
+        parent_id: &str,
+        now: Instant,
+        interval: Duration,
+    ) -> bool {
         // Forget places quiet for a while, so the map stays small.
         self.last
-            .retain(|_, sent| now.saturating_duration_since(*sent) < TYPING_INTERVAL);
+            .retain(|_, sent| now.saturating_duration_since(*sent) < interval);
         let key = (channel_id.to_owned(), parent_id.to_owned());
         if self.last.contains_key(&key) {
             return false;
@@ -61,5 +75,16 @@ mod tests {
         }
         assert!(throttle.allow("c0", "", start + TYPING_INTERVAL));
         assert_eq!(throttle.last.len(), 1);
+    }
+
+    #[test]
+    fn the_servers_interval_replaces_the_default() {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let mut throttle = TypingThrottle::default();
+        let interval = Duration::from_millis(1000);
+        assert!(throttle.allow_every("c1", "", at(0), interval));
+        assert!(!throttle.allow_every("c1", "", at(999), interval));
+        assert!(throttle.allow_every("c1", "", at(1000), interval));
     }
 }

@@ -2139,6 +2139,9 @@ pub(crate) struct Engine {
     loaded: mpsc::UnboundedSender<Loaded>,
     loaded_inbox: Option<mpsc::UnboundedReceiver<Loaded>>,
     typing: TypingThrottle,
+    /// Each open channel's member count, from its stats: big channels get
+    /// no typing notices (`MaxNotificationsPerChannel`).
+    member_counts: std::collections::HashMap<String, i64>,
     /// Post authors whose statuses are still to be asked for (#135).
     statuses: StatusBatcher,
     /// Uploads still sending, by the caller's id; aborting one cancels it.
@@ -2194,6 +2197,7 @@ impl Engine {
             loaded,
             loaded_inbox: Some(loaded_inbox),
             typing: TypingThrottle::default(),
+            member_counts: std::collections::HashMap::new(),
             statuses: StatusBatcher::default(),
             uploads: std::collections::HashMap::new(),
             media: None,
@@ -2785,9 +2789,30 @@ impl Engine {
                 }) => {
                     let connection = self.session.as_ref().and_then(|s| s.socket.connection());
                     let typing_on = self.capabilities.as_ref().is_none_or(|c| c.typing);
+                    // The web app sends none in a channel this big.
+                    let too_big = self
+                        .capabilities
+                        .as_ref()
+                        .and_then(|c| c.max_notifications_per_channel)
+                        .zip(self.member_counts.get(&channel_id))
+                        .is_some_and(|(max, members)| u64::try_from(*members).unwrap_or(0) >= max);
+                    let interval = self
+                        .capabilities
+                        .as_ref()
+                        .and_then(|c| c.typing_interval_ms)
+                        .map_or(
+                            crate::typing::TYPING_INTERVAL,
+                            std::time::Duration::from_millis,
+                        );
                     if let Some(connection) = connection
                         && typing_on
-                        && self.typing.allow(&channel_id, &parent_id, Instant::now())
+                        && !too_big
+                        && self.typing.allow_every(
+                            &channel_id,
+                            &parent_id,
+                            Instant::now(),
+                            interval,
+                        )
                     {
                         matty_api::rt::spawn(async move {
                             if let Err(error) =
@@ -5641,6 +5666,8 @@ impl Engine {
                 }
             }
             Loaded::Stats(stats) => {
+                self.member_counts
+                    .insert(stats.channel_id.clone(), stats.member_count);
                 if self.open_channels.contains(&stats.channel_id) {
                     dirty.direct.push(ChangeSet::Stats(Arc::new(stats)));
                 } else {
