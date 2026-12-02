@@ -1851,10 +1851,15 @@ impl Live {
         })
     }
 
-    /// A team member's role names: `team_user`, `team_admin` from the
-    /// scheme, and the roles named on the membership.
+    /// A team member's role names: `team_user` (or `team_guest` for a
+    /// guest), `team_admin` from the scheme, and the roles named on the
+    /// membership.
     fn team_role_names(member: &matty_api::models::TeamMember) -> Vec<String> {
-        let mut names = vec!["team_user".to_owned()];
+        let mut names = vec![if member.scheme_guest {
+            "team_guest".to_owned()
+        } else {
+            "team_user".to_owned()
+        }];
         if member.scheme_admin {
             names.push("team_admin".to_owned());
         }
@@ -1893,6 +1898,42 @@ impl Live {
                 "manage_oauth",
             ],
         )
+    }
+
+    /// What the user may do in `team_id` that a guest usually may not
+    /// (#1282): until their roles are known, everything, as before.
+    pub(super) fn team_rights(&self, team_id: &str) -> crate::teams::TeamRights {
+        let everything = crate::teams::TeamRights::default();
+        if self.is_system_admin() {
+            return everything;
+        }
+        let Some(member) = self
+            .team_roles
+            .as_ref()
+            .and_then(|roles| roles.get(team_id))
+        else {
+            return everything;
+        };
+        let Some(me) = self.users.get(&self.me.0) else {
+            return everything;
+        };
+        let mut names = Self::team_role_names(member);
+        names.extend(me.roles.split_whitespace().map(str::to_owned));
+        if !names.iter().all(|name| self.roles.contains_key(name)) {
+            return everything;
+        }
+        let may = |permission: &str| {
+            names
+                .iter()
+                .filter_map(|name| self.roles.get(name))
+                .any(|permissions| permissions.iter().any(|p| p == permission))
+        };
+        crate::teams::TeamRights {
+            invite: may("add_user_to_team") || may("invite_guest"),
+            create_public: may("create_public_channel"),
+            create_private: may("create_private_channel"),
+            browse: may("join_public_channels"),
+        }
     }
 
     /// Whether a team or system role of the user's has any of `wanted`.
@@ -5359,6 +5400,77 @@ mod tests {
         expected.extend(newest.iter().cloned());
         assert_eq!(shown(&with_unread, 20, Some("d5")), expected);
         assert_eq!(shown(&dms, 10_000, None).len(), 30);
+    }
+
+    #[test]
+    fn a_guest_gets_no_create_browse_or_invite_once_its_roles_are_known() {
+        use crate::teams::TeamRights;
+        let mut live = live();
+        let everything = TeamRights::default();
+        // Nothing known yet: everything shows, as before.
+        assert_eq!(live.team_rights("t"), everything);
+        live.apply(&ChangeSet::Users(Arc::from(vec![User {
+            id: "me".into(),
+            roles: "system_guest".into(),
+            ..User::default()
+        }])));
+        live.apply(&ChangeSet::TeamMembers(Arc::from(vec![
+            matty_api::models::TeamMember {
+                team_id: "t".into(),
+                user_id: "me".into(),
+                scheme_guest: true,
+                ..Default::default()
+            },
+        ])));
+        assert_eq!(live.team_rights("t"), everything, "roles not loaded yet");
+        let role = |name: &str, permissions: &[&str]| matty_api::models::Role {
+            name: name.into(),
+            permissions: permissions.iter().map(|p| p.to_string()).collect(),
+        };
+        live.apply(&ChangeSet::Roles(Arc::from(vec![
+            role("team_guest", &["view_team"]),
+            role("system_guest", &["create_direct_channel"]),
+            role(
+                "team_user",
+                &[
+                    "create_public_channel",
+                    "join_public_channels",
+                    "add_user_to_team",
+                ],
+            ),
+        ])));
+        assert_eq!(
+            live.team_rights("t"),
+            TeamRights {
+                invite: false,
+                create_public: false,
+                create_private: false,
+                browse: false,
+            }
+        );
+        // A member with team_user gets what that role grants.
+        live.apply(&ChangeSet::Users(Arc::from(vec![User {
+            id: "me".into(),
+            roles: "system_user".into(),
+            ..User::default()
+        }])));
+        live.apply(&ChangeSet::Roles(Arc::from(vec![role("system_user", &[])])));
+        live.apply(&ChangeSet::TeamMembers(Arc::from(vec![
+            matty_api::models::TeamMember {
+                team_id: "t".into(),
+                user_id: "me".into(),
+                ..Default::default()
+            },
+        ])));
+        assert_eq!(
+            live.team_rights("t"),
+            TeamRights {
+                invite: true,
+                create_public: true,
+                create_private: false,
+                browse: true,
+            }
+        );
     }
 
     #[test]

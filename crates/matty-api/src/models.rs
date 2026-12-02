@@ -343,6 +343,9 @@ pub struct TeamMember {
     pub roles: String,
     /// Whether the team's scheme makes the user its admin.
     pub scheme_admin: bool,
+    /// Whether the user is a guest of the team: `team_guest` instead of
+    /// `team_user`.
+    pub scheme_guest: bool,
     /// Milliseconds since the epoch; nonzero when the user left.
     pub delete_at: i64,
 }

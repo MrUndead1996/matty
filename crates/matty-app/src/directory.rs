@@ -116,6 +116,8 @@ pub struct BrowseView {
     kind: BrowseKind,
     /// Leaves out the channels the user is already in (#1010).
     hide_joined: bool,
+    /// The user may make a channel here (#1282), so Create shows.
+    can_create: bool,
     handle: DialogHandle,
     focus_search: bool,
     _subscription: gpui_kit::Subscription,
@@ -138,10 +140,17 @@ impl BrowseView {
             search,
             kind: BrowseKind::default(),
             hide_joined: false,
+            can_create: true,
             handle: DialogHandle::new(false),
             focus_search: false,
             _subscription: subscription,
         }
+    }
+
+    /// Whether the team's roles let the user make a channel (#1282).
+    pub fn set_can_create(&mut self, can_create: bool, cx: &mut Context<Self>) {
+        self.can_create = can_create;
+        cx.notify();
     }
 
     pub fn handle(&self) -> &DialogHandle {
@@ -434,20 +443,22 @@ impl Render for BrowseView {
                             .justify_between()
                             .gap(theme.space(2.))
                             .child(dialog_title("browse.title", cx).child(t!("browse-title")))
-                            .child(
-                                Button::new("browse.create")
-                                    .variant(ButtonVariant::Outline)
-                                    .size(ButtonSize::Sm)
-                                    .label(t!("create-channel-title"))
-                                    .on_click(move |_, window, cx| {
-                                        create_view
-                                            .update(cx, |this, cx| {
-                                                this.handle.close(window, cx);
-                                                cx.emit(DirectoryEvent::OpenCreate);
-                                            })
-                                            .ok();
-                                    }),
-                            ),
+                            .when(self.can_create, |row| {
+                                row.child(
+                                    Button::new("browse.create")
+                                        .variant(ButtonVariant::Outline)
+                                        .size(ButtonSize::Sm)
+                                        .label(t!("create-channel-title"))
+                                        .on_click(move |_, window, cx| {
+                                            create_view
+                                                .update(cx, |this, cx| {
+                                                    this.handle.close(window, cx);
+                                                    cx.emit(DirectoryEvent::OpenCreate);
+                                                })
+                                                .ok();
+                                        }),
+                                )
+                            }),
                     )
                     .child(
                         dialog_description("browse.description", cx).child(match kind {
@@ -958,6 +969,8 @@ pub struct CreateChannelView {
     prefix: Option<SharedString>,
     purpose: Entity<InputState>,
     private: bool,
+    /// Which kinds the team's roles let the user make (#1282).
+    rights: crate::teams::TeamRights,
     handle: DialogHandle,
     focus_name: bool,
     _subscriptions: Vec<gpui_kit::Subscription>,
@@ -984,6 +997,7 @@ impl CreateChannelView {
             prefix: None,
             purpose,
             private: false,
+            rights: crate::teams::TeamRights::default(),
             handle: DialogHandle::new(false),
             focus_name: false,
             _subscriptions: subscriptions,
@@ -999,16 +1013,19 @@ impl CreateChannelView {
     pub fn open(
         &mut self,
         prefix: Option<SharedString>,
+        rights: crate::teams::TeamRights,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.prefix = prefix;
+        self.rights = rights;
         self.editing_url = false;
         self.name
             .update(cx, |name, cx| name.set_value("", window, cx));
         self.purpose
             .update(cx, |purpose, cx| purpose.set_value("", window, cx));
-        self.private = false;
+        // Public unless only private channels are allowed.
+        self.private = !rights.create_public && rights.create_private;
         self.handle.open(window, cx);
         self.focus_name = true;
         cx.notify();
@@ -1193,11 +1210,13 @@ impl Render for CreateChannelView {
                             .value(if self.private { "private" } else { "public" })
                             .item(
                                 RadioItem::new("create-channel.public", "public")
-                                    .label(t!("create-channel-public")),
+                                    .label(t!("create-channel-public"))
+                                    .disabled(!self.rights.create_public),
                             )
                             .item(
                                 RadioItem::new("create-channel.private", "private")
-                                    .label(t!("create-channel-private")),
+                                    .label(t!("create-channel-private"))
+                                    .disabled(!self.rights.create_private),
                             )
                             .on_change(move |value, _, cx| {
                                 view.update(cx, |this, cx| {

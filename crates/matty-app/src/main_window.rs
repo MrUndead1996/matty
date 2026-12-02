@@ -4161,17 +4161,37 @@ impl MainWindow {
     }
 
     /// Opens the Create channel dialog.
+    /// What the shown team's roles let the user do (#1282).
+    pub(crate) fn team_rights(&self, cx: &gpui_kit::App) -> crate::teams::TeamRights {
+        let rail = self.teams_model.read(cx);
+        rail.current()
+            .and_then(|current| rail.teams().iter().find(|team| &team.id == current))
+            .map(|team| team.rights)
+            .unwrap_or_default()
+    }
+
     fn open_create_channel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let rights = self.team_rights(cx);
+        // A shortcut or /create still lands here for a guest.
+        if !rights.create() {
+            return;
+        }
         let prefix = self
             .live
             .as_ref()
             .and_then(|live| live.channels_prefix())
             .map(SharedString::from);
         self.create_channel
-            .update(cx, |view, cx| view.open(prefix, window, cx));
+            .update(cx, |view, cx| view.open(prefix, rights, window, cx));
     }
 
     fn browse_channels(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let rights = self.team_rights(cx);
+        if !rights.browse {
+            return;
+        }
+        self.browse
+            .update(cx, |browse, cx| browse.set_can_create(rights.create(), cx));
         if let Some(live) = &self.live
             && let Some(team_id) = live.team()
         {

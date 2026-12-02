@@ -448,6 +448,9 @@ impl MainWindow {
     /// Invite people (#962): the server's people not on `team`, a field
     /// for email invites, and the team's invite link once sync has them.
     pub(super) fn invite_to_current_team(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.team_rights(cx).invite {
+            return;
+        }
         let team = self.current_team(cx).and_then(|id| {
             let teams = self.teams_model.read(cx);
             let name = teams

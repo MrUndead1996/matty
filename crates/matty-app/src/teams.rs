@@ -103,6 +103,41 @@ pub struct Team {
     /// The server's System Console, for a system admin: the web app's
     /// product menu links it, and Matty opens it in the browser.
     pub console: Option<SharedString>,
+    /// What the user's roles let them do here (#1282).
+    pub rights: TeamRights,
+}
+
+/// What a team's roles let the user do, beyond reading and writing: a
+/// guest's roles usually allow none of it, and the web app hides each.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TeamRights {
+    /// Invite people (`add_user_to_team`, or `invite_guest`).
+    pub invite: bool,
+    /// Make public channels (`create_public_channel`).
+    pub create_public: bool,
+    /// Make private channels (`create_private_channel`).
+    pub create_private: bool,
+    /// Browse and join public channels (`join_public_channels`).
+    pub browse: bool,
+}
+
+impl Default for TeamRights {
+    /// Everything, as for anyone whose roles are not known yet.
+    fn default() -> Self {
+        Self {
+            invite: true,
+            create_public: true,
+            create_private: true,
+            browse: true,
+        }
+    }
+}
+
+impl TeamRights {
+    /// Some kind of channel can be made.
+    pub fn create(&self) -> bool {
+        self.create_public || self.create_private
+    }
 }
 
 impl Team {
@@ -116,7 +151,14 @@ impl Team {
             manage: false,
             integrations: false,
             console: None,
+            rights: TeamRights::default(),
         }
+    }
+
+    /// What the user's roles let them do in the team.
+    pub fn rights(mut self, rights: TeamRights) -> Self {
+        self.rights = rights;
+        self
     }
 
     /// The System Console's address, for a system admin.
@@ -366,13 +408,16 @@ impl TeamsModel {
             name: team.name.clone(),
         };
         let invite_view = view.clone();
-        let mut items = vec![
-            MenuItem::new("teams.team.invite", t!("teams-invite"))
-                .icon(LucideIcon::UserPlus)
-                .on_click(move |_, _, cx| {
-                    invite_view.update(cx, |_, cx| cx.emit(invite.clone())).ok();
-                }),
-        ];
+        let mut items = Vec::new();
+        if team.rights.invite {
+            items.push(
+                MenuItem::new("teams.team.invite", t!("teams-invite"))
+                    .icon(LucideIcon::UserPlus)
+                    .on_click(move |_, _, cx| {
+                        invite_view.update(cx, |_, cx| cx.emit(invite.clone())).ok();
+                    }),
+            );
+        }
         let members = TeamsEvent::Members {
             id: team.id.clone(),
             name: team.name.clone(),
@@ -499,17 +544,19 @@ impl TeamsModel {
             .as_ref()
             .and_then(|id| self.teams.iter().find(|team| &team.id == id))
         {
-            items.push(
-                MenuItem::new(
-                    "teams.invite",
-                    t!("teams-invite-to", team = team.name.to_string()),
-                )
-                .icon(LucideIcon::UserPlus)
-                .on_click(emit(TeamsEvent::Invite {
-                    id: team.id.clone(),
-                    name: team.name.clone(),
-                })),
-            );
+            if team.rights.invite {
+                items.push(
+                    MenuItem::new(
+                        "teams.invite",
+                        t!("teams-invite-to", team = team.name.to_string()),
+                    )
+                    .icon(LucideIcon::UserPlus)
+                    .on_click(emit(TeamsEvent::Invite {
+                        id: team.id.clone(),
+                        name: team.name.clone(),
+                    })),
+                );
+            }
             items.push(
                 MenuItem::new("teams.members", members_label(team.manage))
                     .icon(LucideIcon::Users)

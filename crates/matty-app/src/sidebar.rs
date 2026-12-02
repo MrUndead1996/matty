@@ -725,6 +725,8 @@ pub struct SidebarView {
     switcher: Option<Entity<crate::teams::TeamsModel>>,
     /// The plus menu: new message, browse, create.
     menu: Entity<MenuState>,
+    /// What the plus menu offers, from the team's roles (#1282).
+    rights: crate::teams::TeamRights,
     /// The per-row options menu, refilled for the row it opens on.
     row_menu: Entity<MenuState>,
     /// The Unreads filter is on: only rows that need reading show.
@@ -753,11 +755,9 @@ pub struct SidebarView {
 impl EventEmitter<SidebarEvent> for SidebarView {}
 
 impl SidebarView {
-    pub fn new(
-        team_name: impl Into<SharedString>,
-        model: SidebarModel,
-        cx: &mut Context<Self>,
-    ) -> Self {
+    /// The plus menu's entries for what the team's roles allow: a guest
+    /// gets no Browse, Create or Invite (#1282).
+    fn plus_items(rights: crate::teams::TeamRights, cx: &mut Context<Self>) -> Vec<MenuItem> {
         let view = cx.weak_entity();
         let item = |id: &'static str, label: SharedString, event: SidebarEvent| {
             let view = view.clone();
@@ -765,53 +765,101 @@ impl SidebarView {
                 view.update(cx, |_, cx| cx.emit(event.clone())).ok();
             })
         };
-        let menu = cx.new(|cx| {
-            MenuState::new(
-                [
-                    item(
-                        "sidebar.new-message",
-                        t!("sidebar-new-message"),
-                        SidebarEvent::NewMessage,
-                    )
-                    .icon(LucideIcon::SquarePen),
-                    MenuItem::separator(),
-                    item(
-                        "sidebar.browse-channels",
-                        t!("sidebar-browse-channels"),
-                        SidebarEvent::BrowseChannels,
-                    )
-                    .icon(LucideIcon::Globe),
-                    item(
-                        "sidebar.create-channel",
-                        t!("sidebar-create-channel"),
-                        SidebarEvent::CreateChannel,
-                    )
-                    .icon(LucideIcon::Plus),
-                    MenuItem::separator(),
-                    item(
-                        "sidebar.create-category",
-                        t!("sidebar-create-category"),
-                        SidebarEvent::NewCategory { channel_id: None },
-                    )
-                    .icon(LucideIcon::FolderPlus),
-                    // As in Mattermost's plus menu, besides the team menu's.
-                    MenuItem::separator(),
-                    item(
-                        "sidebar.invite-people",
-                        t!("teams-invite"),
-                        SidebarEvent::InvitePeople,
-                    )
-                    .icon(LucideIcon::UserPlus),
-                ],
-                cx,
+        let mut items = vec![
+            item(
+                "sidebar.new-message",
+                t!("sidebar-new-message"),
+                SidebarEvent::NewMessage,
             )
-        });
+            .icon(LucideIcon::SquarePen),
+        ];
+        if rights.browse || rights.create() {
+            items.push(MenuItem::separator());
+        }
+        if rights.browse {
+            items.push(
+                item(
+                    "sidebar.browse-channels",
+                    t!("sidebar-browse-channels"),
+                    SidebarEvent::BrowseChannels,
+                )
+                .icon(LucideIcon::Globe),
+            );
+        }
+        if rights.create() {
+            items.push(
+                item(
+                    "sidebar.create-channel",
+                    t!("sidebar-create-channel"),
+                    SidebarEvent::CreateChannel,
+                )
+                .icon(LucideIcon::Plus),
+            );
+        }
+        items.push(MenuItem::separator());
+        items.push(
+            item(
+                "sidebar.create-category",
+                t!("sidebar-create-category"),
+                SidebarEvent::NewCategory { channel_id: None },
+            )
+            .icon(LucideIcon::FolderPlus),
+        );
+        if rights.invite {
+            // As in Mattermost's plus menu, besides the team menu's.
+            items.push(MenuItem::separator());
+            items.push(
+                item(
+                    "sidebar.invite-people",
+                    t!("teams-invite"),
+                    SidebarEvent::InvitePeople,
+                )
+                .icon(LucideIcon::UserPlus),
+            );
+        }
+        items
+    }
+
+    /// What the shown team's roles allow, as the switcher's model knows.
+    fn team_rights(&self, cx: &App) -> crate::teams::TeamRights {
+        self.switcher
+            .as_ref()
+            .and_then(|model| {
+                let model = model.read(cx);
+                let current = model.current()?;
+                model
+                    .teams()
+                    .iter()
+                    .find(|team| &team.id == current)
+                    .map(|team| team.rights)
+            })
+            .unwrap_or_default()
+    }
+
+    /// Refills the plus menu when the team's rights change.
+    fn sync_plus_menu(&mut self, cx: &mut Context<Self>) {
+        let rights = self.team_rights(cx);
+        if rights != self.rights {
+            self.rights = rights;
+            let items = Self::plus_items(rights, cx);
+            self.menu.update(cx, |menu, cx| menu.set_items(items, cx));
+        }
+    }
+
+    pub fn new(
+        team_name: impl Into<SharedString>,
+        model: SidebarModel,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let items = Self::plus_items(crate::teams::TeamRights::default(), cx);
+        let menu = cx.new(|cx| MenuState::new(items, cx));
         let row_menu = cx.new(|cx| MenuState::new([], cx));
         Self {
             model,
             team_name: team_name.into(),
             switcher: None,
             menu,
+            rights: crate::teams::TeamRights::default(),
             row_menu,
             unreads_only: false,
             account: None,
@@ -1395,8 +1443,13 @@ impl SidebarView {
         model: Entity<crate::teams::TeamsModel>,
         cx: &mut Context<Self>,
     ) {
-        cx.observe(&model, |_, _, cx| cx.notify()).detach();
+        cx.observe(&model, |this, _, cx| {
+            this.sync_plus_menu(cx);
+            cx.notify()
+        })
+        .detach();
         self.switcher = Some(model);
+        self.sync_plus_menu(cx);
         cx.notify();
     }
 
@@ -2497,9 +2550,13 @@ impl SidebarView {
         let add = match category.kind {
             CategoryKind::Favorites | CategoryKind::Unreads => None,
             CategoryKind::Direct => Some((t!("sidebar-new-message"), SidebarEvent::NewMessage)),
-            CategoryKind::Channels | CategoryKind::Custom => {
+            CategoryKind::Channels | CategoryKind::Custom if self.rights.browse => {
                 Some((t!("sidebar-browse-channels"), SidebarEvent::BrowseChannels))
             }
+            CategoryKind::Channels | CategoryKind::Custom if self.rights.create() => {
+                Some((t!("sidebar-create-channel"), SidebarEvent::CreateChannel))
+            }
+            CategoryKind::Channels | CategoryKind::Custom => None,
         };
         let ghost = |id: gpui_kit::ElementId, label: SharedString, glyph: LucideIcon| {
             sidebar_menu_action(id, label, cx)
