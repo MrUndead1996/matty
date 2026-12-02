@@ -547,20 +547,29 @@ impl Verb {
         })
     }
 
-    /// The predicate after the names, without the actor of an add.
-    fn words(self, many: bool) -> &'static str {
+    /// The predicate after `names`, without the actor of an add. As in
+    /// the web app, an add takes "were" for you or three or more people
+    /// ("You were added", "Ada and Sam added"), a removal "was" for one
+    /// other person.
+    fn words(self, names: &[String]) -> &'static str {
+        let you = matches!(names, [only] if only == "You");
+        let were = you || names.len() > 1;
+        let were_added = you || names.len() > 2;
         match self {
             Self::JoinChannel => "joined the channel",
             Self::JoinChannelAsGuest => "joined the channel as a guest",
             Self::LeaveChannel => "left the channel",
+            Self::AddToChannel if were_added => "were added to the channel by",
             Self::AddToChannel => "added to the channel by",
+            Self::AddGuestToChannel if were_added => "were added to the channel as a guest by",
             Self::AddGuestToChannel => "added to the channel as a guest by",
-            Self::RemoveFromChannel if many => "were removed from the channel",
+            Self::RemoveFromChannel if were => "were removed from the channel",
             Self::RemoveFromChannel => "was removed from the channel",
             Self::JoinTeam => "joined the team",
             Self::LeaveTeam => "left the team",
+            Self::AddToTeam if were_added => "were added to the team by",
             Self::AddToTeam => "added to the team by",
-            Self::RemoveFromTeam if many => "were removed from the team",
+            Self::RemoveFromTeam if were => "were removed from the team",
             Self::RemoveFromTeam => "was removed from the team",
         }
     }
@@ -640,7 +649,7 @@ fn activity_text(entries: &[Activity]) -> String {
     groups
         .iter()
         .map(|(verb, by, names)| {
-            let words = verb.words(names.len() > 1);
+            let words = verb.words(names);
             match by {
                 Some(by) => format!("{} {words} {by}.", name_list(names)),
                 None => format!("{} {words}.", name_list(names)),
@@ -875,6 +884,35 @@ fn image_sizes(post: &ApiPost) -> Vec<(SharedString, u32, u32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn adds_and_removals_read_as_the_web_app_words_them() {
+        let entry = |verb, who: &str, by: Option<&str>| Activity {
+            verb,
+            who: who.to_owned(),
+            by: by.map(str::to_owned),
+        };
+        let add = |who: &[&str]| {
+            activity_text(
+                &who.iter()
+                    .map(|who| entry(Verb::AddToChannel, who, Some("Ada")))
+                    .collect::<Vec<_>>(),
+            )
+        };
+        assert_eq!(add(&["You"]), "You were added to the channel by Ada.");
+        assert_eq!(add(&["Sam"]), "Sam added to the channel by Ada.");
+        assert_eq!(
+            add(&["Sam", "Lena"]),
+            "Sam and Lena added to the channel by Ada."
+        );
+        assert_eq!(
+            add(&["Sam", "Lena", "Zed"]),
+            "Sam, Lena and Zed were added to the channel by Ada."
+        );
+        let removed = |who: &str| activity_text(&[entry(Verb::RemoveFromTeam, who, None)]);
+        assert_eq!(removed("You"), "You were removed from the team.");
+        assert_eq!(removed("Sam"), "Sam was removed from the team.");
+    }
     use crate::sidebar::ChannelKind;
     use matty_api::models::Reaction;
 
@@ -1200,7 +1238,7 @@ mod tests {
             [(
                 ACTIVITY,
                 "Ada, Sam and 3 others joined the channel.\n@zed left the channel.\n\
-                 You added to the channel by Ada.",
+                 You were added to the channel by Ada.",
                 false
             )]
         );

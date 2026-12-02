@@ -7597,9 +7597,10 @@ const BY: &str = " by "; // i18n-ignore
 
 /// The words that end the people at the start of a system line and begin
 /// what happened to them.
-const SYSTEM_VERBS: [&str; 10] = [
+const SYSTEM_VERBS: [&str; 11] = [
     " joined the ",            // i18n-ignore: matched in the server's text
     " left the ",              // i18n-ignore: matched in the server's text
+    " were added to the ",     // i18n-ignore: matched in the server's text
     " added to the ",          // i18n-ignore: matched in the server's text
     " was removed from the ",  // i18n-ignore: matched in the server's text
     " were removed from the ", // i18n-ignore: matched in the server's text
@@ -8711,10 +8712,10 @@ mod tests {
             ]
         );
         assert_eq!(
-            system_spans("You added to the team by Ada Lovelace."),
+            system_spans("You were added to the team by Ada Lovelace."),
             [
                 ("You".to_owned(), true),
-                (" added to the team by ".to_owned(), false),
+                (" were added to the team by ".to_owned(), false),
                 ("Ada Lovelace".to_owned(), true),
                 (".".to_owned(), false),
             ]
