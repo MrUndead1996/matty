@@ -105,6 +105,7 @@ impl Live {
             max_post_size: self.max_post_size,
             move_threads: self.move_threads.clone(),
             content_flagging: self.content_flagging,
+            shared_channel_dms: self.shared_channel_dms,
             flagging: self.flagging.clone(),
             asked_flagging: self.asked_flagging.clone(),
             thread: None,

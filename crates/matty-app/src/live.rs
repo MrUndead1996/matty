@@ -80,6 +80,9 @@ pub struct Live {
     move_threads: Option<matty_api::capabilities::MoveThreads>,
     /// The server has content flagging (licensed); each team turns it on.
     content_flagging: bool,
+    /// Conversations may include people from other servers
+    /// (`EnableSharedChannelsDMs`).
+    shared_channel_dms: bool,
     /// What reporting asks, by team; none where it is off.
     flagging: HashMap<String, Option<Arc<matty_api::models::FlagConfig>>>,
     /// Teams already asked about.
@@ -963,6 +966,7 @@ impl Live {
                 max_post_size: None,
                 move_threads: None,
                 content_flagging: false,
+                shared_channel_dms: false,
                 flagging: HashMap::new(),
                 asked_flagging: Default::default(),
                 thread: None,
@@ -1727,8 +1731,13 @@ impl Live {
             Some(ChannelKind::Public) => true,
             Some(ChannelKind::Private) => false,
             _ => {
+                // The web app keeps the composer shut in a conversation with
+                // someone from another server unless the admin allows it.
+                let remote_conversation =
+                    !self.shared_channel_dms && self.open.as_ref().is_some_and(|row| row.shared);
                 return crate::channel::ChannelRights {
                     move_thread: self.may_move_threads(),
+                    remote_conversation,
                     ..crate::channel::ChannelRights::NONE
                 };
             }
@@ -1784,6 +1793,7 @@ impl Live {
             flag: self.may_flag(),
             group_synced: self.group_synced(),
             guests_only_removable: default,
+            remote_conversation: false,
         }
     }
 
@@ -4465,6 +4475,12 @@ impl Live {
                     update.categories = self.shown_categories();
                 }
                 self.profile_attributes = capabilities.profile_attributes;
+                if self.shared_channel_dms != capabilities.shared_channel_dms {
+                    self.shared_channel_dms = capabilities.shared_channel_dms;
+                    if self.posts.is_some() {
+                        update.channel = self.channel_update();
+                    }
+                }
                 if self.content_flagging != capabilities.content_flagging {
                     self.content_flagging = capabilities.content_flagging;
                     if self.posts.is_some() {
@@ -7126,6 +7142,7 @@ mod tests {
             flag: false,
             group_synced: false,
             guests_only_removable: false,
+            remote_conversation: false,
         };
         assert_eq!(live.details(0).rights, member_rights);
         // The server names the scheme's admin role on the membership.
@@ -7159,6 +7176,7 @@ mod tests {
                 flag: false,
                 group_synced: false,
                 guests_only_removable: false,
+                remote_conversation: false,
             }
         );
         // A moderated channel: its scheme's member role has no

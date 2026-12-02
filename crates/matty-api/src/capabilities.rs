@@ -189,6 +189,9 @@ pub struct ServerCapabilities {
     pub scheduled_posts: bool,
     /// The longest message the server accepts, in characters.
     pub max_post_size: usize,
+    /// Direct and group messages may include people from other servers
+    /// through Shared Channels (`EnableSharedChannelsDMs`).
+    pub shared_channel_dms: bool,
     /// Ask before @all, @channel or @here notifies a big channel
     /// (`EnableConfirmNotificationsToChannel`).
     pub confirm_notifications_to_channel: bool,
@@ -632,6 +635,7 @@ impl ServerCapabilities {
                 .filter(|count| *count > 0)
                 .unwrap_or(DEFAULT_PERSISTENT_COUNT),
             scheduled_posts: licensed && flag(config, "ScheduledPosts"),
+            shared_channel_dms: flag(config, "EnableSharedChannelsDMs"),
             max_post_size: number(config, "MaxPostSize")
                 .and_then(|n| usize::try_from(n).ok())
                 .unwrap_or(DEFAULT_MAX_POST_SIZE),

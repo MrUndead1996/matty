@@ -930,6 +930,10 @@ pub struct ChannelRights {
     /// Town Square: everyone on the team is in it, so only guests can be
     /// removed (the server refuses anyone else).
     pub guests_only_removable: bool,
+    /// A direct or group message with someone from another server, which
+    /// the server doesn't let anyone post in (`EnableSharedChannelsDMs`
+    /// off).
+    pub remote_conversation: bool,
 }
 
 /// What the post menus may offer beyond the user's own posts.
@@ -963,6 +967,7 @@ impl ChannelRights {
         flag: false,
         group_synced: false,
         guests_only_removable: false,
+        remote_conversation: false,
     };
 }
 
@@ -984,6 +989,7 @@ impl Default for ChannelRights {
             flag: false,
             group_synced: false,
             guests_only_removable: false,
+            remote_conversation: false,
         }
     }
 }
@@ -5720,6 +5726,8 @@ impl ChannelView {
             .child(
                 lucide(if channel.archived {
                     LucideIcon::Archive
+                } else if channel.rights.remote_conversation && !channel.deactivated {
+                    LucideIcon::Globe
                 } else if channel.rights.read_only && !channel.deactivated {
                     LucideIcon::Lock
                 } else {
@@ -5736,6 +5744,8 @@ impl ChannelView {
                     .text_color(theme.colors.foreground)
                     .child(if channel.archived {
                         t!("chan-archived-note")
+                    } else if channel.rights.remote_conversation && !channel.deactivated {
+                        t!("chan-remote-conversation-note")
                     } else if channel.rights.read_only && !channel.deactivated {
                         t!("chan-read-only-note")
                     } else {
@@ -7707,7 +7717,11 @@ impl Render for ChannelView {
             })
             .child(div().flex_1().min_h_0().child(body))
             .map(|view| {
-                if channel.archived || channel.deactivated || channel.rights.read_only {
+                if channel.archived
+                    || channel.deactivated
+                    || channel.rights.read_only
+                    || channel.rights.remote_conversation
+                {
                     view.child(Self::archived_note(&channel, cx))
                 } else {
                     view.children(
