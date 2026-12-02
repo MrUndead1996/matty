@@ -1109,12 +1109,23 @@ fn extension(name: &str) -> String {
         .unwrap_or_default()
 }
 
-/// Whether the name ends in an image extension the app can decode.
+/// Whether SVG files show as pictures: the server's `EnableSVGs`, which
+/// admins turn off to keep SVGs from drawing. Off until the server says.
+static SVGS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Sets whether SVG files show as pictures (`EnableSVGs`).
+pub fn allow_svgs(allowed: bool) {
+    SVGS.store(allowed, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether the name ends in an image extension the app can decode and
+/// shows: an SVG only where the server allows them, as the web app.
 pub fn is_image(name: &str) -> bool {
-    matches!(
-        extension(name).as_str(),
-        "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "svg"
-    )
+    match extension(name).as_str() {
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" => true,
+        "svg" => SVGS.load(std::sync::atomic::Ordering::Relaxed),
+        _ => false,
+    }
 }
 
 /// The file kind as users say it: the extension in capitals, or "File".
@@ -1299,6 +1310,10 @@ mod tests {
         assert_eq!(kind("Makefile"), "File");
         assert!(is_image("shot.png"));
         assert!(!is_image("notes.md"));
+        allow_svgs(false);
+        assert!(!is_image("logo.svg"));
+        allow_svgs(true);
+        assert!(is_image("logo.svg"));
         assert_eq!(icon_for("report.xlsx"), LucideIcon::FileSpreadsheet);
         assert_eq!(icon_for("main.rs"), LucideIcon::FileCode);
         assert_eq!(icon_for("thing"), LucideIcon::File);

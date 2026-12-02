@@ -158,6 +158,8 @@ pub struct ServerCapabilities {
     pub custom_emoji: bool,
     /// Link previews are on.
     pub link_previews: bool,
+    /// SVG files show as pictures (`EnableSVGs`); otherwise as files.
+    pub svgs: bool,
     /// Drafts sync through the server.
     pub synced_drafts: bool,
     /// Message priority is on (`PostPriority`).
@@ -579,6 +581,7 @@ impl ServerCapabilities {
             collapsed_threads,
             custom_emoji: flag(config, "EnableCustomEmoji"),
             link_previews: flag(config, "EnableLinkPreviews"),
+            svgs: flag(config, "EnableSVGs"),
             confirm_notifications_to_channel: flag(config, "EnableConfirmNotificationsToChannel"),
             email_notifications: flag(config, "SendEmailNotifications"),
             email_batching: flag(config, "EnableEmailBatching"),
@@ -1064,7 +1067,7 @@ mod tests {
             ServerCapabilities::from_old_format(&config, &license).unwrap()
         };
         type Gate = fn(&ServerCapabilities) -> bool;
-        let cases: [(&str, Gate); 20] = [
+        let cases: [(&str, Gate); 21] = [
             ("EnableBotAccountCreation", |c| c.bot_accounts),
             ("EnableOutgoingWebhooks", |c| c.outgoing_webhooks),
             ("EnableIncomingWebhooks", |c| c.incoming_webhooks),
@@ -1077,6 +1080,7 @@ mod tests {
             ("EnableSaml", |c| c.sso.saml),
             ("EnableCustomEmoji", |c| c.custom_emoji),
             ("EnableLinkPreviews", |c| c.link_previews),
+            ("EnableSVGs", |c| c.svgs),
             ("AllowSyncedDrafts", |c| c.synced_drafts),
             ("PostPriority", |c| c.post_priority),
             ("HasImageProxy", |c| c.image_proxy),

@@ -633,6 +633,7 @@ impl MainWindow {
             pane
         });
         if crate::preview::enabled() {
+            crate::attachments::allow_svgs(true);
             cx.set_global(crate::priority::Features::all());
             cx.set_global(crate::scheduled::Scheduled(crate::preview::scheduled()));
             cx.set_global(crate::preview::avatars());

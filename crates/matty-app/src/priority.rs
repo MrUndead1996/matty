@@ -118,6 +118,8 @@ pub struct Features {
     /// How long a revealed burn-on-read message lasts, in seconds, on a
     /// server that has them.
     pub burn_on_read: Option<u32>,
+    /// SVG files show as pictures (`EnableSVGs`).
+    pub svgs: bool,
 }
 
 impl Global for Features {}
@@ -169,6 +171,7 @@ impl Features {
             dms_within_team: capabilities.dms_within_team,
             password: capabilities.password_rules,
             burn_on_read: capabilities.burn_on_read,
+            svgs: capabilities.svgs,
         }
     }
 
@@ -213,6 +216,7 @@ impl Features {
             dms_within_team: false,
             password: matty_api::PasswordRules::default(),
             burn_on_read: Some(600),
+            svgs: true,
         }
     }
 
@@ -234,6 +238,7 @@ impl Features {
     /// Sets them, redrawing every window when they changed.
     pub fn set(features: Self, cx: &mut App) {
         if Self::read(cx) != features {
+            crate::attachments::allow_svgs(features.svgs);
             cx.set_global(features);
             cx.refresh_windows();
         }
