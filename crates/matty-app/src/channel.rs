@@ -1127,6 +1127,26 @@ pub struct ChannelNotifications {
     pub sound_name: Option<matty_notify::Sound>,
 }
 
+/// How a group message notifies the user, for its intro, as the webapp
+/// words it: the channel's desktop level, or the account's where the
+/// channel keeps the default. A group message notifies for everything
+/// when the account only asks for mentions, so that reads as all.
+fn group_notice(muted: bool, level: NotifyLevel, account: Option<NotifyLevel>) -> SharedString {
+    if muted {
+        return t!("chan-intro-group-muted");
+    }
+    let level = match (level, account.unwrap_or(NotifyLevel::Mentions)) {
+        (NotifyLevel::Default, NotifyLevel::Mentions | NotifyLevel::Default) => NotifyLevel::All,
+        (NotifyLevel::Default, account) => account,
+        (level, _) => level,
+    };
+    match level {
+        NotifyLevel::Mentions => t!("chan-intro-group-mentions"),
+        NotifyLevel::None => t!("chan-intro-group-none"),
+        NotifyLevel::All | NotifyLevel::Default => t!("chan-intro-group-all"),
+    }
+}
+
 /// The handle of the channel every team starts with for chatter, whose
 /// intro Mattermost words differently.
 const OFF_TOPIC: &str = "off-topic";
@@ -3178,7 +3198,15 @@ impl ChannelView {
             (
                 LucideIcon::MessageSquare,
                 if group {
-                    t!("chan-intro-group", name = channel.name.to_string())
+                    let account = cx
+                        .try_global::<crate::channel_settings::NotifyDefaults>()
+                        .map(|defaults| defaults.desktop);
+                    let note = group_notice(channel.muted, channel.notifications.desktop, account);
+                    format!(
+                        "{} {note}",
+                        t!("chan-intro-group", name = channel.name.to_string())
+                    )
+                    .into()
                 } else {
                     t!("chan-intro-direct", name = channel.name.to_string())
                 },
@@ -9636,6 +9664,18 @@ mod tests {
         assert_eq!(channel.first_unread, Some(3));
         assert_eq!(channel.rows()[1], Row::Day("Yesterday".into()));
         assert_eq!(channel.prepend_posts(vec![post("1", "Yesterday")]), 0);
+    }
+
+    #[test]
+    fn a_group_intro_says_how_it_notifies() {
+        use NotifyLevel as L;
+        let note = |muted, level, account| group_notice(muted, level, account).to_string();
+        assert!(note(true, L::All, Some(L::All)).contains("muted"));
+        // The default with mentions-only on the account still means all.
+        assert!(note(false, L::Default, Some(L::Mentions)).contains("everything"));
+        assert!(note(false, L::Default, None).contains("everything"));
+        assert!(note(false, L::Default, Some(L::None)).contains("never"));
+        assert!(note(false, L::Mentions, Some(L::All)).contains("only when mentioned"));
     }
 
     #[test]
