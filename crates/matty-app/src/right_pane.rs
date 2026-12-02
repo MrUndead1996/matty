@@ -2965,9 +2965,11 @@ impl RightPaneView {
                 Vec::new()
             };
         let copy_items = [
-            MenuItem::new("thread.context.copy", t!("pane-copy-text")).on_click(move |_, _, cx| {
-                cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(plain_text(&body)))
-            }),
+            MenuItem::new("thread.context.copy", t!("pane-copy-text"))
+                .shortcut("c")
+                .on_click(move |_, _, cx| {
+                    cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(plain_text(&body)))
+                }),
             MenuItem::new("thread.context.copy-markdown", t!("pane-copy-markdown")).on_click(
                 move |_, _, cx| {
                     cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(
@@ -2996,10 +2998,14 @@ impl RightPaneView {
         if sent {
             let emit = |name: &str, label: SharedString, event: RightPaneEvent| {
                 let view = view.clone();
-                MenuItem::new(
+                let item = MenuItem::new(
                     gpui_kit::ElementId::Name(format!("thread.context.{name}").into()),
                     label,
-                )
+                );
+                match crate::channel::menu_key(name) {
+                    Some(key) => item.shortcut(key),
+                    None => item,
+                }
                 .on_click(move |_, _, cx| {
                     let event = event.clone();
                     view.update(cx, |_, cx| cx.emit(event)).ok();
@@ -3109,13 +3115,13 @@ impl RightPaneView {
         {
             let (edit_view, edit_id) = (view.clone(), post.id.clone());
             items.push(
-                MenuItem::new("thread.context.edit", t!("pane-edit")).on_click(
-                    move |_, window, cx| {
+                MenuItem::new("thread.context.edit", t!("pane-edit"))
+                    .shortcut("e")
+                    .on_click(move |_, window, cx| {
                         edit_view
                             .update(cx, |this, cx| this.start_edit(edit_id.clone(), window, cx))
                             .ok();
-                    },
-                ),
+                    }),
             );
         }
         if sent {
@@ -3125,6 +3131,7 @@ impl RightPaneView {
             let (delete_view, delete_id) = (view.clone(), post.id.clone());
             items.push(
                 MenuItem::new("thread.context.delete", t!("pane-delete"))
+                    .shortcut("delete")
                     .destructive()
                     .on_click(move |_, window, cx| {
                         delete_view

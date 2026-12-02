@@ -210,6 +210,25 @@ pub(crate) fn now_ms() -> i64 {
     jiff::Timestamp::now().as_millisecond()
 }
 
+/// The single key [`ChannelView::selection_key`] gives a message menu item,
+/// shown beside it as the web app's menu does; the open menu runs the item
+/// when it is pressed.
+pub(crate) fn menu_key(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "reply" => "r",
+        "edit" => "e",
+        "delete" => "delete",
+        "forward" => "f",
+        "follow" => "t",
+        "unread" => "u",
+        "save" => "s",
+        "pin" => "p",
+        "copy" => "c",
+        "copy-link" => "l",
+        _ => return None,
+    })
+}
+
 /// [`editable`] under the server's limit, now.
 pub(crate) fn editable_now(post: &Post, cx: &App) -> bool {
     editable(
@@ -4552,10 +4571,14 @@ impl ChannelView {
         let id = post.id.clone();
         let act = |name: &'static str, label: SharedString, run: MenuAction| {
             let view = view.clone();
-            MenuItem::new(
+            let item = MenuItem::new(
                 gpui_kit::ElementId::Name(format!("post.menu.{name}").into()),
                 label,
-            )
+            );
+            match menu_key(name) {
+                Some(key) => item.shortcut(key),
+                None => item,
+            }
             .on_click(move |_, window, cx| {
                 view.update(cx, |this, cx| run(this, window, cx)).ok();
             })
@@ -4771,10 +4794,14 @@ impl ChannelView {
         let id = post.id.clone();
         let act = |name: &'static str, label: SharedString, run: MenuAction| {
             let view = view.clone();
-            MenuItem::new(
+            let item = MenuItem::new(
                 gpui_kit::ElementId::Name(format!("post.context.{name}").into()),
                 label,
-            )
+            );
+            match menu_key(name) {
+                Some(key) => item.shortcut(key),
+                None => item,
+            }
             .on_click(move |_, window, cx| {
                 view.update(cx, |this, cx| run(this, window, cx)).ok();
             })
