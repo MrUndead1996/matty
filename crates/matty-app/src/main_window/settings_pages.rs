@@ -814,11 +814,16 @@ impl MainWindow {
         // server's way (`EnableJoinLeaveMessageByDefault`).
         let join_leave_default = (find(preferences, ADVANCED, "join_leave").is_none())
             .then(|| !crate::priority::Features::read(cx).join_leave_hidden_by_default);
+        let unread_section_default = (find(preferences, SIDEBAR, "show_unread_section").is_none())
+            .then(|| crate::priority::Features::read(cx).unread_section_by_default);
         self.settings.update(cx, |store, cx| {
             store.update(cx, |s| {
                 mirror(preferences, s);
                 if let Some(default) = join_leave_default {
                     s.join_leave = default;
+                }
+                if let Some(default) = unread_section_default {
+                    s.unread_section = default;
                 }
             })
         });

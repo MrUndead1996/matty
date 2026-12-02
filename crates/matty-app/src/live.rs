@@ -110,6 +110,11 @@ pub struct Live {
     /// Whether unread channels gather in an Unreads section (#966), from
     /// the user's `sidebar_settings/show_unread_section`.
     unread_section: bool,
+    /// The account's own Unreads choice, if it made one.
+    unread_section_chosen: Option<bool>,
+    /// The server's default for accounts that never chose
+    /// (`ExperimentalGroupUnreadChannels`).
+    unread_section_default: bool,
     /// The channel opened while unread: it stays in Unreads, read, until
     /// another opens, as in the web app.
     kept_unread: Option<SharedString>,
@@ -964,6 +969,8 @@ impl Live {
                 link_previews: true,
                 dm_limit: DM_LIMIT,
                 unread_section: false,
+                unread_section_chosen: None,
+                unread_section_default: false,
                 kept_unread: None,
                 archived: HashMap::new(),
                 join_leave: true,
@@ -4326,6 +4333,14 @@ impl Live {
                 self.max_post_size = Some(capabilities.max_post_size);
                 self.join_leave_default = capabilities.join_leave_default;
                 self.settle_join_leave(&mut update);
+                self.unread_section_default = capabilities.unread_section_default;
+                let unread_section = self
+                    .unread_section_chosen
+                    .unwrap_or(self.unread_section_default);
+                if unread_section != self.unread_section {
+                    self.unread_section = unread_section;
+                    update.categories = self.shown_categories();
+                }
                 self.profile_attributes = capabilities.profile_attributes;
                 if self.content_flagging != capabilities.content_flagging {
                     self.content_flagging = capabilities.content_flagging;
@@ -4390,11 +4405,13 @@ impl Live {
             ChangeSet::AccountPreferences(preferences) => {
                 update.account_preferences = Some(preferences.clone());
                 let limit = dm_limit(preferences);
-                let unread_section = preferences.iter().any(|p| {
-                    p.category == "sidebar_settings"
-                        && p.name == "show_unread_section"
-                        && p.value == "true"
-                });
+                self.unread_section_chosen = preferences
+                    .iter()
+                    .find(|p| p.category == "sidebar_settings" && p.name == "show_unread_section")
+                    .map(|p| p.value == "true");
+                let unread_section = self
+                    .unread_section_chosen
+                    .unwrap_or(self.unread_section_default);
                 if limit != self.dm_limit || unread_section != self.unread_section {
                     self.dm_limit = limit;
                     self.unread_section = unread_section;

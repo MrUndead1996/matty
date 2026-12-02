@@ -116,6 +116,8 @@ impl Live {
             link_previews: self.link_previews,
             dm_limit: self.dm_limit,
             unread_section: self.unread_section,
+            unread_section_chosen: self.unread_section_chosen,
+            unread_section_default: self.unread_section_default,
             kept_unread: None,
             archived: self.archived.clone(),
             join_leave: self.join_leave,

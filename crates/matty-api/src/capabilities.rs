@@ -165,6 +165,9 @@ pub struct ServerCapabilities {
     /// Join and leave messages show for an account that never chose
     /// (`EnableJoinLeaveMessageByDefault`; on when the server is silent).
     pub join_leave_default: bool,
+    /// Unread channels gather in an Unreads section for an account that
+    /// never chose (`ExperimentalGroupUnreadChannels` is `default_on`).
+    pub unread_section_default: bool,
     /// Drafts sync through the server.
     pub synced_drafts: bool,
     /// Message priority is on (`PostPriority`).
@@ -589,6 +592,8 @@ impl ServerCapabilities {
             svgs: flag(config, "EnableSVGs"),
             custom_groups: flag(config, "EnableCustomGroups"),
             join_leave_default: text(config, "EnableJoinLeaveMessageByDefault") != Some("false"),
+            unread_section_default: text(config, "ExperimentalGroupUnreadChannels")
+                == Some("default_on"),
             confirm_notifications_to_channel: flag(config, "EnableConfirmNotificationsToChannel"),
             email_notifications: flag(config, "SendEmailNotifications"),
             email_batching: flag(config, "EnableEmailBatching"),
@@ -1104,6 +1109,10 @@ mod tests {
             assert!(read(&gate(key, "true")), "{key} on");
             assert!(!read(&gate(key, "false")), "{key} off");
         }
+        assert!(gate("ExperimentalGroupUnreadChannels", "default_on").unread_section_default);
+        assert!(!gate("ExperimentalGroupUnreadChannels", "default_off").unread_section_default);
+        assert!(!gate("EnableJoinLeaveMessageByDefault", "false").join_leave_default);
+        assert!(gate("EnableJoinLeaveMessageByDefault", "true").join_leave_default);
         assert!(
             !gate("CollapsedThreads", "disabled")
                 .collapsed_threads

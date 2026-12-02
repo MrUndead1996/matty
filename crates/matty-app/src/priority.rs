@@ -126,6 +126,9 @@ pub struct Features {
     /// chose (`EnableJoinLeaveMessageByDefault` off). Off until the server
     /// says, so they show by default.
     pub join_leave_hidden_by_default: bool,
+    /// Unread channels gather in an Unreads section for an account that
+    /// never chose (`ExperimentalGroupUnreadChannels` is `default_on`).
+    pub unread_section_by_default: bool,
 }
 
 impl Global for Features {}
@@ -180,6 +183,7 @@ impl Features {
             svgs: capabilities.svgs,
             custom_groups: capabilities.custom_groups,
             join_leave_hidden_by_default: !capabilities.join_leave_default,
+            unread_section_by_default: capabilities.unread_section_default,
         }
     }
 
@@ -227,6 +231,7 @@ impl Features {
             svgs: true,
             custom_groups: true,
             join_leave_hidden_by_default: false,
+            unread_section_by_default: false,
         }
     }
 
