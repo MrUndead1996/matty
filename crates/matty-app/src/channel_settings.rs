@@ -576,6 +576,9 @@ pub struct NotificationsView {
     channel: SharedString,
     muted: bool,
     prefs: ChannelNotifications,
+    /// Mobile follows the desktop choices, as Mattermost's "Use the same
+    /// notification settings as desktop"; on while they already match.
+    mobile_same: bool,
     handle: DialogHandle,
     /// The sound picker, made the first time the dialog opens.
     sounds: Option<(Entity<SelectState>, gpui_kit::Subscription)>,
@@ -595,6 +598,7 @@ impl NotificationsView {
             channel: SharedString::default(),
             muted: false,
             prefs: ChannelNotifications::default(),
+            mobile_same: true,
             handle: DialogHandle::new(false),
             sounds: None,
         }
@@ -615,6 +619,7 @@ impl NotificationsView {
         self.channel = channel;
         self.muted = muted;
         self.prefs = prefs;
+        self.mobile_same = Self::mobile_matches(prefs);
         let sounds = self.sounds(window, cx);
         let name = SharedString::from(self.sound_name(cx).prop());
         sounds.update(cx, |state, cx| state.set_value(Some(name), window, cx));
@@ -662,11 +667,27 @@ impl NotificationsView {
     /// switches stay.
     fn reset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.prefs = Self::reset_prefs(self.prefs);
+        self.mobile_same = true;
         let name = SharedString::from(self.sound_name(cx).prop());
         if let Some((sounds, _)) = &self.sounds {
             sounds.update(cx, |state, cx| state.set_value(Some(name), window, cx));
         }
         cx.notify();
+    }
+
+    fn mobile_matches(prefs: ChannelNotifications) -> bool {
+        prefs.mobile == prefs.desktop && prefs.mobile_threads == prefs.desktop_threads
+    }
+
+    /// What Save stores: with the same-as-desktop switch on, mobile takes
+    /// the desktop choices.
+    fn saved_prefs(&self) -> ChannelNotifications {
+        let mut prefs = self.prefs;
+        if self.mobile_same {
+            prefs.mobile = prefs.desktop;
+            prefs.mobile_threads = prefs.desktop_threads;
+        }
+        prefs
     }
 
     fn reset_prefs(prefs: ChannelNotifications) -> ChannelNotifications {
@@ -686,7 +707,7 @@ impl NotificationsView {
         self.handle.close(window, cx);
         cx.emit(NotificationsEvent::Save {
             muted: self.muted,
-            notifications: self.prefs,
+            notifications: self.saved_prefs(),
         });
     }
 
@@ -795,6 +816,7 @@ impl Render for NotificationsView {
             .copied()
             .unwrap_or_default();
         let muted = self.muted;
+        let saved = self.saved_prefs();
         // Sounds go with desktop notifications, so not where none show.
         let desktop = if prefs.desktop == NotifyLevel::Default {
             defaults.desktop
@@ -900,15 +922,26 @@ impl Render for NotificationsView {
                                 }),
                         )
                     })
-                    .child(self.level_group(
-                        "channel.notifications.mobile",
-                        t!("channel-notifications-mobile"),
-                        prefs.mobile,
-                        |prefs, level| prefs.mobile = level,
+                    .child(self.switch_row(
+                        "channel.notifications.mobile-same",
+                        t!("channel-notifications-mobile-same"),
+                        t!("channel-notifications-mobile-same-detail"),
+                        self.mobile_same,
+                        muted,
+                        |this, next| this.mobile_same = next,
                         cx,
                     ))
+                    .when(!self.mobile_same, |this| {
+                        this.child(self.level_group(
+                            "channel.notifications.mobile",
+                            t!("channel-notifications-mobile"),
+                            prefs.mobile,
+                            |prefs, level| prefs.mobile = level,
+                            cx,
+                        ))
+                    })
                     .when(
-                        defaults.asks_threads(prefs.mobile, defaults.mobile),
+                        !self.mobile_same && defaults.asks_threads(prefs.mobile, defaults.mobile),
                         |this| {
                             this.child(self.switch_row(
                                 "channel.notifications.mobile-threads",
@@ -955,7 +988,7 @@ impl Render for NotificationsView {
                     .justify_end()
                     .gap(theme.space(2.))
                     .pt(theme.space(1.))
-                    .when(!muted && Self::reset_prefs(prefs) != prefs, |row| {
+                    .when(!muted && Self::reset_prefs(saved) != saved, |row| {
                         row.child(
                             Button::new("channel.notifications.reset")
                                 .variant(ButtonVariant::Ghost)
@@ -1004,6 +1037,21 @@ mod tests {
         assert!(!defaults.asks_threads(NotifyLevel::None, defaults.desktop));
         let off = NotifyDefaults::of(&props, false);
         assert!(!off.asks_threads(NotifyLevel::Mentions, off.desktop));
+    }
+
+    #[test]
+    fn mobile_can_follow_desktop() {
+        let mut view = super::NotificationsView::new();
+        view.prefs.desktop = NotifyLevel::All;
+        view.prefs.desktop_threads = Some(true);
+        view.prefs.mobile = NotifyLevel::None;
+        view.mobile_same = true;
+        let saved = view.saved_prefs();
+        assert_eq!(saved.mobile, NotifyLevel::All);
+        assert_eq!(saved.mobile_threads, Some(true));
+        view.mobile_same = false;
+        assert_eq!(view.saved_prefs().mobile, NotifyLevel::None);
+        assert!(super::NotificationsView::mobile_matches(saved));
     }
 
     #[test]
