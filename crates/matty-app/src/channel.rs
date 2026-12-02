@@ -3670,7 +3670,11 @@ impl ChannelView {
     pub fn choose_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if crate::preview::enabled() {
             self.tray.extend(crate::preview::uploads());
-            self.tray.admit(vec![crate::preview::oversize_upload()]);
+            self.tray.admit(
+                std::iter::once(crate::preview::oversize_upload())
+                    .chain(crate::preview::empty_upload())
+                    .collect(),
+            );
             cx.notify();
             return;
         }

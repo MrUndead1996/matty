@@ -380,6 +380,8 @@ impl UploadTray {
     pub fn admit(&mut self, files: Vec<Upload>) -> Vec<Upload> {
         let mut too_big: Vec<&Upload> = Vec::new();
         let mut too_many: Vec<&Upload> = Vec::new();
+        // Empty files still go, as in the webapp, with a word about them.
+        let mut empty: Vec<&Upload> = Vec::new();
         let mut accepted = Vec::new();
         for file in &files {
             if file.size > self.max_file_size {
@@ -387,6 +389,9 @@ impl UploadTray {
             } else if self.uploads.len() >= MAX_FILE_COUNT {
                 too_many.push(file);
             } else {
+                if file.size == 0 {
+                    empty.push(file);
+                }
                 self.seq += 1;
                 let mut upload = file.clone();
                 upload.id = format!("{}-{}", self.prefix, self.seq).into();
@@ -424,11 +429,13 @@ impl UploadTray {
                 max = MAX_FILE_COUNT
             )),
         };
-        self.notice = match (size, count) {
-            (None, None) => None,
-            (Some(one), None) | (None, Some(one)) => Some(one),
-            (Some(size), Some(count)) => Some(format!("{size} {count}").into()),
+        let empty = match empty.as_slice() {
+            [] => None,
+            [file] => Some(t!("attachments-empty-one", name = file.name.to_string())),
+            files => Some(t!("attachments-empty-many", count = files.len())),
         };
+        let notes: Vec<SharedString> = [size, count, empty].into_iter().flatten().collect();
+        self.notice = (!notes.is_empty()).then(|| notes.join(" ").into());
         accepted
     }
 
@@ -1441,6 +1448,22 @@ mod tests {
         let files = (0..count).map(|i| file(&format!("f{i}.txt"), 10)).collect();
         assert_eq!(tray.admit(files).len(), count);
         tray
+    }
+
+    #[test]
+    fn an_empty_file_goes_with_a_word_about_it() {
+        let mut tray = UploadTray::new("upload");
+        let accepted = tray.admit(vec![file("blank.txt", 0), file("a.txt", 5)]);
+        assert_eq!(accepted.len(), 2);
+        assert_eq!(
+            tray.notice().map(|n| n.as_ref()),
+            Some("blank.txt is empty. It was added anyway.")
+        );
+        tray.admit(vec![file("b.txt", 0), file("c.txt", 0)]);
+        assert_eq!(
+            tray.notice().map(|n| n.as_ref()),
+            Some("2 of the files are empty. They were added anyway.")
+        );
     }
 
     #[test]

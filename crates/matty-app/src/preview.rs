@@ -1722,6 +1722,19 @@ pub fn oversize_upload() -> Upload {
     }
 }
 
+/// `MATTY_PREVIEW=empty-file`: an empty file comes along with Attach, so
+/// the tray says it was added anyway.
+pub fn empty_upload() -> Option<Upload> {
+    (std::env::var("MATTY_PREVIEW").as_deref() == Ok("empty-file")).then(|| Upload {
+        id: "u-blank".into(),
+        name: "todo.txt".into(),
+        size: 0,
+        source: UploadSource::Path("todo.txt".into()),
+        status: AttachmentStatus::Uploading(0.),
+        queued: false,
+    })
+}
+
 /// The preview user's notification preferences, with two keywords.
 /// A link preview for a draft's link: GitHub links have one, others none.
 pub fn link_card(url: &str) -> Option<crate::embeds::LinkCard> {
