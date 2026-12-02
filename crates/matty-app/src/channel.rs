@@ -5156,7 +5156,12 @@ impl ChannelView {
             .update(cx, |menu, cx| menu.set_items(items, cx));
     }
 
-    fn edit_channel(&mut self, field: ChannelField, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn edit_channel(
+        &mut self,
+        field: ChannelField,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(model) = self.model.as_ref() else {
             return;
         };

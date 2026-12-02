@@ -4104,6 +4104,9 @@ impl MainWindow {
             RightPaneEvent::AddMembers => self
                 .channel
                 .update(cx, |view, cx| view.open_add_members(window, cx)),
+            RightPaneEvent::EditChannel(field) => self
+                .channel
+                .update(cx, |view, cx| view.edit_channel(*field, window, cx)),
             RightPaneEvent::RemoveMember { user_id } => {
                 if let Some((profiles, admins)) = self
                     .live

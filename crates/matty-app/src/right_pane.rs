@@ -21,6 +21,7 @@ use crate::channel::{
     ChannelModel, Post, PostKind, PostStatus, delete_popup, edit_composer, plain_text,
     waiting_items, waiting_to_send,
 };
+use crate::channel_settings::ChannelField;
 use crate::post_row::{self, PostHost, RowParts, post_message};
 use crate::profile::{ProfileActions, UserProfile, profile_card, profile_pane};
 use crate::settings::{ClockFormat, SettingsChanged, SettingsStore};
@@ -565,6 +566,9 @@ pub enum RightPaneEvent {
     OpenChannelNotifications,
     /// "Add members" in the channel info (#208).
     AddMembers,
+    /// "Add a channel purpose" or "Add a channel header" in the channel
+    /// info, where it has none.
+    EditChannel(crate::channel_settings::ChannelField),
     /// The user clicked a link or an entity chip in a message (#103).
     /// A slash command in the reply composer needs the server or the
     /// window (#210).
@@ -4795,6 +4799,27 @@ impl RightPaneView {
                         .child(text),
                 )
         };
+        // As Mattermost's channel info offers, to people who may set them;
+        // anyone in a group message may set its header.
+        let may_edit = !channel.archived
+            && match channel.kind {
+                ChannelKind::Public | ChannelKind::Private => channel.rights.edit,
+                ChannelKind::Group { .. } => true,
+                ChannelKind::Direct { .. } => false,
+            };
+        let add_text = |id: &'static str, field: ChannelField, cx: &mut Context<Self>| {
+            Button::new(id)
+                .variant(ButtonVariant::Link)
+                .size(ButtonSize::Sm)
+                .px_0()
+                .label(match field {
+                    ChannelField::Purpose => t!("pane-add-purpose"),
+                    _ => t!("pane-add-header"),
+                })
+                .on_click(
+                    cx.listener(move |_, _, _, cx| cx.emit(RightPaneEvent::EditChannel(field))),
+                )
+        };
         let channel_id = channel.id.clone();
         let (favorite_id, mute_id) = (channel_id.clone(), channel_id.clone());
         let (favorite, is_muted) = (channel.favorite, channel.muted);
@@ -4870,6 +4895,16 @@ impl RightPaneView {
                     .text_color(theme.colors.foreground)
                     .child(text)
             }))
+            .when(
+                may_edit && kind_icon.is_some() && channel.purpose.is_none(),
+                |about| {
+                    about.child(div().flex().child(add_text(
+                        "info.add-purpose",
+                        ChannelField::Purpose,
+                        cx,
+                    )))
+                },
+            )
             .children(channel.header.clone().map(|text| {
                 // Rendered, as Mattermost shows it, not its Markdown source.
                 let link_view = cx.weak_entity();
@@ -4889,6 +4924,13 @@ impl RightPaneView {
                     ),
                 )
             }))
+            .when(may_edit && channel.header.is_none(), |about| {
+                about.child(div().flex().child(add_text(
+                    "info.add-header",
+                    ChannelField::Header,
+                    cx,
+                )))
+            })
             // As in Mattermost, for people who script against the API or
             // report a problem.
             .child(

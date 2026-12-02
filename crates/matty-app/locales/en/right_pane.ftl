@@ -136,6 +136,8 @@ pane-files-count = { $count ->
    *[other] { $count } files
 }
 pane-channel-id = ID: { $id }
+pane-add-purpose = Add a channel purpose
+pane-add-header = Add a channel header
 pane-leave = Leave
 pane-notifications = Notifications
 pane-leave-channel = Leave channel
