@@ -148,6 +148,37 @@ impl MainWindow {
         self.drop_draft(draft, window, cx);
     }
 
+    /// The Drafts view's Schedule: the draft becomes a scheduled message
+    /// for `at`, then goes away.
+    pub(super) fn schedule_draft(
+        &mut self,
+        draft: &Draft,
+        at: i64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let key = match &draft.thread_root {
+            Some(root) => DraftKey::thread(draft.channel_id.clone(), root.clone()),
+            None => DraftKey::channel(draft.channel_id.clone()),
+        };
+        let files: Vec<SharedString> = DraftBook::get(cx, &key)
+            .map(|kept| {
+                kept.uploads
+                    .iter()
+                    .map(|upload| upload.id.clone())
+                    .collect()
+            })
+            .unwrap_or_default();
+        self.schedule_message(
+            draft.channel_id.to_string(),
+            key.root_id.to_string(),
+            (&draft.body, &files, at),
+            None,
+            cx,
+        );
+        self.drop_draft(draft, window, cx);
+    }
+
     /// The sidebar's pencils and Drafts count, and the Drafts view's list,
     /// from the book.
     pub(super) fn refresh_drafts(&mut self, cx: &mut Context<Self>) {

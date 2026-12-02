@@ -17,6 +17,7 @@ drafts-thread-to = Thread to: { $channel }
 drafts-delete = Delete
 drafts-open = Open
 drafts-send = Send
+drafts-schedule = Schedule
 drafts-empty = No drafts
 drafts-empty-hint = Anything you type and leave unsent waits here.
 drafts-cancel = Cancel

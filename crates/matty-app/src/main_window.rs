@@ -880,6 +880,9 @@ impl MainWindow {
                     }
                     DraftsEvent::Delete(draft) => this.drop_draft(draft, window, cx),
                     DraftsEvent::Send(draft) => this.send_draft(draft, window, cx),
+                    DraftsEvent::Schedule { draft, at } => {
+                        this.schedule_draft(draft, *at, window, cx)
+                    }
                 }
             },
         )
