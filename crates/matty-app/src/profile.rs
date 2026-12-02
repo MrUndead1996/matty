@@ -78,12 +78,17 @@ pub enum AuthorTag {
     Guest,
     /// On the server's out-of-office reply.
     AutoReply,
+    /// From another server, through a shared channel: a mark, not a chip,
+    /// as in Mattermost.
+    Remote,
 }
 
 impl AuthorTag {
     pub fn of(user: &matty_api::models::User) -> Option<Self> {
         if user.is_bot {
             Some(Self::Bot)
+        } else if !user.remote_id.is_empty() {
+            Some(Self::Remote)
         } else if user
             .roles
             .split_whitespace()
@@ -100,13 +105,29 @@ impl AuthorTag {
             Self::Bot => t!("author-tag-bot"),
             Self::Guest => t!("author-tag-guest"),
             Self::AutoReply => t!("author-tag-auto-reply"),
+            Self::Remote => t!("author-tag-remote"),
         }
     }
 }
 
 /// The small BOT or GUEST tag after a name.
-pub fn author_tag(tag: AuthorTag, cx: &App) -> impl IntoElement + use<> {
-    tag_chip(tag.label(), cx)
+pub fn author_tag(tag: AuthorTag, cx: &App) -> gpui_kit::AnyElement {
+    if tag == AuthorTag::Remote {
+        use crate::ui::tooltip::AnchoredTooltip as _;
+        let theme = UiTheme::read(cx);
+        return div()
+            .id("author.remote")
+            .flex_shrink_0()
+            .flex()
+            .child(
+                lucide(LucideIcon::Blend)
+                    .size(scaled(theme, metrics::ICON_SMALL))
+                    .text_color(theme.colors.muted_foreground),
+            )
+            .anchored_tooltip(move |_, cx| crate::ui::tooltip::text_tooltip(tag.label(), cx))
+            .into_any_element();
+    }
+    tag_chip(tag.label(), cx).into_any_element()
 }
 
 fn tag_chip(label: SharedString, cx: &App) -> gpui_kit::Div {
@@ -794,7 +815,7 @@ mod tests {
     use std::collections::HashMap;
 
     #[test]
-    fn bots_and_guests_are_tagged() {
+    fn bots_guests_and_remote_people_are_tagged() {
         let user = |is_bot: bool, roles: &str| matty_api::models::User {
             is_bot,
             roles: roles.into(),
@@ -812,6 +833,11 @@ mod tests {
             AuthorTag::of(&user(false, "system_user system_admin")),
             None
         );
+        let remote = matty_api::models::User {
+            remote_id: "other-server".into(),
+            ..user(false, "system_user")
+        };
+        assert_eq!(AuthorTag::of(&remote), Some(AuthorTag::Remote));
     }
 
     #[test]

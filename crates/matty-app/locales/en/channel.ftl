@@ -125,6 +125,8 @@ chan-start-of-default = Welcome to { $name }. Post messages here that you want e
 author-tag-bot = BOT
 author-tag-guest = GUEST
 author-tag-auto-reply = AUTOMATIC REPLY
+# Beside a person from another server (Shared Channels), in its tooltip.
+author-tag-remote = From trusted organizations
 chan-intro-set-header = Set a header
 chan-created-public-by = Public channel created by { $name } on { $date }.
 chan-created-private-by = Private channel created by { $name } on { $date }.

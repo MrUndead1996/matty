@@ -49,6 +49,10 @@ pub struct User {
     /// few they set. Some endpoints send `null`.
     #[serde(deserialize_with = "null_as_default")]
     pub props: std::collections::HashMap<String, String>,
+    /// The server a shared channel brought this person from (Shared
+    /// Channels); empty for a local account.
+    #[serde(deserialize_with = "null_as_default")]
+    pub remote_id: String,
 }
 
 impl User {
