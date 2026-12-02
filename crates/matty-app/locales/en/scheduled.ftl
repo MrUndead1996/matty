@@ -8,6 +8,8 @@ schedule-preset-monday = Monday at { $time }
 schedule-preset-next-monday = Next Monday at { $time }
 # Heads the last custom time picked, offered again while it is ahead.
 schedule-recent = Recently used custom time
+# Under Tomorrow in a direct message: that time where the other person is.
+schedule-teammate-time = { $time } { $user }’s time
 schedule-custom-time = Custom time…
 # $day is today, tomorrow or other; $date is set for other.
 schedule-when = { $day ->

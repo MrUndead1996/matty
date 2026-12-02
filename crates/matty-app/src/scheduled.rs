@@ -117,6 +117,15 @@ pub fn presets(now: &Zoned, clock: ClockFormat) -> Vec<Preset> {
     presets
 }
 
+/// The clock time `at_ms` reads in the IANA `zone`.
+fn time_in(zone: &str, at_ms: i64, clock: ClockFormat) -> Option<String> {
+    let zone = jiff::tz::TimeZone::get(zone).ok()?;
+    let at = jiff::Timestamp::from_millisecond(at_ms)
+        .ok()?
+        .to_zoned(zone);
+    Some(clock.format(at.hour() as u16 * 60 + at.minute() as u16))
+}
+
 /// A scheduled time's parts for the strings that show it: `today`,
 /// `tomorrow` or `other` (with the date), and the time of day.
 fn when(at_ms: i64, now: &Zoned, clock: ClockFormat) -> Option<(&'static str, String, String)> {
@@ -159,8 +168,11 @@ fn send_label(at_ms: i64, now: &Zoned, clock: ClockFormat) -> SharedString {
 
 /// What the composer's send menu offers: the presets, then "Custom time".
 /// `pick` gets a preset's time, or `None` for the custom dialog.
+/// `teammate` is a direct message's other person: Tomorrow's 9:00 also
+/// reads as the time where they are, as the web app shows it.
 pub fn menu_items(
     pick: impl Fn(Option<i64>, &mut Window, &mut App) + Clone + 'static,
+    teammate: Option<&crate::profile::UserProfile>,
     cx: &App,
 ) -> Vec<MenuItem> {
     let now = crate::clock::now();
@@ -173,15 +185,27 @@ pub fn menu_items(
             *at > now.timestamp().as_millisecond() && presets.iter().all(|preset| preset.at != *at)
         });
     let mut items = vec![MenuItem::label("schedule.heading", t!("schedule-message"))];
+    let teammate = teammate.filter(|person| !person.own && person.tag.is_none());
     for preset in presets {
         let (pick, at) = (pick.clone(), preset.at);
-        items.push(
-            MenuItem::new(
-                gpui_kit::ElementId::Name(format!("schedule.{}", preset.id).into()),
-                preset.label,
-            )
-            .on_click(move |_, window, cx| pick(Some(at), window, cx)),
+        let theirs = teammate
+            .filter(|_| preset.id == "tomorrow")
+            .and_then(|person| {
+                let time = time_in(person.time_zone.as_deref()?, at, clock)?;
+                Some(t!(
+                    "schedule-teammate-time",
+                    time = time,
+                    user = person.display_name.to_string()
+                ))
+            });
+        let mut item = MenuItem::new(
+            gpui_kit::ElementId::Name(format!("schedule.{}", preset.id).into()),
+            preset.label,
         );
+        if let Some(theirs) = theirs {
+            item = item.description(theirs);
+        }
+        items.push(item.on_click(move |_, window, cx| pick(Some(at), window, cx)));
     }
     if let Some(at) = recent {
         let pick = pick.clone();
@@ -782,6 +806,18 @@ mod tests {
             .map(|preset| preset.label)
             .collect();
         assert_eq!(labels, ["Tomorrow at 09:00", "Next Monday at 09:00"]);
+    }
+
+    #[test]
+    fn a_time_reads_in_the_teammates_zone() {
+        let at = zoned("2026-11-05T09:00:00+00:00[UTC]")
+            .timestamp()
+            .as_millisecond();
+        assert_eq!(
+            time_in("Asia/Kolkata", at, ClockFormat::TwentyFourHour).as_deref(),
+            Some("14:30")
+        );
+        assert_eq!(time_in("Not/AZone", at, ClockFormat::TwentyFourHour), None);
     }
 
     #[test]

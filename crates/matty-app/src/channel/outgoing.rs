@@ -223,6 +223,7 @@ impl ChannelView {
     /// "Schedule message" beside Send: the presets and "Custom time…".
     pub(super) fn schedule_button(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let view = cx.entity().downgrade();
+        let teammate = self.model.as_ref().and_then(|model| model.person.clone());
         crate::scheduled::composer_button(
             "composer.schedule",
             self.can_send() && self.draft_len > 0,
@@ -238,6 +239,7 @@ impl ChannelView {
                         })
                         .ok();
                     },
+                    teammate.as_deref(),
                     cx,
                 );
                 view.update(cx, |this, cx| this.open_menu(items, at, window, cx))

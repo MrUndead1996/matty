@@ -66,6 +66,7 @@ impl RightPaneView {
                         })
                         .ok();
                     },
+                    None,
                     cx,
                 );
                 view.update(cx, |this, cx| this.open_menu(items, at, window, cx))
