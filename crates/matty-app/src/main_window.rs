@@ -6175,6 +6175,12 @@ impl Render for MainWindow {
                     this.edit_profile(window, cx)
                 }),
             )
+            .on_action(
+                cx.listener(|this, _: &crate::profile::SetStatus, window, cx| {
+                    this.account
+                        .update(cx, |account, cx| account.open_status(window, cx))
+                }),
+            )
             .on_action(cx.listener(|this, _: &crate::chrome::PeekSidebar, _, cx| {
                 this.peek_hover(PeekPart::Toggle, true, cx)
             }))

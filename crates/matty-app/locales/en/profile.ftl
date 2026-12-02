@@ -13,6 +13,8 @@ profile-email-send = Email { $email }
 profile-message = Message
 profile-mention = Mention
 profile-message-yourself = Send yourself a message
+# On your own card when you have no custom status.
+profile-set-status = Set a status
 # The profile card's accessible name.
 profile-card-label = { $name }'s profile
 profile-view = View profile

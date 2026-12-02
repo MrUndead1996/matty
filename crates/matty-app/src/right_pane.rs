@@ -5367,6 +5367,7 @@ impl RightPaneView {
             let (add_view, add_profile, close_add) =
                 (mention_view.clone(), card_profile.clone(), cx.entity());
             let own = card_profile.own;
+            let close_status = cx.entity();
             profile_card(
                 &username,
                 &card_profile,
@@ -5399,6 +5400,12 @@ impl RightPaneView {
                             close_add.update(cx, |state, cx| state.dismiss(window, cx));
                             let event = RightPaneEvent::AddToChannel(add_profile.clone());
                             add_view.update(cx, |_, cx| cx.emit(event)).ok();
+                        })
+                    }),
+                    on_set_status: own.then(|| -> crate::profile::ProfileAction {
+                        Box::new(move |window, cx| {
+                            close_status.update(cx, |state, cx| state.dismiss(window, cx));
+                            window.dispatch_action(Box::new(crate::profile::SetStatus), cx);
                         })
                     }),
                 },

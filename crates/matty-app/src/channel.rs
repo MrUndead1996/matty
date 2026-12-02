@@ -6129,8 +6129,13 @@ impl ChannelView {
         )
         .trigger(trigger)
         .content(move |_, cx| {
-            let (message_view, mention_view, view_view, add_view) =
-                (view.clone(), view.clone(), view.clone(), view.clone());
+            let (message_view, mention_view, view_view, add_view, status_view) = (
+                view.clone(),
+                view.clone(),
+                view.clone(),
+                view.clone(),
+                view.clone(),
+            );
             let (message_profile, mention_profile, view_profile, add_profile) = (
                 profile.clone(),
                 profile.clone(),
@@ -6186,6 +6191,12 @@ impl ChannelView {
                             })
                             .ok();
                     })),
+                    on_set_status: own.then(|| -> crate::profile::ProfileAction {
+                        Box::new(move |window, cx| {
+                            status_view.update(cx, |this, cx| close(this, cx)).ok();
+                            window.dispatch_action(Box::new(crate::profile::SetStatus), cx);
+                        })
+                    }),
                     on_add_to_channel: (!own).then(|| -> crate::profile::ProfileAction {
                         Box::new(move |_, cx| {
                             let event = ChannelEvent::AddToChannel(add_profile.clone());

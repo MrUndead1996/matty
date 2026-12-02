@@ -267,6 +267,9 @@ pub struct ProfileActions {
     /// "Add to channel", which picks one of the team's channels for the
     /// person to join (#212); `None` for the user's own card.
     pub on_add_to_channel: Option<ProfileAction>,
+    /// "Set a status" on the user's own card while they have none, which
+    /// callers do by closing the card and dispatching [`SetStatus`].
+    pub on_set_status: Option<ProfileAction>,
 }
 
 gpui_kit::actions!(
@@ -274,6 +277,8 @@ gpui_kit::actions!(
     [
         /// Open "Edit profile", from the user's own profile card.
         EditProfile,
+        /// Open the custom status dialog, from the user's own profile card.
+        SetStatus,
     ]
 );
 
@@ -392,7 +397,7 @@ fn identity(
 }
 
 /// Presence (with the custom status) and local time, one per line.
-fn details(profile: &UserProfile, cx: &App) -> gpui_kit::Div {
+fn details(profile: &UserProfile, on_set_status: Option<ProfileAction>, cx: &App) -> gpui_kit::Div {
     let theme = UiTheme::read(cx).clone();
     let dot = presence_color(profile, &theme, &Palette::read(cx));
     let detail = |glyph: gpui_kit::AnyElement, text: String| {
@@ -481,6 +486,43 @@ fn details(profile: &UserProfile, cx: &App) -> gpui_kit::Div {
                         })),
                 )
         }))
+        .when_some(
+            on_set_status.filter(|_| profile.own && profile.status.is_none()),
+            |details, on_set_status| {
+                // As the webapp's own card, which offers a status when none is set.
+                details.child(
+                    div()
+                        .id("profile.set-status")
+                        .role(gpui_kit::Role::Button)
+                        .aria_label(t!("profile-set-status"))
+                        .cursor_pointer()
+                        .on_click(move |_, window, cx| on_set_status(window, cx))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(theme.space(2.))
+                                .child(
+                                    div()
+                                        .w(scaled(&theme, metrics::ICON_SMALL))
+                                        .flex()
+                                        .justify_center()
+                                        .child(
+                                            lucide(LucideIcon::FaceSlightlySmilingPlus)
+                                                .size(scaled(&theme, metrics::ICON_SMALL))
+                                                .text_color(theme.colors.muted_foreground),
+                                        ),
+                                )
+                                .child(
+                                    div()
+                                        .type_style(style::UI, &theme)
+                                        .text_color(theme.colors.primary)
+                                        .child(t!("profile-set-status")),
+                                ),
+                        ),
+                )
+            },
+        )
         .children(profile.email.clone().map(|email| {
             let address = email.clone();
             div()
@@ -625,6 +667,7 @@ pub fn profile_card(
         on_mention,
         on_view,
         on_add_to_channel,
+        on_set_status,
     } = actions;
     popover_popup(
         gpui_kit::ElementId::Name(format!("profile.{id}").into()),
@@ -643,7 +686,7 @@ pub fn profile_card(
         true,
         cx,
     ))
-    .child(details(profile, cx))
+    .child(details(profile, on_set_status, cx))
     .child(buttons(id, profile.own, on_message, on_mention, cx))
     .when(on_view.is_some() || on_add_to_channel.is_some(), |card| {
         card.child(
@@ -713,7 +756,13 @@ pub fn profile_pane(
         .children(
             on_add_to_channel.map(|on_add| div().flex().child(add_to_channel(&id, on_add, cx))),
         )
-        .child(details(profile, cx))
+        .child(details(
+            profile,
+            Some(Box::new(|window, cx| {
+                window.dispatch_action(Box::new(SetStatus), cx)
+            })),
+            cx,
+        ))
         .child(
             div()
                 .flex()
