@@ -5906,8 +5906,8 @@ fn cached_listing(conn: &Db, listing: crate::Listing) -> Result<ChangeSet, Store
 
 /// A message search answered from the cache: every word (as the start of
 /// a word) and "quoted phrase" must be in the post, `-word`
-/// must not be, and `from:` and `in:` narrow it to a person or a channel.
-/// Dates are left to the server.
+/// must not be, `from:` and `in:` narrow it to a person or a channel, and
+/// `-from:` and `-in:` leave one out. Dates are left to the server.
 fn cached_search(
     conn: &Db,
     team_id: Option<&str>,
@@ -5918,6 +5918,8 @@ fn cached_search(
     let mut without = Vec::new();
     let mut from = None;
     let mut channel = None;
+    let mut not_from = Vec::new();
+    let mut not_in = Vec::new();
     let mut rest = terms.as_str();
     while let Some(start) = rest.find(|c: char| !c.is_whitespace()) {
         rest = &rest[start..];
@@ -5935,6 +5937,17 @@ fn cached_search(
         let token = token.to_lowercase();
         if quoted {
             words.push(token);
+        } else if let Some(name) = token.strip_prefix("-from:") {
+            if let Some(user) = sidebar::user_by_username(conn, name.trim_start_matches('@'))? {
+                not_from.push(user.id);
+            }
+        } else if let Some(name) = token.strip_prefix("-in:") {
+            if let Some(team_id) = team_id
+                && let Some(found) =
+                    sidebar::channel_by_name(conn, team_id, name.trim_start_matches('~'))?
+            {
+                not_in.push(found.id);
+            }
         } else if let Some(name) = token.strip_prefix("from:") {
             from = Some(
                 sidebar::user_by_username(conn, name.trim_start_matches('@'))?
@@ -5981,6 +5994,8 @@ fn cached_search(
             let text = post.message.to_lowercase();
             from.as_ref().is_none_or(|id| post.user_id == *id)
                 && channel.as_ref().is_none_or(|id| post.channel_id == *id)
+                && !not_from.contains(&post.user_id)
+                && !not_in.contains(&post.channel_id)
                 && words.iter().all(|word| holds(&text, word))
                 && !without.iter().any(|word| holds(&text, word))
         })?

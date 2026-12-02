@@ -355,7 +355,7 @@ async fn the_demo_browses_channels_and_people_from_its_snapshot() {
 }
 
 /// Without a server, search answers from the cache: words match the start
-/// of a word, and `from:` and `-word` narrow the results.
+/// of a word, and `from:`, `-from:` and `-word` narrow the results.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_demo_searches_its_snapshot() {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../matty-web/demo/demo.sqlite");
@@ -365,6 +365,7 @@ async fn the_demo_searches_its_snapshot() {
     for (terms, want) in [
         ("screenshot", 22),
         ("screenshot from:aiko", 6),
+        ("screenshot -from:aiko", 16),
         ("screenshot -store", 4),
         ("\"final store screenshots\"", 2),
         ("on:2026-01-01", 0),

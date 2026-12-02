@@ -321,6 +321,12 @@ fn suggestions(query: &str, hints: &SearchHints) -> Vec<Suggestion> {
     {
         return date_suggestions(prefix, typed, today);
     }
+    // `-from:` and `-in:` leave a person or a channel out, and suggest the
+    // same names.
+    let (minus, word) = match word.strip_prefix('-') {
+        Some(rest) => ("-", rest),
+        None => ("", word),
+    };
     let (prefix, typed, options): (_, _, Vec<_>) = if let Some(typed) = word.strip_prefix("from:") {
         (
             "from:",
@@ -357,7 +363,7 @@ fn suggestions(query: &str, hints: &SearchHints) -> Vec<Suggestion> {
         .filter(|(handle, _, _)| handle.as_ref() != typed)
         .take(SUGGESTIONS)
         .map(|(handle, shown, user_id)| Suggestion {
-            insert: format!("{prefix}{handle}").into(),
+            insert: format!("{minus}{prefix}{handle}").into(),
             label: shown.clone(),
             detail: if prefix == "from:" {
                 format!("@{handle}").into()
@@ -376,6 +382,7 @@ fn typed_author(query: &str) -> Option<&str> {
         return None;
     }
     let word = query.rsplit(char::is_whitespace).next()?;
+    let word = word.strip_prefix('-').unwrap_or(word);
     Some(word.strip_prefix("from:")?.trim_start_matches('@'))
 }
 
@@ -5769,6 +5776,11 @@ mod tests {
         assert_eq!(typed_author("deploy from:@ad"), Some("ad"));
         assert_eq!(typed_author("from:ada "), None);
         assert_eq!(typed_author("in:ra"), None);
+        // Leaving someone or a channel out suggests the same names.
+        assert_eq!(inserts("deploy -from:al"), ["-from:alan"]);
+        assert_eq!(inserts("-in:ran"), ["-in:random"]);
+        assert!(inserts("-in:random").is_empty());
+        assert_eq!(typed_author("-from:@ad"), Some("ad"));
     }
 
     #[test]
