@@ -1571,6 +1571,8 @@ pub enum ChannelEvent {
     /// The user pressed an interactive message's button or picked from its
     /// menu (#211).
     PostAction(crate::interactive::ActionChoice),
+    /// Take the link preview off the user's own post.
+    RemoveLinkPreview(SharedString),
     /// A slash command needs the server or the window (#210).
     Slash(crate::slash::Request),
     /// The user acknowledged a post that asked for it, or took it back
@@ -2031,6 +2033,13 @@ impl PostHost for ChannelView {
 
     fn acknowledge_post(&mut self, post: SharedString, acknowledged: bool, cx: &mut Context<Self>) {
         self.acknowledge(post, acknowledged, cx);
+    }
+
+    fn remove_link_preview(&mut self, post: SharedString, cx: &mut Context<Self>) {
+        let key = "remove link preview"; // i18n-ignore: an offline key
+        if !self.refused_offline(key, cx) {
+            cx.emit(ChannelEvent::RemoveLinkPreview(post));
+        }
     }
 
     fn run_post_action(

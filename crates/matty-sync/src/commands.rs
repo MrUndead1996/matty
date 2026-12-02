@@ -47,6 +47,9 @@ pub(crate) enum Write {
     Delete {
         post_id: String,
     },
+    RemoveLinkPreview {
+        post_id: String,
+    },
     View {
         channel_id: String,
         prev_channel_id: String,
@@ -360,6 +363,7 @@ impl Write {
         match self {
             Self::Edit { .. } => "edit",
             Self::Delete { .. } => "delete",
+            Self::RemoveLinkPreview { .. } => "remove link preview",
             Self::View { .. } => "view",
             Self::Unread { .. } | Self::UnreadChannel { .. } => "mark unread",
             Self::React { add: true, .. } => "add reaction",
@@ -521,6 +525,7 @@ impl Write {
             | Self::Reminder { post_id, .. }
             | Self::PostAction { post_id, .. }
             | Self::Delete { post_id }
+            | Self::RemoveLinkPreview { post_id }
             | Self::Unread { post_id, .. } => post_id.clone(),
             Self::React { reaction, .. } => reaction.post_id.clone(),
             Self::View { channel_id, .. }
@@ -786,6 +791,22 @@ pub(crate) async fn run(
             Write::Delete { post_id } => {
                 client.delete_post(&post_id).await?;
                 Some(Loaded::Deleted { post_id })
+            }
+            Write::RemoveLinkPreview { post_id } => {
+                // The patch replaces every prop, so it starts from the
+                // server's, as the webapp's does.
+                let mut props = client.get_post(&post_id).await?.props;
+                props.insert(
+                    "remove_link_preview".to_owned(),
+                    serde_json::Value::String("true".to_owned()),
+                );
+                let patch = PostPatch {
+                    props: Some(props.into_iter().collect()),
+                    ..PostPatch::default()
+                };
+                Some(Loaded::Edited(Box::new(
+                    client.patch_post(&post_id, &patch).await?,
+                )))
             }
             Write::View {
                 channel_id,

@@ -428,6 +428,8 @@ pub(crate) fn image_name(url: &str) -> SharedString {
 
 /// Collapses or expands a post's previews; gets the new collapsed state.
 pub type ToggleHandler = Rc<dyn Fn(bool, &mut Window, &mut App)>;
+/// Takes the link preview off the user's own post.
+pub type RemoveHandler = Rc<dyn Fn(&mut Window, &mut App)>;
 
 /// Opens a linked image in the lightbox; gets the image's URL.
 pub type ImageHandler = Rc<dyn Fn(SharedString, &mut Window, &mut App)>;
@@ -503,6 +505,7 @@ pub fn post_embeds(
     on_toggle: ToggleHandler,
     on_image: ImageHandler,
     on_jump: OnJump,
+    on_remove: Option<RemoveHandler>,
     (menus, on_action): Interactive<'_>,
     cx: &App,
 ) -> impl IntoElement + use<> {
@@ -530,6 +533,12 @@ pub fn post_embeds(
                         card = card.image_placeholder(waiting);
                     } else if let Some((source, width, height)) = shown(link.image.as_ref()) {
                         card = card.image(source, width, height);
+                    }
+                    if let Some(remove) = on_remove.clone() {
+                        card = card.on_remove(move |_, window, cx| {
+                            cx.stop_propagation();
+                            remove(window, cx)
+                        });
                     }
                     if opens(&link.url) {
                         let url = link.url.clone();
@@ -1048,6 +1057,7 @@ mod tests {
                 Rc::new(move |collapsed, _, _| toggled.set(Some(collapsed))),
                 Rc::new(move |url, _, _| opened.borrow_mut().push(url)),
                 Rc::new(|_, _, _, _| {}),
+                None,
                 (&crate::interactive::Menus::default(), Rc::new(|_, _, _| {})),
                 cx,
             ))

@@ -763,6 +763,7 @@ mod tests {
                     Rc::new(|_, _, _| {}),
                     Rc::new(|_, _, _| {}),
                     Rc::new(|_, _, _, _| {}),
+                    None,
                     (
                         &self.menus,
                         Rc::new(move |choice, _, _| chosen.borrow_mut().push(choice)),

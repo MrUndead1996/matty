@@ -607,6 +607,8 @@ pub enum RightPaneEvent {
     /// A button pressed or a menu option picked on an attachment in the
     /// thread (#211); sync runs it as it does from the channel.
     PostAction(crate::interactive::ActionChoice),
+    /// Take the link preview off the user's own post.
+    RemoveLinkPreview(SharedString),
     /// The user dismissed an ephemeral reply; the pane already dropped it.
     DismissEphemeral(SharedString),
 }
@@ -948,6 +950,13 @@ impl PostHost for RightPaneView {
 
     fn acknowledge_post(&mut self, post: SharedString, acknowledged: bool, cx: &mut Context<Self>) {
         cx.emit(RightPaneEvent::Acknowledge { post, acknowledged });
+    }
+
+    fn remove_link_preview(&mut self, post: SharedString, cx: &mut Context<Self>) {
+        let key = "remove link preview"; // i18n-ignore: an offline key
+        if !self.refused_offline(key, cx) {
+            cx.emit(RightPaneEvent::RemoveLinkPreview(post));
+        }
     }
 
     fn run_post_action(

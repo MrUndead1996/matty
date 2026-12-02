@@ -7,6 +7,7 @@ offline-notice = { $refused } Try again when you're back online.
 offline-add-reaction = Couldn't add the reaction.
 offline-remove-reaction = Couldn't remove the reaction.
 offline-edit = Couldn't save your edit.
+offline-remove-link-preview = Couldn't remove the link preview.
 offline-delete = Couldn't delete the message.
 offline-save-message = Couldn't save the message.
 offline-unsave-message = Couldn't remove the message from Saved.

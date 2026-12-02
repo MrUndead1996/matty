@@ -1380,6 +1380,13 @@ impl MainWindow {
                     this.open_permalink(channel.clone(), post.clone(), window, cx);
                 }
                 ChannelEvent::Slash(request) => this.slash(request, window, cx),
+                ChannelEvent::RemoveLinkPreview(post) => {
+                    if let Some(live) = &this.live {
+                        live.send(matty_sync::Command::RemoveLinkPreview {
+                            post_id: post.to_string(),
+                        });
+                    }
+                }
                 ChannelEvent::PostAction(choice) => {
                     if let Some(live) = &mut this.live {
                         let update = live.run_post_action(choice);
@@ -4303,6 +4310,13 @@ impl MainWindow {
                 }
             }
             RightPaneEvent::Slash(request) => self.slash(request, window, cx),
+            RightPaneEvent::RemoveLinkPreview(post) => {
+                if let Some(live) = &self.live {
+                    live.send(matty_sync::Command::RemoveLinkPreview {
+                        post_id: post.to_string(),
+                    });
+                }
+            }
             RightPaneEvent::PostAction(choice) => {
                 if let Some(live) = &mut self.live {
                     let update = live.run_post_action(choice);

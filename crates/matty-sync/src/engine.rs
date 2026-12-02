@@ -433,6 +433,12 @@ pub enum Command {
         /// them alone. Ignored for a post still in the outbox.
         file_ids: Option<Vec<String>>,
     },
+    /// Takes the link preview off the user's own sent post, as the
+    /// webapp's Remove link preview: the post's `remove_link_preview` prop.
+    RemoveLinkPreview {
+        /// The post.
+        post_id: String,
+    },
     /// Deletes a sent post. A post waiting in the outbox is discarded, and
     /// one on its way is refused like [`Command::EditPost`].
     DeletePost {
@@ -1414,6 +1420,10 @@ impl std::fmt::Debug for Command {
                 .debug_struct("EditPost")
                 .field("post_id", post_id)
                 .finish_non_exhaustive(),
+            Self::RemoveLinkPreview { post_id } => f
+                .debug_struct("RemoveLinkPreview")
+                .field("post_id", post_id)
+                .finish(),
             Self::DeletePost { post_id } => f
                 .debug_struct("DeletePost")
                 .field("post_id", post_id)
@@ -2489,6 +2499,9 @@ impl Engine {
                             file_ids,
                         }),
                     }
+                }
+                Message::Command(Command::RemoveLinkPreview { post_id }) => {
+                    writes.push(Write::RemoveLinkPreview { post_id });
                 }
                 Message::Command(Command::DeletePost { post_id }) => {
                     match queue::get(&tx, &post_id)? {

@@ -120,6 +120,8 @@ pub(crate) trait PostHost: Sized + 'static {
     fn run_post_action(&mut self, choice: ActionChoice, cx: &mut Context<Self>);
     /// Shows a quoted post in its channel.
     fn jump_to_post(&mut self, channel: SharedString, post: SharedString, cx: &mut Context<Self>);
+    /// Takes the link preview off the user's own post `post`.
+    fn remove_link_preview(&mut self, post: SharedString, cx: &mut Context<Self>);
     /// Collapses or expands a post's link previews.
     fn collapse_post_previews(
         &mut self,
@@ -601,6 +603,14 @@ fn embeds<H: PostHost>(
     let (image_view, image_post) = (view.clone(), post.clone());
     let jump_view = view.clone();
     let action_view = view.clone();
+    let remove = (post.mine && post.status == crate::channel::PostStatus::Sent).then(|| {
+        let (remove_view, remove_id) = (view.clone(), id.clone());
+        Rc::new(move |_: &mut Window, cx: &mut App| {
+            with(&remove_view, cx, |this, cx| {
+                this.remove_link_preview(remove_id.clone(), cx)
+            })
+        }) as crate::embeds::RemoveHandler
+    });
     crate::embeds::post_embeds(
         &id,
         &post.embeds,
@@ -621,6 +631,7 @@ fn embeds<H: PostHost>(
                 this.jump_to_post(channel, post, cx)
             })
         }),
+        remove,
         (
             menus,
             Rc::new(move |choice, _, cx| {

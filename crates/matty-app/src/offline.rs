@@ -21,6 +21,7 @@ pub fn refusal(action: &str) -> Option<SharedString> {
         "remove reaction" => t!("offline-remove-reaction"),
         "edit" => t!("offline-edit"),
         "delete" => t!("offline-delete"),
+        "remove link preview" => t!("offline-remove-link-preview"),
         "save message" => t!("offline-save-message"),
         "unsave message" => t!("offline-unsave-message"),
         "pin message" => t!("offline-pin-message"),
