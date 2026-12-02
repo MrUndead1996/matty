@@ -429,3 +429,56 @@ async fn joining_and_leaving_teams_use_the_expected_requests() {
     );
     client.remove_team_member("t2", "me1").await.unwrap();
 }
+
+#[tokio::test]
+async fn authorized_apps_list_and_deauthorize_at_the_server_root() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api/v4/users/me1/oauth/apps/authorized"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!([{"id": "app1", "name": "Standup Helper"}])),
+        )
+        .expect(1)
+        .mount(&server)
+        .await;
+    // The web app posts here, outside API v4.
+    Mock::given(method("POST"))
+        .and(path("/oauth/deauthorize"))
+        .and(body_json(json!({"client_id": "app1"})))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"status": "OK"})))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let client = Client::new(server.uri()).unwrap().with_token("t");
+    let apps = client.authorized_oauth_apps("me1").await.unwrap();
+    assert_eq!(apps[0].name, "Standup Helper");
+    client.deauthorize_oauth_app("app1").await.unwrap();
+}
+
+#[tokio::test]
+async fn group_synced_lists_ask_for_the_groups_people_only() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api/v4/users"))
+        .and(query_param("not_in_team", "t1"))
+        .and(query_param("group_constrained", "true"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/v4/users"))
+        .and(query_param("not_in_channel", "c1"))
+        .and(query_param("group_constrained", "true"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let client = Client::new(server.uri()).unwrap().with_token("t");
+    client.users_not_in_team("t1", true, 0, 100).await.unwrap();
+    client
+        .users_not_in_channel("t1", "c1", true, 0, 100)
+        .await
+        .unwrap();
+}

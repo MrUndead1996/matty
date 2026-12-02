@@ -337,6 +337,8 @@ pub struct Update {
     pub remote_image: Option<String>,
     /// The user's signed-in sessions, for Security (#964).
     pub sessions: Option<std::sync::Arc<[matty_api::models::Session]>>,
+    /// The OAuth 2.0 apps the user authorized, for Security (#958).
+    pub authorized_apps: Option<std::sync::Arc<[matty_api::models::OAuthApp]>>,
     /// The server's custom terms of service the user must accept before
     /// going on, with the server's name; `Some(None)` once they have.
     pub terms: Option<
@@ -3878,6 +3880,7 @@ impl Live {
                 update.offline_refused = Some(action);
             }
             ChangeSet::Sessions(sessions) => update.sessions = Some(sessions.clone()),
+            ChangeSet::AuthorizedApps(apps) => update.authorized_apps = Some(apps.clone()),
             ChangeSet::Terms(terms) => {
                 update.terms = Some(terms.clone().map(|terms| (terms, self.site_name.clone())));
             }

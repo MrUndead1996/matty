@@ -1018,6 +1018,16 @@ pub enum Command {
         /// The session.
         session_id: String,
     },
+    /// The OAuth 2.0 apps the user let act for them (#958);
+    /// [`ChangeSet::AuthorizedApps`](crate::ChangeSet::AuthorizedApps)
+    /// answers.
+    AuthorizedApps,
+    /// Takes back the user's permission for an OAuth 2.0 app; the apps
+    /// come back in [`ChangeSet::AuthorizedApps`](crate::ChangeSet::AuthorizedApps).
+    DeauthorizeApp {
+        /// The app's client ID.
+        client_id: String,
+    },
     /// Changes the user's password (#964);
     /// [`ChangeSet::PasswordChanged`](crate::ChangeSet::PasswordChanged)
     /// answers, or a failure.
@@ -1827,6 +1837,11 @@ impl std::fmt::Debug for Command {
             Self::RevokeSession { session_id } => f
                 .debug_struct("RevokeSession")
                 .field("session_id", session_id)
+                .finish(),
+            Self::AuthorizedApps => f.write_str("AuthorizedApps"),
+            Self::DeauthorizeApp { client_id } => f
+                .debug_struct("DeauthorizeApp")
+                .field("client_id", client_id)
                 .finish(),
             Self::ChangePassword { .. } => f.write_str("ChangePassword"),
             Self::DeactivateAccount => f.write_str("DeactivateAccount"),
@@ -3241,6 +3256,10 @@ impl Engine {
                 }
                 Message::Command(Command::RevokeSession { session_id }) => {
                     writes.push(Write::RevokeSession { session_id });
+                }
+                Message::Command(Command::AuthorizedApps) => writes.push(Write::AuthorizedApps),
+                Message::Command(Command::DeauthorizeApp { client_id }) => {
+                    writes.push(Write::DeauthorizeApp { client_id });
                 }
                 Message::Command(Command::ChangePassword { current, new }) => {
                     writes.push(Write::Password(commands::PasswordChange { current, new }));
@@ -5164,6 +5183,11 @@ impl Engine {
             }
             Loaded::Sessions(sessions) => {
                 dirty.direct.push(ChangeSet::Sessions(Arc::from(sessions)));
+            }
+            Loaded::AuthorizedApps(apps) => {
+                dirty
+                    .direct
+                    .push(ChangeSet::AuthorizedApps(Arc::from(apps)));
             }
             Loaded::Terms(terms) => dirty.direct.push(ChangeSet::Terms(terms.map(Arc::new))),
             Loaded::PasswordChanged => dirty.direct.push(ChangeSet::PasswordChanged),

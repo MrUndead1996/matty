@@ -277,6 +277,8 @@ pub(crate) enum Loaded {
     TeamSettings(Box<matty_api::models::Team>),
     /// The user's signed-in sessions.
     Sessions(Vec<matty_api::models::Session>),
+    /// The OAuth 2.0 apps the user authorized.
+    AuthorizedApps(Vec<matty_api::models::OAuthApp>),
     /// The terms the user must accept first, or `None` once they have.
     Terms(Option<matty_api::models::TermsOfService>),
     /// The user's password changed.

@@ -438,6 +438,9 @@ pub enum ChangeSet {
     /// The user's signed-in sessions, most recently active first: the
     /// answer to [`Command::Sessions`](crate::Command::Sessions).
     Sessions(Arc<[matty_api::models::Session]>),
+    /// The OAuth 2.0 apps the user let act for them: the answer to
+    /// [`Command::AuthorizedApps`](crate::Command::AuthorizedApps).
+    AuthorizedApps(Arc<[matty_api::models::OAuthApp]>),
     /// The server's custom terms of service, which the user must accept
     /// before going on, or `None` once they have: the answer to
     /// [`Command::CheckTerms`](crate::Command::CheckTerms) and

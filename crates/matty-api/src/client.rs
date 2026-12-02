@@ -557,6 +557,28 @@ impl Client {
         serde_json::from_slice(&bytes).map_err(|e| ApiError::Decode(e.to_string()))
     }
 
+    /// Sends JSON to a path at the server's root, outside API v4 (such as
+    /// `oauth/deauthorize`), with the session API calls get, and decodes
+    /// the JSON answer.
+    pub(crate) async fn root_json<B: Serialize + ?Sized, T: DeserializeOwned>(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<&B>,
+    ) -> Result<T, ApiError> {
+        let body = body
+            .map(serde_json::to_vec)
+            .transpose()
+            .map_err(|e| ApiError::Decode(e.to_string()))?;
+        let url = self
+            .base
+            .join(path.trim_start_matches('/'))
+            .map_err(|e| ApiError::InvalidUrl(e.to_string()))?;
+        let response = self.send_to(method, url, &[], body, &[]).await?;
+        let bytes = response.bytes().await.map_err(ApiError::from_transport)?;
+        serde_json::from_slice(&bytes).map_err(|e| ApiError::Decode(e.to_string()))
+    }
+
     async fn send_to(
         &self,
         method: Method,

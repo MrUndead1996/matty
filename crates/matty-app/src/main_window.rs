@@ -798,6 +798,11 @@ impl MainWindow {
                             token_id: token_id.clone(),
                         }
                     }
+                    crate::security::SecurityEvent::Deauthorize { client_id } => {
+                        matty_sync::Command::DeauthorizeApp {
+                            client_id: client_id.clone(),
+                        }
+                    }
                     crate::security::SecurityEvent::SetMfa { activate, code } => {
                         matty_sync::Command::SetMfa {
                             activate: *activate,
@@ -2940,6 +2945,9 @@ impl MainWindow {
         if let Some(sessions) = update.sessions.take() {
             self.security
                 .update(cx, |view, cx| view.set_sessions(sessions, cx));
+        }
+        if let Some(apps) = update.authorized_apps.take() {
+            self.security.update(cx, |view, cx| view.set_apps(apps, cx));
         }
         if let Some((id, channel, remover)) = update.removed_from.take() {
             // As in the web app, the channel you were in closes.
@@ -5918,6 +5926,7 @@ impl MainWindow {
             (service, user.last_password_update)
         });
         let features = crate::priority::Features::read(cx);
+        let oauth = features.oauth_apps;
         let mfa = features.mfa.then(|| {
             (
                 me.is_some_and(|user| user.mfa_active),
@@ -5934,9 +5943,13 @@ impl MainWindow {
         self.security.update(cx, |view, cx| {
             view.open(password, mfa, tokens, window, cx);
             view.set_account(&sign_in, password_updated, cx);
+            view.set_oauth(oauth, cx);
         });
         if let Some(live) = &self.live {
             live.send(matty_sync::Command::Sessions);
+            if oauth {
+                live.send(matty_sync::Command::AuthorizedApps);
+            }
             if tokens {
                 live.send(matty_sync::Command::AccessTokens);
             }

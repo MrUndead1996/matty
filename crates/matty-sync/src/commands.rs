@@ -297,6 +297,10 @@ pub(crate) enum Write {
     RevokeSession {
         session_id: String,
     },
+    AuthorizedApps,
+    DeauthorizeApp {
+        client_id: String,
+    },
     Password(PasswordChange),
     Deactivate,
     MfaSecret,
@@ -480,6 +484,8 @@ impl Write {
             Self::CheckTerms { .. } => "load the terms of service",
             Self::AnswerTerms { .. } => "answer the terms of service",
             Self::RevokeSession { .. } => "sign out a session",
+            Self::AuthorizedApps => "list your authorized apps",
+            Self::DeauthorizeApp { .. } => "deauthorize an app",
             Self::Password(_) => "change your password",
             Self::Deactivate => "deactivate your account",
             Self::MfaSecret => "set up multi-factor authentication",
@@ -587,6 +593,7 @@ impl Write {
             | Self::UserProp { .. }
             | Self::Picture(_)
             | Self::Sessions
+            | Self::AuthorizedApps
             | Self::CheckTerms { .. }
             | Self::AnswerTerms { .. }
             | Self::Password(_)
@@ -610,6 +617,7 @@ impl Write {
                 token_id.clone()
             }
             Self::RevokeSession { session_id } => session_id.clone(),
+            Self::DeauthorizeApp { client_id } => client_id.clone(),
             Self::AddEmoji { name, .. } => name.clone(),
             Self::DeleteEmoji { emoji_id } => emoji_id.clone(),
             Self::OpenDirect { user_ids } => user_ids.join(","),
@@ -1664,6 +1672,15 @@ pub(crate) async fn run(
             Write::RevokeSession { session_id } => {
                 client.revoke_session(&user_id, &session_id).await?;
                 Some(Loaded::Sessions(sessions(&client, &user_id).await?))
+            }
+            Write::AuthorizedApps => Some(Loaded::AuthorizedApps(
+                client.authorized_oauth_apps(&user_id).await?,
+            )),
+            Write::DeauthorizeApp { client_id } => {
+                client.deauthorize_oauth_app(&client_id).await?;
+                Some(Loaded::AuthorizedApps(
+                    client.authorized_oauth_apps(&user_id).await?,
+                ))
             }
             Write::Password(change) => {
                 client

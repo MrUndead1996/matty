@@ -307,6 +307,31 @@ impl Client {
         .map(|_| ())
     }
 
+    /// `GET users/{user_id}/oauth/apps/authorized`: the OAuth 2.0 apps the
+    /// user let act for them.
+    pub async fn authorized_oauth_apps(
+        &self,
+        user_id: &str,
+    ) -> Result<Vec<crate::models::OAuthApp>, ApiError> {
+        let apps: Option<Vec<_>> = self
+            .get(&format!("users/{user_id}/oauth/apps/authorized"))
+            .await?;
+        Ok(apps.unwrap_or_default())
+    }
+
+    /// `POST /oauth/deauthorize` (at the server's root, not API v4): takes
+    /// back the user's permission for an OAuth 2.0 app, which also ends
+    /// its access tokens.
+    pub async fn deauthorize_oauth_app(&self, client_id: &str) -> Result<(), ApiError> {
+        self.root_json::<_, Value>(
+            Method::POST,
+            "oauth/deauthorize",
+            Some(&serde_json::json!({ "client_id": client_id })),
+        )
+        .await
+        .map(|_| ())
+    }
+
     /// `POST users/{user_id}/sessions/revoke`.
     pub async fn revoke_session(&self, user_id: &str, session_id: &str) -> Result<(), ApiError> {
         self.post::<_, Value>(

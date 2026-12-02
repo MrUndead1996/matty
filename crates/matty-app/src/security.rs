@@ -10,7 +10,10 @@ use gpui_kit::{
     IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
     Styled as _, Subscription, Window, div, prelude::FluentBuilder as _,
 };
-use matty_api::{AccessToken, MfaSecret, models::Session};
+use matty_api::{
+    AccessToken, MfaSecret,
+    models::{OAuthApp, Session},
+};
 
 use crate::t;
 use crate::ui::{
@@ -49,6 +52,10 @@ pub enum SecurityEvent {
     },
     /// Deactivate the user's own account, once they confirmed.
     Deactivate,
+    /// Take back an OAuth 2.0 app's permission to act for the user.
+    Deauthorize {
+        client_id: String,
+    },
 }
 
 /// Where Deactivate account stands.
@@ -109,6 +116,9 @@ pub struct SecurityView {
     sign_in: String,
     /// When the password last changed, in milliseconds; 0 when unknown.
     password_updated: i64,
+    /// `None` when the server is no OAuth 2.0 provider; `Some(None)` until
+    /// it lists the apps the user authorized.
+    apps: Option<Option<Arc<[OAuthApp]>>>,
     /// How the last change went: `Ok`, or the server's reason.
     result: Option<Result<(), SharedString>>,
     /// `None` until the server answers.
@@ -234,6 +244,7 @@ impl SecurityView {
             password: true,
             sign_in: String::new(),
             password_updated: 0,
+            apps: None,
             result: None,
             sessions: None,
             mfa: None,
@@ -256,6 +267,20 @@ impl SecurityView {
         self.sign_in = sign_in.to_owned();
         self.password_updated = password_updated;
         cx.notify();
+    }
+
+    /// Offers Authorized apps, which come in [`Self::set_apps`], when the
+    /// server lets apps sign people in with their account (#958).
+    pub fn set_oauth(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        self.apps = enabled.then_some(None);
+        cx.notify();
+    }
+
+    pub fn set_apps(&mut self, apps: Arc<[OAuthApp]>, cx: &mut Context<Self>) {
+        if self.apps.is_some() {
+            self.apps = Some(Some(apps));
+            cx.notify();
+        }
     }
 
     /// Opens the dialog; `password` says whether the account has a
@@ -1118,6 +1143,89 @@ impl SecurityView {
             )
     }
 
+    fn apps_section(
+        &self,
+        apps: Option<&Arc<[OAuthApp]>>,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let theme = UiTheme::read(cx).clone();
+        let note = |text: SharedString| {
+            div()
+                .text_size(theme.text(13.))
+                .text_color(theme.colors.muted_foreground)
+                .child(text)
+                .into_any_element()
+        };
+        let rows: Vec<_> = match apps {
+            None => vec![note(t!("security-loading"))],
+            Some(apps) if apps.is_empty() => vec![note(t!("security-apps-none"))],
+            Some(apps) => apps
+                .iter()
+                .enumerate()
+                .map(|(index, app)| {
+                    let client_id = app.id.clone();
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(theme.space(3.))
+                        .py(theme.space(2.))
+                        .when(index > 0, |row| {
+                            row.border_t_1().border_color(theme.colors.border)
+                        })
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .flex()
+                                .flex_col()
+                                .child(
+                                    div()
+                                        .text_size(theme.text(14.))
+                                        .truncate()
+                                        .child(app.name.clone()),
+                                )
+                                .when(!app.description.is_empty(), |text| {
+                                    text.child(
+                                        div()
+                                            .text_size(theme.text(12.))
+                                            .text_color(theme.colors.muted_foreground)
+                                            .truncate()
+                                            .child(app.description.clone()),
+                                    )
+                                }),
+                        )
+                        .child(
+                            Button::new(gpui_kit::ElementId::Name(
+                                format!("security.deauthorize.{}", app.id).into(),
+                            ))
+                            .variant(ButtonVariant::Outline)
+                            .size(ButtonSize::Sm)
+                            .label(t!("security-app-deauthorize"))
+                            .aria_label(t!(
+                                "security-app-deauthorize-name",
+                                name = app.name.clone()
+                            ))
+                            .on_click(cx.listener(
+                                move |_, _, _, cx| {
+                                    cx.emit(SecurityEvent::Deauthorize {
+                                        client_id: client_id.clone(),
+                                    });
+                                },
+                            )),
+                        )
+                        .into_any_element()
+                })
+                .collect(),
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap(theme.space(1.))
+            .child(section_heading(t!("security-apps"), &theme))
+            .child(note(t!("security-apps-hint")))
+            .children(rows)
+    }
+
     fn sessions_section(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let theme = UiTheme::read(cx).clone();
         let now = crate::clock::now();
@@ -1254,6 +1362,11 @@ impl Render for SecurityView {
             .as_ref()
             .filter(|_| full)
             .map(|tokens| self.tokens_section(tokens, cx));
+        let apps = self
+            .apps
+            .clone()
+            .filter(|_| full)
+            .map(|apps| self.apps_section(apps.as_ref(), cx));
         let sessions = full.then(|| self.sessions_section(cx));
         let deactivate = (full && crate::priority::Features::read(cx).deactivation)
             .then(|| self.deactivate_section(cx));
@@ -1274,6 +1387,7 @@ impl Render for SecurityView {
                     .children(password)
                     .children(mfa)
                     .children(tokens)
+                    .children(apps)
                     .children(sessions)
                     .children(deactivate),
             )
