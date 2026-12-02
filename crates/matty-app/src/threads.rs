@@ -296,6 +296,39 @@ impl ThreadsView {
         })
     }
 
+    /// Under the last thread once none are left to load: where older
+    /// conversations are, as the web app's Threads list ends.
+    fn end_row(&self, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+        if self.model.more || self.unread_only {
+            return None;
+        }
+        let theme = UiTheme::read(cx).clone();
+        let search = "Search"; // i18n-ignore: the action's name
+        let hint = match crate::actions::shortcut_for(search) {
+            Some(keys) => t!("threads-end-hint", keys = keys.to_string()),
+            None => t!("threads-end-search"),
+        };
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap(theme.space(1.))
+                .px(theme.space(3.))
+                .py(theme.space(4.))
+                .text_size(theme.text(12.))
+                .text_color(theme.colors.muted_foreground)
+                .debug_selector(|| "threads.end".into())
+                .child(
+                    div()
+                        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                        .child(t!("threads-end")),
+                )
+                .child(hint)
+                .into_any_element(),
+        )
+    }
+
     fn mark_all_read(&mut self, cx: &mut Context<Self>) {
         for row in &mut self.model.threads {
             row.summary.mark_read();
@@ -857,6 +890,7 @@ impl Render for ThreadsView {
                     .gap(theme.space(0.5))
                     .children(rows.iter().map(|row| self.row(row, cx)))
                     .children(self.more_row(cx))
+                    .children(self.end_row(cx))
                     .into_any_element()
             });
         div()
@@ -955,6 +989,7 @@ mod tests {
         }
         assert_eq!(*events.borrow(), 1, "asked once");
         assert!(cx.debug_bounds("threads.more").is_some());
+        assert!(cx.debug_bounds("threads.end").is_none(), "more are coming");
 
         cx.update(|_, cx| view.update(cx, |view, cx| view.set_model(model(true, true), cx)));
         draw(&mut cx);
@@ -968,6 +1003,7 @@ mod tests {
         draw(&mut cx);
         assert_eq!(*events.borrow(), 2, "every thread is listed");
         assert!(cx.debug_bounds("threads.more").is_none());
+        assert!(cx.debug_bounds("threads.end").is_some(), "the end says so");
     }
 
     /// #124: a row counts its unread replies, not all of them, and shows

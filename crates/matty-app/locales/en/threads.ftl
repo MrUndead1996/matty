@@ -45,6 +45,9 @@ threads-catch-up-hint = { $count ->
    *[other] You have { $count } threads with unread replies.
 }
 threads-show-unread = Show unread threads
+threads-end = That's the end of the list
+threads-end-hint = Looking for older conversations? Search with { $keys }.
+threads-end-search = Looking for older conversations? Try searching.
 # When a thread's newest reply came, as the list says it.
 threads-ago-now = now
 threads-ago-minutes = { $count ->
