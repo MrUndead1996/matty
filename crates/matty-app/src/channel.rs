@@ -409,6 +409,22 @@ pub(crate) fn post_editor(
                 cx,
             )
         }))
+        // An edit notifies nobody, so a mention in it says so, as
+        // Mattermost's edit box does.
+        .children(has_mention(&composer.read(cx).value(cx)).then(|| {
+            div()
+                .flex()
+                .items_center()
+                .gap(theme.space(1.5))
+                .type_style(style::META, &theme)
+                .text_color(theme.colors.muted_foreground)
+                .child(
+                    lucide(LucideIcon::Info)
+                        .size(theme.text(14.))
+                        .text_color(theme.colors.muted_foreground),
+                )
+                .child(t!("chan-edit-mention-note"))
+        }))
         .child(
             div()
                 .flex()
@@ -439,6 +455,23 @@ pub(crate) fn post_editor(
                         }),
                 ),
         )
+}
+
+/// Whether `text` @mentions someone: an `@` at a word's start, followed by
+/// a name.
+fn has_mention(text: &str) -> bool {
+    let mut previous = None;
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '@'
+            && previous.is_none_or(|p: char| !p.is_alphanumeric() && p != '@')
+            && chars.peek().is_some_and(|next| next.is_alphanumeric())
+        {
+            return true;
+        }
+        previous = Some(c);
+    }
+    false
 }
 
 /// "Delete this message?", or "Discard this message?" for one the server
@@ -7578,6 +7611,16 @@ fn system_icon(lines: &[&str]) -> LucideIcon {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_mention_starts_a_word() {
+        assert!(has_mention("thanks @ada"));
+        assert!(has_mention("@ada.lovelace look"));
+        assert!(has_mention("(@sam)"));
+        assert!(!has_mention("mail ada@example.com"));
+        assert!(!has_mention("an @ alone"));
+        assert!(!has_mention("no mention"));
+    }
 
     /// A header with paragraphs shows its first line in the bar, as
     /// Mattermost does; the rest is in the hover card.

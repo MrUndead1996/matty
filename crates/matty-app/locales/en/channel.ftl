@@ -34,6 +34,7 @@ chan-open-in-browser = Open in browser
 chan-edit = Edit
 chan-discard-menu = Discard…
 chan-edit-hint = Enter to save · Escape to cancel
+chan-edit-mention-note = Edits don't send notifications, so an @mention here won't notify anyone.
 chan-cancel = Cancel
 chan-save-edit = Save
 chan-delete-description = { $replies ->
