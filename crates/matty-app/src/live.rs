@@ -4529,6 +4529,7 @@ impl Live {
                             // `~` mentions and links use the URL name.
                             row = row.handle(channel.name.clone());
                         }
+                        row.shared = channel.shared;
                         if channel.unreads.messages > 0 {
                             row = row.unread();
                         }
@@ -5057,6 +5058,7 @@ mod tests {
             last_post_at: 0,
             active_at: 0,
             last_viewed_at: 0,
+            shared: false,
         }
     }
 

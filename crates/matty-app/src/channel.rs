@@ -986,6 +986,8 @@ pub struct ChannelModel {
     pub deactivated: bool,
     /// The channel's banner under its header: its text and CSS color.
     pub banner: Option<(SharedString, SharedString)>,
+    /// Shared with other servers: the header marks it, as Mattermost does.
+    pub shared: bool,
 }
 
 /// When a channel notifies, per surface; `Default` follows the account
@@ -5782,11 +5784,30 @@ impl ChannelView {
                                     .type_style(style::TITLE, &theme)
                                     .text_color(theme.colors.foreground)
                                     .children(person_avatar)
-                                    .children(kind_icon.map(|glyph| {
+                                    .children(kind_icon.filter(|_| !channel.shared).map(|glyph| {
                                         lucide(glyph)
                                             .size(scaled(&theme, metrics::ICON))
                                             .text_color(muted)
                                     }))
+                                    .when(channel.shared && kind_icon.is_some(), |title| {
+                                        use crate::ui::tooltip::AnchoredTooltip as _;
+                                        title.child(
+                                            div()
+                                                .id("channel.header.shared")
+                                                .flex()
+                                                .child(
+                                                    lucide(LucideIcon::Blend)
+                                                        .size(scaled(&theme, metrics::ICON))
+                                                        .text_color(muted),
+                                                )
+                                                .anchored_tooltip(|_, cx| {
+                                                    crate::ui::tooltip::text_tooltip(
+                                                        t!("chan-shared"),
+                                                        cx,
+                                                    )
+                                                }),
+                                        )
+                                    })
                                     .child(channel.name.clone())
                                     .children(person_tag)
                                     .child(
@@ -8499,6 +8520,7 @@ mod tests {
             archived: false,
             deactivated: false,
             banner: None,
+            shared: false,
             loading: false,
             max_post_size: DEFAULT_MAX_POST_SIZE,
             profiles: vec![person("grace")],
@@ -8596,6 +8618,7 @@ mod tests {
             archived: false,
             deactivated: false,
             banner: None,
+            shared: false,
             loading: false,
             max_post_size: DEFAULT_MAX_POST_SIZE,
             profiles: vec![],
@@ -8692,6 +8715,7 @@ mod tests {
             archived: false,
             deactivated: false,
             banner: None,
+            shared: false,
             loading: false,
             max_post_size: DEFAULT_MAX_POST_SIZE,
             profiles: vec![],
@@ -8813,6 +8837,7 @@ mod tests {
             archived: false,
             deactivated: false,
             banner: None,
+            shared: false,
             loading: false,
             max_post_size: DEFAULT_MAX_POST_SIZE,
             profiles: vec![],
@@ -8911,6 +8936,7 @@ mod tests {
             archived: false,
             deactivated: false,
             banner: None,
+            shared: false,
             loading: false,
             max_post_size: DEFAULT_MAX_POST_SIZE,
             profiles: vec![],
@@ -8988,6 +9014,7 @@ mod tests {
             archived: false,
             deactivated: false,
             banner: None,
+            shared: false,
             purpose: None,
             created: None,
             person: None,
@@ -9055,6 +9082,7 @@ mod tests {
             archived: false,
             deactivated: false,
             banner: None,
+            shared: false,
             loading: false,
             max_post_size: DEFAULT_MAX_POST_SIZE,
             rights: crate::channel::ChannelRights {
@@ -9170,6 +9198,7 @@ mod tests {
             archived: false,
             deactivated: false,
             banner: None,
+            shared: false,
             loading: false,
             max_post_size: DEFAULT_MAX_POST_SIZE,
             profiles: vec![],
@@ -9250,6 +9279,7 @@ mod tests {
             archived: false,
             deactivated: false,
             banner: None,
+            shared: false,
             purpose: None,
             created: None,
             person: None,

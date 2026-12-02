@@ -112,6 +112,9 @@ pub struct ChannelRow {
     /// A direct message's other person was deactivated: the row shows an
     /// archive box instead of their picture, as Mattermost's does.
     pub deactivated: bool,
+    /// Shared with other servers: the row shows two linked circles in place
+    /// of `#` or the lock, as Mattermost's does.
+    pub shared: bool,
 }
 
 impl ChannelRow {
@@ -133,6 +136,7 @@ impl ChannelRow {
             favorite: false,
             tag: None,
             deactivated: false,
+            shared: false,
         }
     }
 
@@ -2088,6 +2092,12 @@ impl SidebarView {
                 .into_any_element()
         };
         match &row.kind {
+            ChannelKind::Public | ChannelKind::Private if row.shared => boxed(
+                lucide(LucideIcon::Blend)
+                    .size(icon_size)
+                    .text_color(color)
+                    .into_any_element(),
+            ),
             ChannelKind::Public => boxed(
                 lucide(LucideIcon::Hash)
                     .size(icon_size)

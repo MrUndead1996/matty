@@ -258,6 +258,11 @@ pub struct Channel {
     pub creator_id: String,
     /// The channel's banner (Enterprise Advanced), shown under its header.
     pub banner_info: Option<ChannelBanner>,
+    /// Shared with other servers (Shared Channels): the sidebar and header
+    /// mark it, as the official client does. The server sends `null` for
+    /// a channel that was never shared.
+    #[serde(deserialize_with = "null_as_default")]
+    pub shared: bool,
 }
 
 /// A channel's banner: a line of text across the channel in a color.

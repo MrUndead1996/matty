@@ -186,6 +186,7 @@ pub fn channel_model(
         archived: false,
         deactivated: false,
         banner: None,
+        shared: row.shared,
         id: row.id.clone(),
         name: row.name.clone(),
         kind: row.kind.clone(),

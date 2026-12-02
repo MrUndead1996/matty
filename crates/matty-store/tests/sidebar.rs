@@ -202,6 +202,7 @@ fn seeded() -> Store {
     town.total_msg_count = 10;
     town.total_msg_count_root = 6;
     let mut dev = channel("dev", "t1", "P");
+    dev.shared = true;
     dev.total_msg_count = 4;
     dev.total_msg_count_root = 4;
     let mut noisy = channel("noisy", "t1", "O");
@@ -314,6 +315,9 @@ fn sidebar_snapshot_orders_categories_and_channels_and_names_dms() {
     assert_eq!(dms[2].dm_user_id.as_deref(), Some(ME));
     assert!(sections[1].channels[1].muted);
     assert!(!sections[1].channels[0].muted);
+    // A shared channel says so; the rest don't.
+    assert!(sections[0].channels[0].shared);
+    assert!(!sections[1].channels[0].shared);
 }
 
 #[test]

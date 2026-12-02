@@ -505,6 +505,8 @@ pub struct SidebarChannel {
     /// When the user last viewed the channel, from their membership: where
     /// the "New messages" line goes when it opens.
     pub last_viewed_at: i64,
+    /// Shared with other servers (Shared Channels).
+    pub shared: bool,
 }
 
 /// A category and its channels, in sidebar order.
@@ -535,7 +537,8 @@ const SNAPSHOT: &str = "
            m.urgent_mention_count, m.notify_props,
            u.username, u.first_name, u.last_name, u.nickname,
            ch.last_root_post_at, coalesce(json_extract(ch.data, '$.create_at'), 0),
-           coalesce(m.last_viewed_at, 0), coalesce(u.is_bot, 0), coalesce(u.delete_at, 0)
+           coalesce(m.last_viewed_at, 0), coalesce(u.is_bot, 0), coalesce(u.delete_at, 0),
+           coalesce(json_extract(ch.data, '$.shared'), 0)
     FROM categories cat
     LEFT JOIN category_channels cc ON cc.category_id = cat.id
     LEFT JOIN channels ch ON ch.id = cc.channel_id AND ch.delete_at = 0
@@ -668,6 +671,7 @@ pub fn sidebar_snapshot(
             last_post_at,
             active_at: newest.max(created),
             last_viewed_at: row.get(25)?,
+            shared: row.get(28)?,
         });
     }
     Ok(sections)
