@@ -6170,6 +6170,11 @@ impl Render for MainWindow {
                 this.end_peek();
                 cx.notify();
             }))
+            .on_action(
+                cx.listener(|this, _: &crate::profile::EditProfile, window, cx| {
+                    this.edit_profile(window, cx)
+                }),
+            )
             .on_action(cx.listener(|this, _: &crate::chrome::PeekSidebar, _, cx| {
                 this.peek_hover(PeekPart::Toggle, true, cx)
             }))

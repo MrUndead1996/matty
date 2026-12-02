@@ -48,6 +48,9 @@ pub struct UserProfile {
     /// System Admin or Channel Admin beside the username, as Mattermost's
     /// card shows it.
     pub role: Option<AdminRole>,
+    /// The signed-in user's own card: Edit profile instead of Mention and
+    /// Add to channel, as Mattermost's.
+    pub own: bool,
 }
 
 /// An admin role the profile card names.
@@ -255,6 +258,8 @@ pub type ProfileAction = Box<dyn Fn(&mut Window, &mut App)>;
 /// The card's actions, wired by the view that opens it.
 pub struct ProfileActions {
     pub on_message: ProfileAction,
+    /// Mention, or on the user's own card Edit profile, which callers do
+    /// by closing the card and dispatching [`EditProfile`].
     pub on_mention: ProfileAction,
     /// "View profile", which opens the profile in the right pane; `None`
     /// where the profile is already the pane.
@@ -263,6 +268,14 @@ pub struct ProfileActions {
     /// person to join (#212); `None` for the user's own card.
     pub on_add_to_channel: Option<ProfileAction>,
 }
+
+gpui_kit::actions!(
+    profile,
+    [
+        /// Open "Edit profile", from the user's own profile card.
+        EditProfile,
+    ]
+);
 
 /// "Add to channel" as a quiet button, on the card and the pane (#212).
 fn add_to_channel(id: &SharedString, on_add: ProfileAction, cx: &App) -> Button {
@@ -513,14 +526,54 @@ fn details(profile: &UserProfile, cx: &App) -> gpui_kit::Div {
         )
 }
 
-/// Message and Mention, side by side.
+/// Message and Mention, side by side; on the user's own profile, Edit
+/// profile and Message, as Mattermost's card has no Mention for yourself.
 fn buttons(
     id: &SharedString,
+    own: bool,
     on_message: ProfileAction,
     on_mention: ProfileAction,
     cx: &App,
 ) -> gpui_kit::Div {
     let theme = UiTheme::read(cx).clone();
+    if own {
+        return div()
+            .flex()
+            .gap(theme.space(2.))
+            .pt(theme.space(1.))
+            .child(
+                Button::new(gpui_kit::ElementId::Name(
+                    format!("profile.{id}.edit").into(),
+                ))
+                .variant(ButtonVariant::Default)
+                .size(ButtonSize::Sm)
+                .aria_label(t!("profile-edit-title"))
+                .flex_1()
+                .child(
+                    lucide(LucideIcon::Pencil)
+                        .size(scaled(&theme, metrics::ICON))
+                        .text_color(theme.colors.primary_foreground),
+                )
+                .child(t!("profile-edit-title"))
+                .on_click(move |_, window, cx| on_mention(window, cx)),
+            )
+            .child(
+                Button::new(gpui_kit::ElementId::Name(
+                    format!("profile.{id}.message").into(),
+                ))
+                .variant(ButtonVariant::Outline)
+                .size(ButtonSize::Sm)
+                .aria_label(t!("profile-message-yourself"))
+                .flex_1()
+                .child(
+                    lucide(LucideIcon::MessageSquare)
+                        .size(scaled(&theme, metrics::ICON))
+                        .text_color(theme.colors.foreground),
+                )
+                .child(t!("profile-message"))
+                .on_click(move |_, window, cx| on_message(window, cx)),
+            );
+    }
     div()
         .flex()
         .gap(theme.space(2.))
@@ -591,7 +644,7 @@ pub fn profile_card(
         cx,
     ))
     .child(details(profile, cx))
-    .child(buttons(id, on_message, on_mention, cx))
+    .child(buttons(id, profile.own, on_message, on_mention, cx))
     .when(on_view.is_some() || on_add_to_channel.is_some(), |card| {
         card.child(
             div()
@@ -656,7 +709,7 @@ pub fn profile_pane(
             false,
             cx,
         ))
-        .child(buttons(&id, on_message, on_mention, cx))
+        .child(buttons(&id, profile.own, on_message, on_mention, cx))
         .children(
             on_add_to_channel.map(|on_add| div().flex().child(add_to_channel(&id, on_add, cx))),
         )

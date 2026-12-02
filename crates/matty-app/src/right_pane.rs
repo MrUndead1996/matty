@@ -5339,9 +5339,7 @@ impl RightPaneView {
             let (view_view, view_profile) = (mention_view.clone(), card_profile.clone());
             let (add_view, add_profile, close_add) =
                 (mention_view.clone(), card_profile.clone(), cx.entity());
-            let own = add_view
-                .upgrade()
-                .is_some_and(|this| this.read(cx).me == card_profile.display_name);
+            let own = card_profile.own;
             profile_card(
                 &username,
                 &card_profile,
@@ -5357,6 +5355,10 @@ impl RightPaneView {
                     }),
                     on_mention: Box::new(move |window, cx| {
                         close_mention.update(cx, |state, cx| state.dismiss(window, cx));
+                        if own {
+                            window.dispatch_action(Box::new(crate::profile::EditProfile), cx);
+                            return;
+                        }
                         let event = RightPaneEvent::Mention(mention_profile.username.clone());
                         mention_view.update(cx, |_, cx| cx.emit(event)).ok();
                     }),
@@ -5566,6 +5568,7 @@ impl Render for RightPaneView {
                 let (message_view, mention_view) =
                     (cx.entity().downgrade(), cx.entity().downgrade());
                 let (message_profile, username) = (profile.clone(), profile.username.clone());
+                let own = profile.own;
                 root.child(self.chromed_header(window, t!("pane-profile"), None, cx))
                     .child(div().flex_1().min_h_0().child(profile_pane(
                         &profile,
@@ -5577,20 +5580,22 @@ impl Render for RightPaneView {
                             };
                             message_view.update(cx, |_, cx| cx.emit(event)).ok();
                         }),
-                        Box::new(move |_, cx| {
+                        Box::new(move |window, cx| {
+                            if own {
+                                window.dispatch_action(Box::new(crate::profile::EditProfile), cx);
+                                return;
+                            }
                             let event = RightPaneEvent::Mention(username.clone());
                             mention_view.update(cx, |_, cx| cx.emit(event)).ok();
                         }),
-                        (profile.display_name != self.me).then(
-                            || -> crate::profile::ProfileAction {
-                                let (add_view, add_profile) =
-                                    (cx.entity().downgrade(), profile.clone());
-                                Box::new(move |_, cx| {
-                                    let event = RightPaneEvent::AddToChannel(add_profile.clone());
-                                    add_view.update(cx, |_, cx| cx.emit(event)).ok();
-                                })
-                            },
-                        ),
+                        (!own).then(|| -> crate::profile::ProfileAction {
+                            let (add_view, add_profile) =
+                                (cx.entity().downgrade(), profile.clone());
+                            Box::new(move |_, cx| {
+                                let event = RightPaneEvent::AddToChannel(add_profile.clone());
+                                add_view.update(cx, |_, cx| cx.emit(event)).ok();
+                            })
+                        }),
                         cx,
                     )))
             }
@@ -5812,6 +5817,7 @@ mod tests {
                         last_active: None,
                         full_name: None,
                         role: None,
+                        own: false,
                     }],
                     cx,
                 );

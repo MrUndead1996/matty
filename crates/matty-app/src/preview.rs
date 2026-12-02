@@ -1830,6 +1830,7 @@ pub fn profiles() -> Vec<UserProfile> {
         last_active: None,
         full_name: Some(display_name.into()),
         role: None,
+        own: false,
     };
     vec![
         profile(

@@ -2843,6 +2843,7 @@ impl Live {
                     && user.props.get("show_last_active").map(String::as_str) != Some("false")
             });
         UserProfile {
+            own: user.id == self.me.0,
             user_id: user.id.clone().into(),
             username: user.username.clone().into(),
             display_name: crate::transcript::display_name_as(user, self.names).into(),

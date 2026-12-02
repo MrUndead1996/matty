@@ -12,6 +12,7 @@ profile-last-online-date = Last online { $date }
 profile-email-send = Email { $email }
 profile-message = Message
 profile-mention = Mention
+profile-message-yourself = Send yourself a message
 # The profile card's accessible name.
 profile-card-label = { $name }'s profile
 profile-view = View profile

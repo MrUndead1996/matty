@@ -6048,9 +6048,7 @@ impl ChannelView {
                 profile.clone(),
                 profile.clone(),
             );
-            let own = add_view
-                .upgrade()
-                .is_some_and(|this| this.read(cx).me == profile.display_name);
+            let own = profile.own;
             // Each action closes the card by giving it a fresh id.
             let close = |this: &mut Self, cx: &mut Context<Self>| {
                 this.profile_cards += 1;
@@ -6074,6 +6072,11 @@ impl ChannelView {
                             .ok();
                     }),
                     on_mention: Box::new(move |window, cx| {
+                        if own {
+                            mention_view.update(cx, |this, cx| close(this, cx)).ok();
+                            window.dispatch_action(Box::new(crate::profile::EditProfile), cx);
+                            return;
+                        }
                         let text = format!("@{} ", mention_profile.username);
                         mention_view
                             .update(cx, |this, cx| {
@@ -7933,6 +7936,7 @@ mod tests {
             last_active: None,
             full_name: None,
             role: None,
+            own: false,
         };
         let member = person("ada");
         let mut people = PeopleAsk::default();
@@ -8002,6 +8006,7 @@ mod tests {
             last_active: None,
             full_name: None,
             role: None,
+            own: false,
         };
         let shown = |format, query: &str| {
             people_suggestions(std::iter::once(&profile(format)), query, 8)
@@ -8039,6 +8044,7 @@ mod tests {
         let named = UserProfile {
             full_name: Some("Ada Lovelace".into()),
             role: None,
+            own: false,
             ..profile(NameFormat::Username)
         };
         let found = people_suggestions(std::iter::once(&named), "love", 8);
@@ -8185,6 +8191,7 @@ mod tests {
             last_active: None,
             full_name: None,
             role: None,
+            own: false,
         };
         let model = ChannelModel {
             link: None,
