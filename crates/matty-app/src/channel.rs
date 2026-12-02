@@ -6786,7 +6786,7 @@ impl ChannelView {
                 style::tipped_when(
                     !picker_open,
                     "composer.emoji.tip",
-                    t!("chan-emoji"),
+                    actions::tooltip_text(&t!("chan-emoji"), "Emoji picker"),
                     emoji_tool,
                 )
                 .into_any_element()
@@ -6840,6 +6840,20 @@ impl ChannelView {
                 this.previewing = !this.previewing;
                 cx.notify();
             }))
+            .on_action(
+                cx.listener(|this, _: &actions::ToggleEmojiPicker, window, cx| {
+                    let features = crate::priority::Features::read(cx);
+                    if features.no_emoji_picker && !features.gifs {
+                        return;
+                    }
+                    if this.picker_open {
+                        this.close_picker(window, cx);
+                    } else {
+                        this.open_picker(None, cx);
+                    }
+                }),
+            )
+            .on_action(|_: &actions::ToggleFormatting, _, cx| format_bar::toggle_format_bar(cx))
             .flex_shrink_0()
             .px(scaled(&theme, metrics::GUTTER))
             .pt(theme.space(1.))
@@ -6894,11 +6908,14 @@ impl ChannelView {
                     ))
                     .child(style::tipped(
                         "composer.formatting.tip",
-                        if format_bar {
-                            t!("chan-hide-formatting")
-                        } else {
-                            t!("chan-show-formatting")
-                        },
+                        actions::tooltip_text(
+                            &if format_bar {
+                                t!("chan-hide-formatting")
+                            } else {
+                                t!("chan-show-formatting")
+                            },
+                            "Formatting bar",
+                        ),
                         tool(
                             "composer.formatting",
                             if format_bar {

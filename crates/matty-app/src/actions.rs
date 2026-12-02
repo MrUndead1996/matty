@@ -78,6 +78,10 @@ gpui_kit::actions!(
         TogglePreview,
         /// Wrap the composer selection in inline code. (Slack)
         FormatCode,
+        /// Open or close the composer's emoji and GIF picker. (MM)
+        ToggleEmojiPicker,
+        /// Show or hide the composer's formatting bar. (MM)
+        ToggleFormatting,
         /// Focus the composer. (MM)
         FocusComposer,
         /// Mark the current channel read. (Matty, from Slack)
@@ -361,6 +365,8 @@ impl Binding {
             | "Link"
             | "Strikethrough"
             | "Inline code"
+            | "Emoji picker"
+            | "Formatting bar"
             | "Edit last message"
             | "Reply to last message"
             | "Previous sent message"
@@ -680,6 +686,20 @@ pub fn bindings() -> Vec<Binding> {
             Some(COMPOSER),
             "cmd-shift-c",
             "ctrl-shift-c"
+        ),
+        row!(
+            "Emoji picker",
+            ToggleEmojiPicker,
+            Some(COMPOSER),
+            "cmd-shift-e",
+            "ctrl-shift-e"
+        ),
+        row!(
+            "Formatting bar",
+            ToggleFormatting,
+            Some(COMPOSER),
+            "cmd-alt-t",
+            "ctrl-alt-t"
         ),
         row!(
             "Edit last message",
@@ -1160,7 +1180,7 @@ mod tests {
         names.sort_unstable();
         names.dedup();
         assert_eq!(names.len(), count, "an action appears in two rows");
-        assert_eq!(count, 49);
+        assert_eq!(count, 51);
     }
 
     #[test]

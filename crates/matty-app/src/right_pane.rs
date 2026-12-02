@@ -3710,7 +3710,7 @@ impl RightPaneView {
                 style::tipped_when(
                     !picker_open,
                     "right-pane.emoji.tip",
-                    t!("pane-emoji"),
+                    actions::tooltip_text(&t!("pane-emoji"), "Emoji picker"),
                     emoji_tool,
                 )
                 .into_any_element()
@@ -3770,6 +3770,22 @@ impl RightPaneView {
                             this.previewing = !this.previewing;
                             cx.notify();
                         }))
+                        .on_action(cx.listener(
+                            |this, _: &actions::ToggleEmojiPicker, window, cx| {
+                                let features = crate::priority::Features::read(cx);
+                                if features.no_emoji_picker && !features.gifs {
+                                    return;
+                                }
+                                if this.picker_open {
+                                    this.close_picker(window, cx);
+                                } else {
+                                    this.open_picker(None, cx);
+                                }
+                            },
+                        ))
+                        .on_action(|_: &actions::ToggleFormatting, _, cx| {
+                            crate::channel::format_bar::toggle_format_bar(cx)
+                        })
                         .px(theme.space(4.))
                         .pt(theme.space(1.))
                         .children(self.link.preview(
@@ -3844,11 +3860,14 @@ impl RightPaneView {
                                 ))
                                 .child(style::tipped(
                                     "right-pane.formatting.tip",
-                                    if format_bar {
-                                        t!("chan-hide-formatting")
-                                    } else {
-                                        t!("chan-show-formatting")
-                                    },
+                                    actions::tooltip_text(
+                                        &if format_bar {
+                                            t!("chan-hide-formatting")
+                                        } else {
+                                            t!("chan-show-formatting")
+                                        },
+                                        "Formatting bar", // i18n-ignore: the shortcut table's action name
+                                    ),
                                     tool(
                                         "right-pane.formatting",
                                         if format_bar {
