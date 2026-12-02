@@ -1065,6 +1065,7 @@ impl MainWindow {
                     files,
                     unfurl,
                     priority,
+                    burn,
                 } => {
                     if let (Some(live), Some(channel)) = (&mut this.live, &this.selected_channel) {
                         let (file_ids, local_files) = live.take_files(files);
@@ -1076,6 +1077,11 @@ impl MainWindow {
                             file_ids,
                             local_files,
                             props: crate::embeds::send_props(*unfurl),
+                            kind: if *burn {
+                                "burn_on_read".into()
+                            } else {
+                                String::new()
+                            },
                             priority: priority.clone().map(Box::new),
                         });
                     }
@@ -2235,6 +2241,7 @@ impl MainWindow {
             file_ids: Vec::new(),
             local_files: Vec::new(),
             props: crate::embeds::send_props(true),
+            kind: String::new(),
             priority: None,
         });
         let name = self.channel_name(to, cx);
@@ -4512,6 +4519,7 @@ impl MainWindow {
                         file_ids,
                         local_files,
                         props: crate::embeds::send_props(*unfurl),
+                        kind: String::new(),
                         priority: None,
                     });
                 }

@@ -118,6 +118,74 @@ pub fn countdown(expire_at: i64, now: i64) -> String {
     }
 }
 
+/// The composer's label for `secs`, as the official client's:
+/// "BURN ON READ (5m)", "(1h)", "(1h 30m)".
+pub fn composer_label(secs: u32) -> SharedString {
+    let (hours, minutes) = (secs / 3600, secs / 60 % 60);
+    match (hours, minutes) {
+        (0, minutes) => t!("burn-label-minutes", minutes = minutes.max(1)),
+        (hours, 0) => t!("burn-label-hours", hours = hours),
+        (hours, minutes) => t!("burn-label-hours-minutes", hours = hours, minutes = minutes),
+    }
+}
+
+/// The composer's flame button, which turns burn-on-read on or off for
+/// the next message.
+pub fn composer_button(
+    id: &'static str,
+    on: bool,
+    secs: u32,
+    toggle: impl Fn(&mut Window, &mut App) + 'static,
+    cx: &App,
+) -> AnyElement {
+    let theme = UiTheme::read(cx);
+    let tip = format!(
+        "{}\n{}",
+        t!("burn-button-title"),
+        t!("burn-button-hint", minutes = (secs / 60).max(1))
+    );
+    style::tipped(
+        gpui_kit::ElementId::Name(format!("{id}.tip").into()),
+        SharedString::from(tip),
+        Button::new(id)
+            .variant(ButtonVariant::Ghost)
+            .size(ButtonSize::IconSm)
+            .aria_label(t!("burn-button-title"))
+            .child(
+                lucide(LucideIcon::Flame)
+                    .size(scaled(theme, metrics::ICON))
+                    .text_color(if on {
+                        theme.colors.destructive
+                    } else {
+                        theme.colors.muted_foreground
+                    }),
+            )
+            .on_click(move |_, window, cx| toggle(window, cx)),
+    )
+    .into_any_element()
+}
+
+/// Above the composer while burn-on-read is on: "BURN ON READ (5m)",
+/// whose remove button turns it off.
+pub fn composer_tag(
+    id: &'static str,
+    secs: u32,
+    clear: impl Fn(&mut Window, &mut App) + 'static,
+    cx: &App,
+) -> AnyElement {
+    let theme = UiTheme::read(cx);
+    div()
+        .pb(theme.space(2.))
+        .flex()
+        .child(
+            crate::ui::tag::Tag::new(id, composer_label(secs))
+                .icon(LucideIcon::Flame)
+                .variant(crate::ui::tag::TagVariant::Destructive)
+                .on_remove(move |_, window, cx| clear(window, cx)),
+        )
+        .into_any_element()
+}
+
 /// The hidden card a reader sees in place of the words.
 pub fn concealed(
     id: impl Into<gpui_kit::ElementId>,

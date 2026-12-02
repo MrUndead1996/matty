@@ -1489,6 +1489,8 @@ pub enum ChannelEvent {
         unfurl: bool,
         /// The priority the user picked, as the server allows it (#220).
         priority: Option<matty_api::models::PostPriority>,
+        /// A burn-on-read message.
+        burn: bool,
     },
     /// The user scheduled the composer's text and these uploads for `at`
     /// (ms since the epoch) (#220); the composer is already clear.
@@ -1946,6 +1948,8 @@ pub struct ChannelView {
     slash: crate::slash::Slash,
     /// The priority the next post goes with (#220).
     priority: crate::priority::Choice,
+    /// The next post is a burn-on-read message.
+    burn: bool,
     /// Picks a custom time for "Schedule message" (#220).
     schedule_dialog: Entity<crate::scheduled::ScheduleDialog>,
     /// Picks the time for "Remind me → Custom…" (#1021).
@@ -2561,6 +2565,7 @@ impl ChannelView {
             apps_menu: cx.new(|cx| MenuState::new([], cx)),
             slash: Default::default(),
             priority: crate::preview::composer_priority(),
+            burn: false,
             schedule_dialog,
             remind_dialog,
             remind_post: None,
@@ -4148,10 +4153,11 @@ impl ChannelView {
             return;
         };
         let priority = self.take_priority(cx);
+        let burn = std::mem::take(&mut self.burn) && self.may_burn(cx);
         self.pending_seq += 1;
         let last = model.posts.last();
         let post = Post {
-            burn: None,
+            burn: burn.then_some(Burn::Mine),
             webhook: None,
             tag: None,
             author_status: None,
@@ -4207,6 +4213,7 @@ impl ChannelView {
             files: file_ids,
             unfurl,
             priority,
+            burn,
         });
     }
 
@@ -7274,6 +7281,7 @@ impl ChannelView {
             .pt(theme.space(1.))
             .children(self.scheduled_hint(cx))
             .children(self.priority_tag(cx))
+            .children(self.burn_tag(cx))
             .children(link_preview)
             .children(tray)
             .children(self.format_bar(cx))
@@ -7374,6 +7382,7 @@ impl ChannelView {
                         ),
                     ))
                     .children(self.priority_button(cx))
+                    .children(self.burn_button(cx))
                     .child(div().flex_1())
                     .children(counter)
                     .children(self.schedule_button(cx))

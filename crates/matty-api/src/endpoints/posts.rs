@@ -251,6 +251,9 @@ pub struct NewPost {
         serialize_with = "priority_metadata"
     )]
     pub priority: Option<crate::models::PostPriority>,
+    /// The post's type, such as `burn_on_read`; empty for a regular one.
+    #[serde(rename = "type", skip_serializing_if = "String::is_empty")]
+    pub kind: String,
 }
 
 /// Writes a priority as `{"priority": {...}}`, the post's `metadata`.

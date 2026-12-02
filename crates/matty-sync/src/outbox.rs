@@ -32,6 +32,7 @@ pub(crate) fn queue(
         message: outgoing.message.clone(),
         file_ids: outgoing.file_ids.clone(),
         props: outgoing.props.clone(),
+        kind: outgoing.kind.clone(),
         create_at,
         metadata: matty_api::models::PostMetadata {
             priority: outgoing.priority.clone(),
@@ -162,6 +163,7 @@ pub(crate) async fn send(client: Client, mut outgoing: Outgoing, results: Unboun
         priority: outgoing
             .priority
             .filter(matty_api::models::PostPriority::is_set),
+        kind: outgoing.kind,
     };
     let result: Result<Post, ApiError> = client.create_post(&request).await;
     let _ = results.send(match result {

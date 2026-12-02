@@ -1406,6 +1406,7 @@ impl PopOutView {
                 files,
                 unfurl,
                 priority,
+                burn,
             } => {
                 let (file_ids, local_files) = live.take_files(files);
                 matty_sync::Command::SendPost {
@@ -1416,6 +1417,11 @@ impl PopOutView {
                     file_ids,
                     local_files,
                     props: crate::embeds::send_props(*unfurl),
+                    kind: if *burn {
+                        "burn_on_read".into()
+                    } else {
+                        String::new()
+                    },
                     priority: priority.clone().map(Box::new),
                 }
             }
@@ -1634,6 +1640,7 @@ impl PopOutView {
                     file_ids,
                     local_files,
                     props: crate::embeds::send_props(*unfurl),
+                    kind: String::new(),
                     priority: None,
                 }
             }

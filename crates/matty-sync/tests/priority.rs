@@ -70,6 +70,7 @@ async fn an_urgent_post_asking_for_acknowledgement_is_sent_with_its_priority() {
         file_ids: Vec::new(),
         local_files: Vec::new(),
         props: Default::default(),
+        kind: String::new(),
         priority: Some(Box::new(PostPriority {
             priority: PostPriority::URGENT.into(),
             requested_ack: true,
@@ -87,6 +88,53 @@ async fn an_urgent_post_asking_for_acknowledgement_is_sent_with_its_priority() {
     };
     let optimistic = posts.iter().find(|p| p.id == "me:1").unwrap();
     assert!(optimistic.metadata.priority.as_ref().unwrap().is_urgent());
+    next(
+        &changes,
+        |c| matches!(c, ChangeSet::Posts { posts, .. } if posts.iter().any(|p| p.id == "server1")),
+    )
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_burn_on_read_message_is_sent_with_its_type() {
+    let server = server().await;
+    Mock::given(method("POST"))
+        .and(path("/api/v4/posts"))
+        .and(body_partial_json(
+            json!({"message": "the code is 4417", "type": "burn_on_read"}),
+        ))
+        .respond_with(ResponseTemplate::new(201).set_body_json(json!({
+            "id": "server1", "channel_id": "c1", "user_id": ME, "create_at": 100,
+            "message": "the code is 4417", "pending_post_id": "me:1", "type": "burn_on_read"
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let (sync, changes) = connected(&server).await;
+    sync.send(Command::SendPost {
+        pending_post_id: "me:1".into(),
+        channel_id: "c1".into(),
+        root_id: String::new(),
+        message: "the code is 4417".into(),
+        file_ids: Vec::new(),
+        local_files: Vec::new(),
+        props: Default::default(),
+        kind: "burn_on_read".into(),
+        priority: None,
+    });
+    // The optimistic row is burn-on-read from the start.
+    let ChangeSet::Posts { posts, .. } = next(
+        &changes,
+        |c| matches!(c, ChangeSet::Posts { posts, .. } if posts.iter().any(|p| p.id == "me:1")),
+    )
+    .await
+    else {
+        unreachable!()
+    };
+    assert_eq!(
+        posts.iter().find(|p| p.id == "me:1").unwrap().kind,
+        "burn_on_read"
+    );
     next(
         &changes,
         |c| matches!(c, ChangeSet::Posts { posts, .. } if posts.iter().any(|p| p.id == "server1")),

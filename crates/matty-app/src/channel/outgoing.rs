@@ -290,6 +290,61 @@ impl ChannelView {
         )
     }
 
+    /// Whether the next message here may be burn-on-read: the server has
+    /// them, and this is not a message to oneself or to a bot, which the
+    /// server refuses.
+    pub(super) fn may_burn(&self, cx: &Context<Self>) -> bool {
+        Features::read(cx).burn_on_read.is_some()
+            && self.model.as_ref().is_some_and(|model| {
+                model.person.as_ref().is_none_or(|person| {
+                    !person.own && person.tag != Some(crate::profile::AuthorTag::Bot)
+                })
+            })
+    }
+
+    /// The composer's burn-on-read button.
+    pub(super) fn burn_button(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let secs = Features::read(cx).burn_on_read?;
+        if !self.may_burn(cx) {
+            return None;
+        }
+        let view = cx.entity().downgrade();
+        Some(crate::burn::composer_button(
+            "composer.burn",
+            self.burn,
+            secs,
+            move |_, cx| {
+                view.update(cx, |this, cx| {
+                    this.burn = !this.burn;
+                    cx.notify();
+                })
+                .ok();
+            },
+            cx,
+        ))
+    }
+
+    /// "BURN ON READ (5m)" above the composer while it is on.
+    pub(super) fn burn_tag(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let secs = Features::read(cx).burn_on_read?;
+        if !self.burn || !self.may_burn(cx) {
+            return None;
+        }
+        let view = cx.entity().downgrade();
+        Some(crate::burn::composer_tag(
+            "composer.burn.chosen",
+            secs,
+            move |_, cx| {
+                view.update(cx, |this, cx| {
+                    this.burn = false;
+                    cx.notify();
+                })
+                .ok();
+            },
+            cx,
+        ))
+    }
+
     /// The chosen priority above the composer, with its remove button.
     pub(super) fn priority_tag(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let view = cx.entity().downgrade();
@@ -309,6 +364,10 @@ impl ChannelView {
 
     /// "Schedule message" beside Send: the presets and "Custom time…".
     pub(super) fn schedule_button(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        // A scheduled post goes as a regular one.
+        if self.burn {
+            return None;
+        }
         let view = cx.entity().downgrade();
         let teammate = self.model.as_ref().and_then(|model| model.person.clone());
         crate::scheduled::composer_button(

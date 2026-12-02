@@ -23,6 +23,7 @@ fn send() -> Command {
         file_ids: Vec::new(),
         local_files: Vec::new(),
         props: Default::default(),
+        kind: String::new(),
         priority: None,
     }
 }
@@ -299,6 +300,7 @@ fn post_in(channel: &str, id: &str, message: &str) -> Command {
         file_ids: Vec::new(),
         local_files: Vec::new(),
         props: Default::default(),
+        kind: String::new(),
         priority: None,
     }
 }
@@ -380,6 +382,7 @@ async fn sends_in_a_channel_go_one_at_a_time_in_order() {
         file_ids: Vec::new(),
         local_files: Vec::new(),
         props: Default::default(),
+        kind: String::new(),
         priority: None,
     });
     // While the first is on its way, the second waits.
@@ -433,6 +436,7 @@ async fn a_posts_properties_reach_the_server() {
         file_ids: Vec::new(),
         local_files: Vec::new(),
         props: [("remove_link_preview".to_owned(), "true".into())].into(),
+        kind: String::new(),
         priority: None,
     });
     next(
@@ -566,6 +570,7 @@ fn send_with(id: &str, local_files: Vec<std::path::PathBuf>) -> Command {
         file_ids: Vec::new(),
         local_files,
         props: Default::default(),
+        kind: String::new(),
         priority: None,
     }
 }

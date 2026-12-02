@@ -38,10 +38,12 @@ pub struct Outgoing {
     pub last_error: Option<String>,
     /// Message priority, sent as `metadata.priority` (#220).
     pub priority: Option<matty_api::models::PostPriority>,
+    /// The post's type, such as `burn_on_read`; empty for a regular one.
+    pub kind: String,
 }
 
 const COLUMNS: &str = "pending_post_id, channel_id, root_id, message, file_ids, props, created_at,
-    attempts, last_error, local_files, priority";
+    attempts, last_error, local_files, priority, kind";
 
 fn from_row(row: &Row<'_>) -> rusqlite::Result<Outgoing> {
     let file_ids: String = row.get(4)?;
@@ -58,13 +60,14 @@ fn from_row(row: &Row<'_>) -> rusqlite::Result<Outgoing> {
         last_error: row.get(8)?,
         local_files: serde_json::from_str(&row.get::<_, String>(9)?).unwrap_or_default(),
         priority: serde_json::from_str(&row.get::<_, String>(10)?).ok(),
+        kind: row.get(11)?,
     })
 }
 
 /// Queues a send. Queuing the same id again changes nothing.
 pub fn push(conn: &Connection, outgoing: &Outgoing) -> Result<()> {
     conn.prepare_cached(&format!(
-        "INSERT INTO outbox ({COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+        "INSERT INTO outbox ({COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
          ON CONFLICT (pending_post_id) DO NOTHING"
     ))?
     .execute(params![
@@ -82,7 +85,8 @@ pub fn push(conn: &Connection, outgoing: &Outgoing) -> Result<()> {
             .priority
             .as_ref()
             .and_then(|priority| serde_json::to_string(priority).ok())
-            .unwrap_or_default()
+            .unwrap_or_default(),
+        outgoing.kind,
     ])?;
     Ok(())
 }

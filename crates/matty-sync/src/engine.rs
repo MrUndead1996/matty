@@ -407,6 +407,9 @@ pub enum Command {
         /// Message priority, for a root post on a server that has it
         /// (#220); `None` for a standard post. Boxed: few posts have one.
         priority: Option<Box<matty_api::models::PostPriority>>,
+        /// The post's type, such as `burn_on_read`; empty for a regular
+        /// message.
+        kind: String,
     },
     /// Sends a failed post again.
     Retry {
@@ -1982,6 +1985,9 @@ impl std::fmt::Debug for Command {
     }
 }
 
+// Messages go through the channel one at a time; boxing every command to
+// shrink the rare small variants would cost an allocation per command.
+#[allow(clippy::large_enum_variant)]
 pub(crate) enum Message {
     Command(Command),
     Subscribe(async_channel::Sender<ChangeSet>),
@@ -2540,6 +2546,7 @@ impl Engine {
                     local_files,
                     props,
                     priority,
+                    kind,
                 }) => {
                     let Some(me) = self.me.clone() else {
                         dirty
@@ -2566,6 +2573,7 @@ impl Engine {
                         props,
                         created_at: now,
                         priority: priority.map(|priority| *priority),
+                        kind,
                         ..Outgoing::default()
                     };
                     outbox::queue(&tx, &outgoing, &me, dirty)?;
