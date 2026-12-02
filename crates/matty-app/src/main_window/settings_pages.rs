@@ -3641,34 +3641,38 @@ impl MainWindow {
                                 )),
                             )
                         })
-                        .child(
-                            Menu::new(&menu, t!("teams-options", team = team.name.to_string()))
-                                .trigger(
-                                    lucide(LucideIcon::Ellipsis)
-                                        .size(scaled(UiTheme::read(cx), metrics::ICON))
-                                        .text_color(UiTheme::read(cx).colors.muted_foreground),
-                                )
-                                .trigger_style_with({
-                                    let theme = UiTheme::read(cx).clone();
-                                    move |button| {
-                                        style_button(
-                                            button,
-                                            false,
-                                            ButtonVariant::Ghost,
-                                            ButtonSize::IconSm,
-                                            &theme,
-                                        )
-                                    }
-                                }),
-                        ),
+                        // A primary team's menu would hold nothing.
+                        .when(team.leavable(), |controls| {
+                            controls.child(
+                                Menu::new(&menu, t!("teams-options", team = team.name.to_string()))
+                                    .trigger(
+                                        lucide(LucideIcon::Ellipsis)
+                                            .size(scaled(UiTheme::read(cx), metrics::ICON))
+                                            .text_color(UiTheme::read(cx).colors.muted_foreground),
+                                    )
+                                    .trigger_style_with({
+                                        let theme = UiTheme::read(cx).clone();
+                                        move |button| {
+                                            style_button(
+                                                button,
+                                                false,
+                                                ButtonVariant::Ghost,
+                                                ButtonSize::IconSm,
+                                                &theme,
+                                            )
+                                        }
+                                    }),
+                            )
+                        }),
                 )
             })
             .collect();
+        let may_join = crate::teams::may_join(&teams);
         groups.push(
             Group::new("preferences.teams", t!("prefs-teams", server = server_name))
                 .rows(team_rows)
-                .after(
-                    div().child(
+                .after(div().when(may_join, |after| {
+                    after.child(
                         Button::new("preferences.join-team")
                             .variant(ButtonVariant::Outline)
                             .size(ButtonSize::Sm)
@@ -3678,8 +3682,8 @@ impl MainWindow {
                                     this.join_team(window, cx)
                                 })
                             })),
-                    ),
-                ),
+                    )
+                })),
         );
         groups
     }

@@ -83,6 +83,8 @@ pub struct Live {
     /// Conversations may include people from other servers
     /// (`EnableSharedChannelsDMs`).
     shared_channel_dms: bool,
+    /// See [`matty_api::capabilities::ServerCapabilities::primary_team`].
+    primary_team: Option<String>,
     /// What reporting asks, by team; none where it is off.
     flagging: HashMap<String, Option<Arc<matty_api::models::FlagConfig>>>,
     /// Teams already asked about.
@@ -969,6 +971,7 @@ impl Live {
                 move_threads: None,
                 content_flagging: false,
                 shared_channel_dms: false,
+                primary_team: None,
                 flagging: HashMap::new(),
                 asked_flagging: Default::default(),
                 thread: None,
@@ -4478,6 +4481,10 @@ impl Live {
                     update.categories = self.shown_categories();
                 }
                 self.profile_attributes = capabilities.profile_attributes;
+                if self.primary_team != capabilities.primary_team {
+                    self.primary_team = capabilities.primary_team.clone();
+                    update.teams = Some(self.rail_teams());
+                }
                 if self.shared_channel_dms != capabilities.shared_channel_dms {
                     self.shared_channel_dms = capabilities.shared_channel_dms;
                     if self.posts.is_some() {

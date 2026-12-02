@@ -188,7 +188,12 @@ impl Live {
                     .manage(self.may_manage_team(&team.id))
                     .integrations(self.may_manage_integrations(&team.id))
                     .rights(self.team_rights(&team.id))
-                    .console(self.system_console());
+                    .console(self.system_console())
+                    .primary(
+                        self.primary_team
+                            .as_deref()
+                            .map(|primary| primary == team.name),
+                    );
                 if team.has_unreads {
                     rail.unread()
                 } else {

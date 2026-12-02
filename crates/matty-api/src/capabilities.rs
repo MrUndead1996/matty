@@ -192,6 +192,9 @@ pub struct ServerCapabilities {
     /// Direct and group messages may include people from other servers
     /// through Shared Channels (`EnableSharedChannelsDMs`).
     pub shared_channel_dms: bool,
+    /// The team everyone on the server is in (`ExperimentalPrimaryTeam`,
+    /// its URL name): nobody may leave it or join another team.
+    pub primary_team: Option<String>,
     /// Ask before @all, @channel or @here notifies a big channel
     /// (`EnableConfirmNotificationsToChannel`).
     pub confirm_notifications_to_channel: bool,
@@ -636,6 +639,7 @@ impl ServerCapabilities {
                 .unwrap_or(DEFAULT_PERSISTENT_COUNT),
             scheduled_posts: licensed && flag(config, "ScheduledPosts"),
             shared_channel_dms: flag(config, "EnableSharedChannelsDMs"),
+            primary_team: named(config, "ExperimentalPrimaryTeam"),
             max_post_size: number(config, "MaxPostSize")
                 .and_then(|n| usize::try_from(n).ok())
                 .unwrap_or(DEFAULT_MAX_POST_SIZE),

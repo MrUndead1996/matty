@@ -105,6 +105,16 @@ pub struct Team {
     pub console: Option<SharedString>,
     /// What the user's roles let them do here (#1282).
     pub rights: TeamRights,
+    /// Where the server has a primary team (`ExperimentalPrimaryTeam`),
+    /// whether this is it: then it can't be left, and no other team
+    /// joined, as in the web app. `None` where there is none.
+    pub primary: Option<bool>,
+}
+
+/// Whether the user may join other teams: not on a server with a primary
+/// team (`ExperimentalPrimaryTeam`), as in the web app.
+pub(crate) fn may_join(teams: &[Team]) -> bool {
+    teams.iter().all(|team| team.primary.is_none())
 }
 
 /// What a team's roles let the user do, beyond reading and writing: a
@@ -152,7 +162,19 @@ impl Team {
             integrations: false,
             console: None,
             rights: TeamRights::default(),
+            primary: None,
         }
+    }
+
+    /// Whether this is the server's primary team, where it has one.
+    pub fn primary(mut self, primary: Option<bool>) -> Self {
+        self.primary = primary;
+        self
+    }
+
+    /// The user may leave the team: anything but a primary team.
+    pub fn leavable(&self) -> bool {
+        self.primary != Some(true)
     }
 
     /// What the user's roles let them do in the team.
@@ -448,12 +470,16 @@ impl TeamsModel {
                     }),
             );
         }
-        items.extend([MenuItem::new("teams.team.leave", t!("teams-leave"))
-            .destructive()
-            .icon(LucideIcon::LogOut)
-            .on_click(move |_, _, cx| {
-                view.update(cx, |_, cx| cx.emit(event.clone())).ok();
-            })]);
+        if team.leavable() {
+            items.push(
+                MenuItem::new("teams.team.leave", t!("teams-leave"))
+                    .destructive()
+                    .icon(LucideIcon::LogOut)
+                    .on_click(move |_, _, cx| {
+                        view.update(cx, |_, cx| cx.emit(event.clone())).ok();
+                    }),
+            );
+        }
         self.team_menu.update(cx, |menu, cx| {
             menu.set_items(items, cx);
             menu.open_at(Some(at), window, cx);
@@ -607,7 +633,7 @@ impl TeamsModel {
                 .icon(LucideIcon::Plus)
                 .on_click(emit(TeamsEvent::AddServer)),
         );
-        if self.teams.len() < 2 {
+        if self.teams.len() < 2 && may_join(&self.teams) {
             let label = match self.server_name() {
                 Some(server) => t!("teams-join-on", server = server.to_string()),
                 None => t!("teams-join"),
@@ -650,15 +676,17 @@ impl TeamsModel {
             }
             items.push(item);
         }
-        items.push(MenuItem::separator());
-        let view = view.clone();
-        items.push(
-            MenuItem::new("teams.more.join", t!("teams-join"))
-                .icon(LucideIcon::Plus)
-                .on_click(move |_, _, cx| {
-                    view.update(cx, |_, cx| cx.emit(TeamsEvent::Join)).ok();
-                }),
-        );
+        if may_join(&self.teams) {
+            items.push(MenuItem::separator());
+            let view = view.clone();
+            items.push(
+                MenuItem::new("teams.more.join", t!("teams-join"))
+                    .icon(LucideIcon::Plus)
+                    .on_click(move |_, _, cx| {
+                        view.update(cx, |_, cx| cx.emit(TeamsEvent::Join)).ok();
+                    }),
+            );
+        }
         self.more.update(cx, |menu, cx| menu.set_items(items, cx));
     }
 
@@ -812,7 +840,9 @@ impl TeamsModel {
             }
             tabs = tabs.item(tab);
         }
-        let end = if hidden.is_empty() {
+        let end = if hidden.is_empty() && !may_join(&self.teams) {
+            div().into_any_element()
+        } else if hidden.is_empty() {
             let this = this.downgrade();
             style::tipped(
                 "sidebar.team-join.tip",
