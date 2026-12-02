@@ -76,6 +76,7 @@ team-settings-description = Description
 team-settings-description-placeholder = What the team is for
 team-settings-open = Anyone on the server can join
 team-settings-open-detail = The team shows in Join a team for everyone with an account. Off, people need an invite.
+team-settings-open-synced = Linked groups add and remove this team's members.
 team-settings-icon-upload = Upload icon…
 team-settings-icon-remove = Remove
 team-settings-icon-prompt = Choose icon

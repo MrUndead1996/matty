@@ -381,7 +381,7 @@ async fn people_not_in_a_channel_are_asked_of_the_team() {
         .await;
     let client = Client::new(server.uri()).unwrap().with_token("t");
     let users = client
-        .users_not_in_channel("t1", "c1", 0, 100)
+        .users_not_in_channel("t1", "c1", false, 0, 100)
         .await
         .unwrap();
     assert_eq!(users[0].username, "bo");

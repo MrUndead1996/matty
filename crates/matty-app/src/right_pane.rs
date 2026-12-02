@@ -5294,7 +5294,12 @@ impl RightPaneView {
                     .map(|(profile, admin)| {
                         let others = profile.display_name != me;
                         let roles = can_manage && others;
-                        let removable = manage_members && others;
+                        // In a group-synced channel people come and go
+                        // with their groups; only bots are removed by hand.
+                        let removable = manage_members
+                            && others
+                            && (!channel.rights.group_synced
+                                || profile.tag == Some(crate::profile::AuthorTag::Bot));
                         Self::member_row(profile, admin, (roles, removable), managing, &view, cx)
                             .into_any_element()
                     })

@@ -1312,6 +1312,9 @@ pub struct AddMembersView {
     team: Option<TeamInvite>,
     /// The user group whose people are on their way (#1069).
     group_pending: Option<String>,
+    /// The channel's membership follows linked groups, so only their
+    /// members can be added (#958).
+    group_synced: bool,
     _subscription: gpui_kit::Subscription,
     _emails_subscription: Option<gpui_kit::Subscription>,
 }
@@ -1346,6 +1349,7 @@ impl AddMembersView {
             focus_search: false,
             team: None,
             group_pending: None,
+            group_synced: false,
             _subscription: subscription,
             _emails_subscription: None,
         }
@@ -1358,6 +1362,7 @@ impl AddMembersView {
         team: SharedString,
         profiles: Option<Vec<UserProfile>>,
         channels: Vec<GuestChannel>,
+        group_synced: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -1369,13 +1374,16 @@ impl AddMembersView {
         let features = crate::priority::Features::read(cx);
         // Without email invitations the server refuses every address,
         // guests' too.
-        let email_invites = features.email_invites;
+        // A group-synced team takes only its groups' members, so no one
+        // can join by email or as a guest.
+        let email_invites = features.email_invites && !group_synced;
         let guest_invites = features.guest_invites && email_invites;
         self.team = Some(TeamInvite {
             emails: email_invites.then_some(emails),
             channels: if guest_invites { channels } else { Vec::new() },
             ..TeamInvite::default()
         });
+        self.group_synced = group_synced;
     }
 
     fn inviting_guests(&self) -> bool {
@@ -1572,6 +1580,7 @@ impl AddMembersView {
     ) {
         self.channel = channel;
         self.team = None;
+        self.group_synced = false;
         self.loading = profiles.is_none();
         self.profiles = profiles.unwrap_or_default();
         self.selected.clear();
@@ -1580,6 +1589,12 @@ impl AddMembersView {
             .update(cx, |search, cx| search.set_value("", window, cx));
         self.handle.open(window, cx);
         self.focus_search = true;
+        cx.notify();
+    }
+
+    /// Says that only the linked groups' members can join (#958).
+    pub fn set_group_synced(&mut self, group_synced: bool, cx: &mut Context<Self>) {
+        self.group_synced = group_synced;
         cx.notify();
     }
 
@@ -1880,10 +1895,23 @@ impl Render for AddMembersView {
                 t!("invite-title", team = self.channel.to_string()),
                 t!("invite-guest-description"),
             )
+        } else if team.is_some() && self.group_synced {
+            (
+                t!("invite-title", team = self.channel.to_string()),
+                t!("invite-description-synced", team = self.channel.to_string()),
+            )
         } else if team.is_some() {
             (
                 t!("invite-title", team = self.channel.to_string()),
                 t!("invite-description", team = self.channel.to_string()),
+            )
+        } else if self.group_synced {
+            (
+                t!("add-members-title"),
+                t!(
+                    "add-members-description-synced",
+                    channel = self.channel.to_string()
+                ),
             )
         } else {
             (
@@ -1938,8 +1966,12 @@ impl Render for AddMembersView {
                                     t!("invite-guest-no-channels")
                                 } else if as_guest {
                                     t!("invite-guest-no-channel-matches", query = query.to_string())
+                                } else if query.is_empty() && team.is_some() && self.group_synced {
+                                    t!("invite-everyone-in-groups")
                                 } else if query.is_empty() && team.is_some() {
                                     t!("invite-everyone-here")
+                                } else if query.is_empty() && self.group_synced {
+                                    t!("add-members-everyone-in-groups")
                                 } else if query.is_empty() {
                                     t!("add-members-everyone-here")
                                 } else {
@@ -1994,7 +2026,9 @@ impl Render for AddMembersView {
                     .justify_end()
                     .gap(theme.space(2.))
                     .when_some(
-                        team.filter(|team| !team.as_guest)
+                        // The server turns invite links away on a
+                        // group-synced team.
+                        team.filter(|team| !team.as_guest && !self.group_synced)
                             .and_then(|team| team.link.map(|_| team.copied)),
                         |row, copied| {
                             row.child(

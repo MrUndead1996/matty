@@ -924,6 +924,9 @@ pub struct ChannelRights {
     /// Report messages to the team's content reviewers ("Quarantine for
     /// Review"): the server has content flagging on for this team.
     pub flag: bool,
+    /// Membership follows linked LDAP or SAML groups: Add members finds
+    /// only their members, and nobody but a bot is removed by hand.
+    pub group_synced: bool,
 }
 
 /// What the post menus may offer beyond the user's own posts.
@@ -955,6 +958,7 @@ impl ChannelRights {
         no_channel_mentions: false,
         no_group_mentions: false,
         flag: false,
+        group_synced: false,
     };
 }
 
@@ -974,6 +978,7 @@ impl Default for ChannelRights {
             no_channel_mentions: false,
             no_group_mentions: false,
             flag: false,
+            group_synced: false,
         }
     }
 }
@@ -5467,9 +5472,12 @@ impl ChannelView {
                 .collect()
         });
         let name = model.name.clone();
+        let group_synced = model.rights.group_synced;
         let asks = people.is_none();
-        self.add_members
-            .update(cx, |view, cx| view.open(name, people, window, cx));
+        self.add_members.update(cx, |view, cx| {
+            view.open(name, people, window, cx);
+            view.set_group_synced(group_synced, cx);
+        });
         if asks {
             cx.emit(ChannelEvent::FindNonMembers);
         }

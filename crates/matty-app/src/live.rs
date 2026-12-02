@@ -1780,7 +1780,18 @@ impl Live {
             no_channel_mentions: !may("use_channel_mentions"),
             no_group_mentions: !may("use_group_mentions"),
             flag: self.may_flag(),
+            group_synced: self.group_synced(),
         }
+    }
+
+    /// The open channel's membership follows linked LDAP or SAML groups.
+    fn group_synced(&self) -> bool {
+        let Some(row) = self.open.as_ref() else {
+            return false;
+        };
+        self.channel
+            .as_ref()
+            .is_some_and(|channel| channel.id == row.id.as_ref() && channel.group_constrained)
     }
 
     /// The open channel's banner, when the license shows banners.
@@ -2052,6 +2063,13 @@ impl Live {
                 user_id: user_id.to_owned(),
             });
         }
+    }
+
+    /// Whether the open channel's member list came from the server; until
+    /// then its people are guessed from who posted, which can include
+    /// someone who has since left or only added others (#958).
+    pub fn members_loaded(&self) -> bool {
+        self.members.is_some()
     }
 
     /// Loads the open channel's full member list for Channel info (#208);
@@ -2834,6 +2852,7 @@ impl Live {
             self.send(Command::NonMembers {
                 team_id,
                 channel_id: row.id.to_string(),
+                group_constrained: self.group_synced(),
             });
         }
     }
@@ -4196,6 +4215,7 @@ impl Live {
                     domains: team.allowed_domains.clone().into(),
                     icon: team.last_team_icon_update,
                     link: self.invite_link(&team.invite_id),
+                    group_synced: team.group_constrained,
                 });
             }
             ChangeSet::CommonTeams {
@@ -4623,6 +4643,13 @@ impl Live {
             categories: self.shown_categories(),
             ..Update::default()
         }
+    }
+
+    /// Whether a team's membership follows linked groups (#958).
+    pub fn team_group_synced(&self, team_id: &str) -> bool {
+        self.teams
+            .iter()
+            .any(|team| team.id == team_id && team.group_constrained)
     }
 
     /// The public and private channels the user is in on `team_id`, by
@@ -5599,6 +5626,7 @@ mod tests {
             has_unreads: false,
             mentions: 0,
             icon: 0,
+            group_constrained: false,
         }
     }
 
@@ -6174,6 +6202,7 @@ mod tests {
             has_unreads: false,
             mentions: 0,
             icon: 0,
+            group_constrained: false,
         };
         live.teams = vec![team("t1", "core"), team("t2", "design")];
         live.sections.insert(
@@ -7091,6 +7120,7 @@ mod tests {
             no_channel_mentions: false,
             no_group_mentions: false,
             flag: false,
+            group_synced: false,
         };
         assert_eq!(live.details(0).rights, member_rights);
         // The server names the scheme's admin role on the membership.
@@ -7122,6 +7152,7 @@ mod tests {
                 no_channel_mentions: false,
                 no_group_mentions: false,
                 flag: false,
+                group_synced: false,
             }
         );
         // A moderated channel: its scheme's member role has no

@@ -1281,7 +1281,7 @@ async fn channel_members_admins_and_files_round_trip() {
 
     // Add members offers the team's people who are not in it.
     let candidates = client
-        .users_not_in_channel(&team.id, &channel.id, 0, 200)
+        .users_not_in_channel(&team.id, &channel.id, false, 0, 200)
         .await
         .unwrap();
     assert!(candidates.iter().all(|u| u.id != me.id));
@@ -1294,7 +1294,7 @@ async fn channel_members_admins_and_files_round_trip() {
         .await
         .unwrap();
     let still_out = client
-        .users_not_in_channel(&team.id, &channel.id, 0, 200)
+        .users_not_in_channel(&team.id, &channel.id, false, 0, 200)
         .await
         .unwrap();
     assert!(still_out.iter().all(|u| u.id != other.id));

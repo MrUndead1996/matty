@@ -60,6 +60,9 @@ pub struct TeamMembersView {
     /// The group is a custom one, which people can change.
     editable: bool,
     people: Option<Vec<TeamPerson>>,
+    /// Linked groups add and remove the team's members, so the server
+    /// refuses to remove anyone else (#958).
+    group_synced: bool,
     search: Entity<InputState>,
     handle: DialogHandle,
     focus_search: bool,
@@ -93,11 +96,18 @@ impl TeamMembersView {
             group: None,
             editable: false,
             people: None,
+            group_synced: false,
             search,
             handle: DialogHandle::new(false),
             focus_search: false,
             _subscription: subscription,
         }
+    }
+
+    /// Says the team's members follow linked groups.
+    pub fn set_group_synced(&mut self, group_synced: bool, cx: &mut Context<Self>) {
+        self.group_synced = group_synced;
+        cx.notify();
     }
 
     pub fn handle(&self) -> &DialogHandle {
@@ -120,6 +130,7 @@ impl TeamMembersView {
         self.team_id = team_id;
         self.team_name = team_name;
         self.manage = manage;
+        self.group_synced = false;
         self.group = None;
         self.editable = false;
         self.search
@@ -202,6 +213,7 @@ impl TeamMembersView {
             (self.team_id.clone(), profile.user_id.clone(), person.admin);
         let (remove_team, remove_user) = (team_id.clone(), user_id.clone());
         let actions = self.manage && !person.me;
+        let removable = !self.group_synced || profile.tag == Some(crate::profile::AuthorTag::Bot);
         div()
             .id(gpui_kit::ElementId::Name(
                 format!("team-members.{username}").into(),
@@ -298,30 +310,32 @@ impl TeamMembersView {
                                 },
                             )),
                         )
-                        .child(
-                            Button::new(gpui_kit::ElementId::Name(
-                                format!("team-members.{username}.remove").into(),
-                            ))
-                            .variant(ButtonVariant::Ghost)
-                            .size(ButtonSize::IconSm)
-                            .aria_label(t!(
-                                "team-members-remove",
-                                name = profile.display_name.to_string()
-                            ))
-                            .child(
-                                lucide(LucideIcon::UserMinus)
-                                    .size(scaled(&theme, metrics::ICON))
-                                    .text_color(theme.colors.muted_foreground),
+                        .when(removable, |row| {
+                            row.child(
+                                Button::new(gpui_kit::ElementId::Name(
+                                    format!("team-members.{username}.remove").into(),
+                                ))
+                                .variant(ButtonVariant::Ghost)
+                                .size(ButtonSize::IconSm)
+                                .aria_label(t!(
+                                    "team-members-remove",
+                                    name = profile.display_name.to_string()
+                                ))
+                                .child(
+                                    lucide(LucideIcon::UserMinus)
+                                        .size(scaled(&theme, metrics::ICON))
+                                        .text_color(theme.colors.muted_foreground),
+                                )
+                                .on_click(cx.listener(
+                                    move |_, _, _, cx| {
+                                        cx.emit(TeamMembersEvent::Remove {
+                                            team_id: remove_team.clone(),
+                                            user_id: remove_user.clone(),
+                                        });
+                                    },
+                                )),
                             )
-                            .on_click(cx.listener(
-                                move |_, _, _, cx| {
-                                    cx.emit(TeamMembersEvent::Remove {
-                                        team_id: remove_team.clone(),
-                                        user_id: remove_user.clone(),
-                                    });
-                                },
-                            )),
-                        ),
+                        }),
                 )
             })
     }

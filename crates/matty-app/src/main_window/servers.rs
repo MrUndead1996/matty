@@ -317,8 +317,13 @@ impl MainWindow {
             TeamsEvent::Settings { id } => self.open_team_settings(id.clone(), window, cx),
             TeamsEvent::Integrations { id } => self.open_integrations(id.clone(), window, cx),
             TeamsEvent::Members { id, name, manage } => {
+                let group_synced = self
+                    .live
+                    .as_ref()
+                    .is_some_and(|live| live.team_group_synced(id));
                 self.team_members.update(cx, |view, cx| {
-                    view.open(id.clone(), name.clone(), *manage, window, cx)
+                    view.open(id.clone(), name.clone(), *manage, window, cx);
+                    view.set_group_synced(group_synced, cx);
                 });
                 if let Some(live) = &self.live {
                     live.send(matty_sync::Command::TeamPeople {
@@ -479,13 +484,18 @@ impl MainWindow {
             .as_ref()
             .map(|live| live.team_channels(&id))
             .unwrap_or_default();
+        let group_synced = self
+            .live
+            .as_ref()
+            .is_some_and(|live| live.team_group_synced(&id));
         self.inviting_team = Some(id.clone());
         self.team_invite_view.update(cx, |view, cx| {
-            view.open_for_team(name, people, channels, window, cx)
+            view.open_for_team(name, people, channels, group_synced, window, cx)
         });
         if let Some(live) = &self.live {
             live.send(matty_sync::Command::TeamNonMembers {
                 team_id: id.to_string(),
+                group_constrained: group_synced,
             });
         }
     }
@@ -551,6 +561,7 @@ impl MainWindow {
             domains: gpui_kit::SharedString::default(),
             icon,
             link: None,
+            group_synced: false,
         };
         self.team_settings
             .update(cx, |view, cx| view.open(team, window, cx));

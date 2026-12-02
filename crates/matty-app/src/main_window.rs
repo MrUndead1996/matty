@@ -4920,7 +4920,8 @@ impl MainWindow {
         // a big channel's wait for "Show all".
         if let Some(live) = &self.live
             && info.as_ref().is_some_and(|channel| {
-                channel.profiles.len() < channel.members && channel.members <= MEMBERS_AT_OPEN
+                (channel.profiles.len() < channel.members || !live.members_loaded())
+                    && channel.members <= MEMBERS_AT_OPEN
             })
         {
             live.load_members();

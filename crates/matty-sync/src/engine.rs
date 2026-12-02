@@ -922,6 +922,8 @@ pub enum Command {
     TeamNonMembers {
         /// The team.
         team_id: String,
+        /// Its membership follows linked groups: only their people.
+        group_constrained: bool,
     },
     /// A team's settings, for a team admin (#987);
     /// [`ChangeSet::TeamSettings`](crate::ChangeSet::TeamSettings) answers.
@@ -1141,6 +1143,8 @@ pub enum Command {
         team_id: String,
         /// The channel.
         channel_id: String,
+        /// Its membership follows linked groups: only their members count.
+        group_constrained: bool,
     },
     /// Loads a person's custom profile attributes (Enterprise) for their
     /// profile; [`ChangeSet::ProfileAttributes`](crate::ChangeSet::ProfileAttributes)
@@ -1753,9 +1757,13 @@ impl std::fmt::Debug for Command {
                 .debug_struct("CommonTeams")
                 .field("channel_id", channel_id)
                 .finish(),
-            Self::TeamNonMembers { team_id } => f
+            Self::TeamNonMembers {
+                team_id,
+                group_constrained,
+            } => f
                 .debug_struct("TeamNonMembers")
                 .field("team_id", team_id)
+                .field("group_constrained", group_constrained)
                 .finish(),
             Self::TeamSettings { team_id } => f
                 .debug_struct("TeamSettings")
@@ -1889,10 +1897,12 @@ impl std::fmt::Debug for Command {
             Self::NonMembers {
                 team_id,
                 channel_id,
+                group_constrained,
             } => f
                 .debug_struct("NonMembers")
                 .field("team_id", team_id)
                 .field("channel_id", channel_id)
+                .field("group_constrained", group_constrained)
                 .finish(),
             Self::ChannelFiles {
                 team_id,
@@ -3176,8 +3186,14 @@ impl Engine {
                 Message::Command(Command::ProfileAttributes { user_id }) => {
                     writes.push(Write::ProfileAttributes { user_id });
                 }
-                Message::Command(Command::TeamNonMembers { team_id }) => {
-                    writes.push(Write::TeamNonMembers { team_id });
+                Message::Command(Command::TeamNonMembers {
+                    team_id,
+                    group_constrained,
+                }) => {
+                    writes.push(Write::TeamNonMembers {
+                        team_id,
+                        group_constrained,
+                    });
                 }
                 Message::Command(Command::TeamSettings { team_id }) => {
                     writes.push(Write::TeamSettings { team_id });
@@ -3294,9 +3310,11 @@ impl Engine {
                 Message::Command(Command::NonMembers {
                     team_id,
                     channel_id,
+                    group_constrained,
                 }) => writes.push(Write::NonMembers {
                     team_id,
                     channel_id,
+                    group_constrained,
                 }),
                 Message::Command(Command::ChannelFiles {
                     team_id,

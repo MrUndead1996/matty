@@ -395,6 +395,7 @@ mod tests {
             has_unreads: false,
             mentions: 0,
             icon: 0,
+            group_constrained: false,
         };
         watch.apply(&ChangeSet::Unreads {
             teams: Arc::from(vec![team("t1"), team("t2")]),
@@ -496,6 +497,7 @@ mod tests {
                 has_unreads: true,
                 mentions: 0,
                 icon: 0,
+                group_constrained: false,
             }]),
         };
         watch.apply(&t1);

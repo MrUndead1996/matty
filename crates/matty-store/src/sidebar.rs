@@ -695,6 +695,9 @@ pub struct TeamWithUnreads {
     /// The team's `last_team_icon_update`: 0 when it has no icon, else the
     /// version of the icon to show on the rail (#89).
     pub icon: i64,
+    /// Its membership follows linked LDAP/SAML groups, so only their
+    /// members can be invited (#958).
+    pub group_constrained: bool,
 }
 
 /// Every team the user is on, in rail order, with unread state from its
@@ -711,8 +714,8 @@ pub fn teams_with_unreads(
     let mut result: Vec<TeamWithUnreads> = teams
         .query_map([], |row| {
             let data: String = row.get(3)?;
-            let icon = serde_json::from_str::<Team>(&data)
-                .map(|team| team.last_team_icon_update)
+            let (icon, group_constrained) = serde_json::from_str::<Team>(&data)
+                .map(|team| (team.last_team_icon_update, team.group_constrained))
                 .unwrap_or_default();
             Ok(TeamWithUnreads {
                 id: row.get(0)?,
@@ -721,6 +724,7 @@ pub fn teams_with_unreads(
                 has_unreads: false,
                 mentions: 0,
                 icon,
+                group_constrained,
             })
         })?
         .collect::<rusqlite::Result<_>>()?;

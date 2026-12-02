@@ -324,6 +324,7 @@ async fn add_members_offers_the_team_people_not_in_the_channel() {
     sync.send(Command::NonMembers {
         team_id: "t1".into(),
         channel_id: "c1".into(),
+        group_constrained: false,
     });
     let ChangeSet::NonMembers { channel_id, users } =
         next(&changes, |c| matches!(c, ChangeSet::NonMembers { .. })).await

@@ -168,6 +168,7 @@ pub(crate) enum Write {
     NonMembers {
         team_id: String,
         channel_id: String,
+        group_constrained: bool,
     },
     CommonTeams {
         channel_id: String,
@@ -250,6 +251,7 @@ pub(crate) enum Write {
     },
     TeamNonMembers {
         team_id: String,
+        group_constrained: bool,
     },
     TeamSettings {
         team_id: String,
@@ -618,7 +620,7 @@ impl Write {
             }
             Self::JoinTeam { team_id }
             | Self::LeaveTeam { team_id }
-            | Self::TeamNonMembers { team_id }
+            | Self::TeamNonMembers { team_id, .. }
             | Self::TeamSettings { team_id }
             | Self::TeamAdmins { team_id }
             | Self::TeamPeople { team_id }
@@ -1238,11 +1240,12 @@ pub(crate) async fn run(
             Write::NonMembers {
                 team_id,
                 channel_id,
+                group_constrained,
             } => {
                 let mut users = Vec::new();
                 for page in 0..PEOPLE_PAGES {
                     let batch = client
-                        .users_not_in_channel(&team_id, &channel_id, page, PAGE)
+                        .users_not_in_channel(&team_id, &channel_id, group_constrained, page, PAGE)
                         .await?;
                     let last = batch.len() < PAGE as usize;
                     users.extend(batch);
@@ -1563,10 +1566,15 @@ pub(crate) async fn run(
                 posts.sort_by_key(|post| std::cmp::Reverse(post.create_at));
                 Some(Loaded::Listing { listing, posts })
             }
-            Write::TeamNonMembers { team_id } => {
+            Write::TeamNonMembers {
+                team_id,
+                group_constrained,
+            } => {
                 let mut users = Vec::new();
                 for page in 0..PEOPLE_PAGES {
-                    let batch = client.users_not_in_team(&team_id, page, PAGE).await?;
+                    let batch = client
+                        .users_not_in_team(&team_id, group_constrained, page, PAGE)
+                        .await?;
                     let last = batch.len() < PAGE as usize;
                     users.extend(batch);
                     if last {

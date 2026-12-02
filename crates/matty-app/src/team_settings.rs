@@ -5,6 +5,7 @@
 use gpui_kit::{
     App, AppContext as _, Context, Entity, EventEmitter, Focusable as _, IntoElement,
     ParentElement as _, Render, SharedString, Styled as _, StyledImage as _, Window, div,
+    prelude::FluentBuilder as _,
 };
 
 use crate::style::{self, TypeStyleExt as _};
@@ -37,6 +38,9 @@ pub struct TeamSettings {
     pub icon: i64,
     /// The invite link, when the server gave its id.
     pub link: Option<SharedString>,
+    /// Linked LDAP/SAML groups add and remove its members, so it can't be
+    /// opened to everyone or joined by link (#958).
+    pub group_synced: bool,
 }
 
 /// What the dialog asked for.
@@ -387,8 +391,10 @@ impl Render for TeamSettingsView {
         let domains = Field::new("team-settings.domains", &self.domains)
             .label(t!("team-settings-domains"))
             .description(t!("team-settings-domains-detail"));
+        let group_synced = self.team.as_ref().is_some_and(|team| team.group_synced);
         let open = Switch::new("team-settings.open.switch")
             .checked(self.open)
+            .disabled(group_synced)
             .aria_label(t!("team-settings-open"))
             .on_change(cx.listener(|this, &next: &bool, _, cx| {
                 this.open = next;
@@ -483,12 +489,16 @@ impl Render for TeamSettingsView {
                             .flex_col()
                             .gap(theme.space(0.5))
                             .child(label(t!("team-settings-open")))
-                            .child(detail(t!("team-settings-open-detail"))),
+                            .child(detail(if group_synced {
+                                t!("team-settings-open-synced")
+                            } else {
+                                t!("team-settings-open-detail")
+                            })),
                     )
                     .child(div().flex_none().child(open)),
             )
             .child(domains)
-            .child(invite)
+            .when(!group_synced, |form| form.child(invite))
             .child(
                 div()
                     .flex()

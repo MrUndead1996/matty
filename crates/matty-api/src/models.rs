@@ -329,6 +329,9 @@ pub struct Team {
     pub last_team_icon_update: i64,
     /// Milliseconds since the epoch; nonzero when archived.
     pub delete_at: i64,
+    /// Its membership follows linked LDAP/SAML groups (licensed servers).
+    #[serde(deserialize_with = "null_as_default")]
+    pub group_constrained: bool,
 }
 
 /// The user's membership in a team.
@@ -413,6 +416,11 @@ pub struct Channel {
     /// a channel that was never shared.
     #[serde(deserialize_with = "null_as_default")]
     pub shared: bool,
+    /// Membership follows the LDAP or SAML groups linked to it (a
+    /// licensed server's group sync): only group members can be added,
+    /// and people come and go with their groups.
+    #[serde(deserialize_with = "null_as_default")]
+    pub group_constrained: bool,
 }
 
 /// A channel's banner: a line of text across the channel in a color.
