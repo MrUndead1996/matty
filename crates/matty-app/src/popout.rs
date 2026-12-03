@@ -1511,24 +1511,32 @@ impl PopOutView {
             },
             ChannelEvent::Rename { name, url } => matty_sync::Command::PatchChannel {
                 channel_id,
-                display_name: Some(name.to_string()),
-                name: url.as_ref().map(ToString::to_string),
-                header: None,
-                purpose: None,
+                patch: matty_api::ChannelPatch {
+                    display_name: Some(name.to_string()),
+                    name: url.as_ref().map(ToString::to_string),
+                    ..Default::default()
+                },
             },
             ChannelEvent::SetHeader(text) => matty_sync::Command::PatchChannel {
                 channel_id,
-                display_name: None,
-                name: None,
-                header: Some(text.to_string()),
-                purpose: None,
+                patch: matty_api::ChannelPatch {
+                    header: Some(text.to_string()),
+                    ..Default::default()
+                },
             },
             ChannelEvent::SetPurpose(text) => matty_sync::Command::PatchChannel {
                 channel_id,
-                display_name: None,
-                name: None,
-                header: None,
-                purpose: Some(text.to_string()),
+                patch: matty_api::ChannelPatch {
+                    purpose: Some(text.to_string()),
+                    ..Default::default()
+                },
+            },
+            ChannelEvent::SetBanner(banner) => matty_sync::Command::PatchChannel {
+                channel_id,
+                patch: matty_api::ChannelPatch {
+                    banner_info: Some(banner.clone()),
+                    ..Default::default()
+                },
             },
             ChannelEvent::SetNotifications {
                 muted,

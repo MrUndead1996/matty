@@ -103,6 +103,19 @@ impl PostReaction {
 /// (`links::EditedMark`), or these markers when it has none. Pinned and Saved carry their
 /// icon so they read at a glance without competing with the author. Each
 /// is its own header child, which centres it on the name and time.
+/// A channel banner's background from its CSS `color`, with black or
+/// white text, whichever reads on it, as the official client picks.
+pub(crate) fn banner_colors(color: &str) -> Option<(gpui_kit::Rgba, gpui_kit::Hsla)> {
+    let background = crate::mattermost_theme::parse_color(color)?;
+    let luminance = 0.299 * background.r + 0.587 * background.g + 0.114 * background.b;
+    let foreground = if luminance > 0.5 {
+        gpui_kit::black()
+    } else {
+        gpui_kit::white()
+    };
+    Some((background, foreground))
+}
+
 pub fn post_markers(post: &Post, theme: &UiTheme) -> Vec<gpui_kit::AnyElement> {
     let muted = theme.colors.muted_foreground;
     let label = |text: SharedString| {
@@ -897,6 +910,9 @@ pub struct ChannelRights {
     pub edit: bool,
     /// Archive it: `delete_public_channel` or `delete_private_channel`.
     pub archive: bool,
+    /// Set its banner: a licensed server's `manage_public_channel_banner`
+    /// or `manage_private_channel_banner`.
+    pub banner: bool,
     /// Make a public channel private (`convert_public_channel_to_private`)
     /// or a private one public (`convert_private_channel_to_public`).
     pub convert: bool,
@@ -956,6 +972,7 @@ impl ChannelRights {
         members: false,
         edit: false,
         archive: false,
+        banner: false,
         convert: false,
         unarchive: false,
         leave: false,
@@ -978,6 +995,8 @@ impl Default for ChannelRights {
             members: true,
             edit: true,
             archive: true,
+            // Banners need a license, so this one waits for the server.
+            banner: false,
             convert: true,
             unarchive: true,
             leave: true,
@@ -1058,8 +1077,10 @@ pub struct ChannelModel {
     /// A direct message with a deactivated person (#993): it reads, and
     /// the composer gives way to a note, as when archived.
     pub deactivated: bool,
-    /// The channel's banner under its header: its text and CSS color.
-    pub banner: Option<(SharedString, SharedString)>,
+    /// The channel's banner as saved, shown or not, while the server's
+    /// license offers banners (Enterprise Advanced); it shows under the
+    /// header when on with text and a color.
+    pub banner: Option<matty_api::models::ChannelBanner>,
     /// Shared with other servers: the header marks it, as Mattermost does.
     pub shared: bool,
 }
@@ -1741,6 +1762,8 @@ pub enum ChannelEvent {
     SetHeader(SharedString),
     /// The user changed the purpose; the view already shows it.
     SetPurpose(SharedString),
+    /// The user saved the channel's banner; the view already shows it.
+    SetBanner(matty_api::models::ChannelBanner),
     /// The user confirmed leaving the channel from its header menu.
     Leave,
     /// "Archive channel" was confirmed (#208).
@@ -1906,6 +1929,7 @@ pub struct ChannelView {
     /// id, name, kind and channels.
     categories: Vec<MoveTarget>,
     edit: Entity<ChannelEditView>,
+    banner_edit: Entity<crate::channel_settings::BannerView>,
     notifications: Entity<NotificationsView>,
     add_members: Entity<AddMembersView>,
     /// A channel whose Add members dialog opens once it has loaded, for
@@ -2423,6 +2447,7 @@ impl ChannelView {
         let menu = cx.new(|cx| MenuState::new([], cx));
         let header_menu = cx.new(|cx| MenuState::new([], cx));
         let edit = cx.new(|cx| ChannelEditView::new(window, cx));
+        let banner_edit = cx.new(|cx| crate::channel_settings::BannerView::new(window, cx));
         let notifications = cx.new(|_| NotificationsView::new());
         let add_members = cx.new(|cx| AddMembersView::new(window, cx));
         let picker = cx.new(|cx| EmojiPickerState::new(crate::emoji::categories(), window, cx));
@@ -2469,6 +2494,13 @@ impl ChannelView {
                 }
                 this.apply_edit(*field, value.clone(), url.clone(), cx);
             }),
+            cx.subscribe(
+                &banner_edit,
+                |this, _, event: &crate::channel_settings::BannerEvent, cx| {
+                    let crate::channel_settings::BannerEvent::Save(banner) = event;
+                    this.apply_banner(banner.clone(), cx);
+                },
+            ),
             cx.subscribe(&add_members, |this, _, event: &AddMembersEvent, cx| {
                 if let AddMembersEvent::GroupMembers(group_id) = event {
                     cx.emit(ChannelEvent::GroupMembers(group_id.clone()));
@@ -2585,6 +2617,7 @@ impl ChannelView {
             header_menu,
             categories: Vec::new(),
             edit,
+            banner_edit,
             notifications,
             add_members,
             add_members_for: None,
@@ -5396,6 +5429,20 @@ impl ChannelView {
                     t!("chan-menu-rename"),
                     ChannelField::Name,
                 ));
+            }
+            if rights.banner && model.is_some_and(|model| model.banner.is_some()) {
+                let banner_view = view.clone();
+                items.push(
+                    MenuItem::new("channel.menu.banner", t!("chan-menu-banner")).on_click(
+                        move |_, window, cx| {
+                            banner_view
+                                .update(cx, |this, cx| this.edit_banner(window, cx))
+                                .ok();
+                        },
+                    ),
+                );
+            }
+            if rights.edit || rights.banner {
                 items.push(MenuItem::separator());
             }
             if rights.members {
@@ -5645,6 +5692,41 @@ impl ChannelView {
         cx.emit(event);
     }
 
+    /// Opens the banner dialog on the channel's saved banner.
+    fn edit_banner(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(model) = self.model.as_ref() else {
+            return;
+        };
+        if !model.rights.banner {
+            return;
+        }
+        let Some(banner) = model.banner.clone() else {
+            return;
+        };
+        self.banner_edit
+            .update(cx, |view, cx| view.open(banner, window, cx));
+    }
+
+    /// Shows a saved banner now and tells sync.
+    fn apply_banner(&mut self, banner: matty_api::models::ChannelBanner, cx: &mut Context<Self>) {
+        let Some(model) = self.model.as_mut().map(Rc::make_mut) else {
+            return;
+        };
+        if model.banner.as_ref() == Some(&banner) {
+            return;
+        }
+        model.banner = Some(banner.clone());
+        cx.notify();
+        cx.emit(ChannelEvent::SetBanner(banner));
+    }
+
+    fn banner_dialog(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let handle = self.banner_edit.read(cx).handle().clone();
+        let popup = dialog_popup("channel.banner-edit.popup", t!("channel-banner-title"), cx)
+            .child(self.banner_edit.clone());
+        dialog("channel.banner-edit", &handle, popup, window, cx)
+    }
+
     fn edit_dialog(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let handle = self.edit.read(cx).handle().clone();
         let title = self.edit.read(cx).field().title();
@@ -5699,15 +5781,9 @@ impl ChannelView {
     /// line in the admin's color, with black or white text, whichever
     /// reads on it, as the official client draws it. Its links open.
     fn banner(channel: &ChannelModel, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
-        let (text, color) = channel.banner.as_ref()?;
+        let (text, color) = channel.banner.as_ref()?.shown()?;
         let theme = UiTheme::read(cx).clone();
-        let background = crate::mattermost_theme::parse_color(color)?;
-        let luminance = 0.299 * background.r + 0.587 * background.g + 0.114 * background.b;
-        let foreground: gpui_kit::Hsla = if luminance > 0.5 {
-            gpui_kit::black()
-        } else {
-            gpui_kit::white()
-        };
+        let (background, foreground) = banner_colors(color)?;
         let (plain, links) = crate::main_window::announcement_text(text);
         let underline = gpui_kit::HighlightStyle {
             underline: Some(gpui_kit::UnderlineStyle {
@@ -5731,7 +5807,7 @@ impl ChannelView {
                     .ok();
             }
         });
-        let full = text.clone();
+        let full = SharedString::from(text.to_owned());
         Some(
             div()
                 .id("channel.banner")
@@ -7795,6 +7871,7 @@ impl Render for ChannelView {
             )
             .child(self.delete_dialog(window, cx))
             .child(self.edit_dialog(window, cx))
+            .child(self.banner_dialog(window, cx))
             .child(self.notifications_dialog(window, cx))
             .child(self.add_members_dialog(window, cx))
             .child(self.leave_dialog(window, cx))

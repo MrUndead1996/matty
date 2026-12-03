@@ -44,6 +44,9 @@ pub struct ChannelPatch {
     /// What the channel is for.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub purpose: Option<String>,
+    /// The banner across the channel (Enterprise Advanced).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub banner_info: Option<crate::models::ChannelBanner>,
 }
 
 /// The fields of the user's own profile to change, as `PUT users/{id}/patch`

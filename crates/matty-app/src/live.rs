@@ -1797,6 +1797,11 @@ impl Live {
                 "manage_private_channel_properties",
             ),
             archive: !default && either("delete_public_channel", "delete_private_channel"),
+            banner: self.channel_banners
+                && either(
+                    "manage_public_channel_banner",
+                    "manage_private_channel_banner",
+                ),
             convert: !default
                 && if public {
                     may("convert_public_channel_to_private")
@@ -1827,8 +1832,9 @@ impl Live {
             .is_some_and(|channel| channel.id == row.id.as_ref() && channel.group_constrained)
     }
 
-    /// The open channel's banner, when the license shows banners.
-    fn channel_banner(&self) -> Option<(SharedString, SharedString)> {
+    /// The open channel's banner as saved (an empty one if it never had
+    /// one), when the license offers banners.
+    fn channel_banner(&self) -> Option<matty_api::models::ChannelBanner> {
         if !self.channel_banners {
             return None;
         }
@@ -1837,8 +1843,7 @@ impl Live {
             .channel
             .as_ref()
             .filter(|channel| channel.id == row.id.as_ref())?;
-        let (text, color) = channel.banner_info.as_ref()?.shown()?;
-        Some((text.to_owned().into(), color.to_owned().into()))
+        Some(channel.banner_info.clone().unwrap_or_default())
     }
 
     /// Whether people may report messages in the open channel: content
@@ -7180,6 +7185,7 @@ mod tests {
             members: true,
             edit: true,
             archive: false,
+            banner: false,
             convert: false,
             unarchive: false,
             leave: true,
@@ -7214,6 +7220,7 @@ mod tests {
                 members: false,
                 edit: false,
                 archive: true,
+                banner: false,
                 convert: true,
                 unarchive: true,
                 leave: true,

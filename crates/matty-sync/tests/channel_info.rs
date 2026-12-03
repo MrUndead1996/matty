@@ -124,10 +124,10 @@ async fn channel_settings_reach_the_server_and_come_back() {
 
     sync.send(Command::PatchChannel {
         channel_id: "c1".into(),
-        display_name: None,
-        name: None,
-        header: Some("Ship it".into()),
-        purpose: None,
+        patch: matty_api::ChannelPatch {
+            header: Some("Ship it".into()),
+            ..Default::default()
+        },
     });
     next(
         &changes,

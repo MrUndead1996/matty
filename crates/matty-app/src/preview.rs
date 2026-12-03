@@ -1351,7 +1351,18 @@ pub fn channel(id: &str) -> Option<ChannelModel> {
         offline: connection() == crate::main_window::ConnectionState::Offline,
         archived: false,
         deactivated: false,
-        banner: None,
+        // `MATTY_PREVIEW=banner` licenses banners, with one on general.
+        banner: (value().as_deref() == Some("banner")).then(|| {
+            if id == "general" {
+                matty_api::models::ChannelBanner {
+                    enabled: true,
+                    text: "Release freeze until Friday: ask in #release before merging".into(),
+                    background_color: "#1c58d9".into(),
+                }
+            } else {
+                Default::default()
+            }
+        }),
         shared: false,
         id: row.id.clone(),
         name: row.name.clone(),
@@ -1394,7 +1405,10 @@ pub fn channel(id: &str) -> Option<ChannelModel> {
         rights: if id == "release-2026-11" {
             crate::channel::ChannelRights::NONE
         } else {
-            crate::channel::ChannelRights::default()
+            crate::channel::ChannelRights {
+                banner: value().as_deref() == Some("banner"),
+                ..Default::default()
+            }
         },
         delete_others: true,
         admins: vec!["u-priya".into()],

@@ -1,6 +1,7 @@
 //! Editing a channel from its header menu (PLAN §3 M1 channel management):
 //! rename, header and purpose share one small dialog, as does naming the
-//! private channel a group message becomes.
+//! private channel a group message becomes. A licensed server's channel
+//! banner has its own.
 
 use gpui_kit::{
     App, AppContext as _, Context, Entity, EventEmitter, Focusable as _, InteractiveElement as _,
@@ -14,6 +15,7 @@ use crate::t;
 use crate::ui::{
     alert::{Alert, AlertVariant},
     button::{Button, ButtonVariant},
+    color_picker::{ColorPicker, ColorPickerEvent, ColorPickerState, ColorSwatch, Oklch},
     dialog::{DialogHandle, dialog_description, dialog_title},
     field::Field,
     input::{Input, InputEvent, InputState},
@@ -499,6 +501,335 @@ impl Render for ChannelEditView {
                                         cx.listener(|this, _, window, cx| this.save(window, cx)),
                                     ),
                             ),
+                    ),
+            )
+    }
+}
+
+/// What the banner dialog decided.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BannerEvent {
+    Save(matty_api::models::ChannelBanner),
+}
+
+/// Mattermost's limit on a banner's text.
+pub const BANNER_MAX_LEN: usize = 1024;
+
+/// The color a banner starts with, as in the official client.
+const BANNER_DEFAULT_COLOR: &str = "#dddddd";
+
+/// Colors offered beside the sliders, by name: gray, then the hues a
+/// banner usually carries.
+const BANNER_SWATCHES: [(&str, &str); 6] = [
+    ("channel-banner-swatch-gray", "#dddddd"),
+    ("channel-banner-swatch-red", "#d24b4e"),
+    ("channel-banner-swatch-orange", "#ec8832"),
+    ("channel-banner-swatch-yellow", "#ffbc1f"),
+    ("channel-banner-swatch-green", "#3db887"),
+    ("channel-banner-swatch-blue", "#1c58d9"),
+];
+
+/// `typed` as `#rrggbb` when it is a whole hex color, with or without `#`.
+fn banner_hex(typed: &str) -> Option<String> {
+    let digits = typed.trim().trim_start_matches('#').to_ascii_lowercase();
+    if digits.len() != 6 || !digits.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    Some(format!("#{digits}"))
+}
+
+fn oklch_of(hex: &str) -> Option<Oklch> {
+    crate::mattermost_theme::parse_color(hex).map(Oklch::from_rgba)
+}
+
+/// The channel banner dialog (Mattermost's Channel Settings,
+/// Configuration): on or off, its text and its color, with a preview.
+pub struct BannerView {
+    handle: DialogHandle,
+    saved: matty_api::models::ChannelBanner,
+    enabled: bool,
+    text: Entity<InputState>,
+    hex: Entity<InputState>,
+    picker: Entity<ColorPickerState>,
+    /// The color to save, `#rrggbb`: typed whole or picked.
+    color: String,
+    focus_text: bool,
+    _subscriptions: [gpui_kit::Subscription; 3],
+}
+
+impl EventEmitter<BannerEvent> for BannerView {}
+
+impl BannerView {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let text = cx.new(|cx| {
+            let mut input = InputState::new(window, cx);
+            input.set_placeholder(t!("channel-banner-text-placeholder"), window, cx);
+            input
+        });
+        let hex = cx.new(|cx| InputState::new(window, cx));
+        let start = oklch_of(BANNER_DEFAULT_COLOR).unwrap_or(Oklch::new(0.9, 0., 0.));
+        let picker = cx.new(|cx| ColorPickerState::new(start, cx));
+        let subscriptions = [
+            cx.subscribe_in(&text, window, |this, _, event: &InputEvent, window, cx| {
+                if let InputEvent::PressEnter { .. } = event {
+                    this.save(window, cx);
+                } else {
+                    cx.notify();
+                }
+            }),
+            cx.subscribe_in(&hex, window, |this, _, event: &InputEvent, window, cx| {
+                if let InputEvent::PressEnter { .. } = event {
+                    this.save(window, cx);
+                    return;
+                }
+                let typed = this.hex.read(cx).value().to_string();
+                if let Some(hex) = banner_hex(&typed)
+                    && hex != this.color
+                {
+                    this.color = hex;
+                    if let Some(color) = oklch_of(&this.color) {
+                        this.picker
+                            .update(cx, |picker, cx| picker.set_value(color, window, cx));
+                    }
+                }
+                cx.notify();
+            }),
+            cx.subscribe_in(
+                &picker,
+                window,
+                |this, _, event: &ColorPickerEvent, window, cx| {
+                    let ColorPickerEvent::Change(picked) = *event;
+                    // Setting the sliders from a typed color comes back
+                    // here a hair off; the typed color stands.
+                    if oklch_of(&this.color).is_some_and(|color| near(color, picked)) {
+                        return;
+                    }
+                    this.color = crate::style::palette::css_hex(picked.to_rgba());
+                    let color = this.color.clone();
+                    this.hex
+                        .update(cx, |hex, cx| hex.set_value(color, window, cx));
+                    cx.notify();
+                },
+            ),
+        ];
+        Self {
+            handle: DialogHandle::new(false),
+            saved: matty_api::models::ChannelBanner::default(),
+            enabled: false,
+            text,
+            hex,
+            picker,
+            color: BANNER_DEFAULT_COLOR.to_owned(),
+            focus_text: false,
+            _subscriptions: subscriptions,
+        }
+    }
+
+    pub fn handle(&self) -> &DialogHandle {
+        &self.handle
+    }
+
+    /// Opens the dialog on the channel's saved `banner`.
+    pub fn open(
+        &mut self,
+        banner: matty_api::models::ChannelBanner,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.enabled = banner.enabled;
+        self.color =
+            banner_hex(&banner.background_color).unwrap_or_else(|| BANNER_DEFAULT_COLOR.to_owned());
+        let text = banner.text.clone();
+        self.text
+            .update(cx, |input, cx| input.set_value(text, window, cx));
+        let color = self.color.clone();
+        self.hex
+            .update(cx, |hex, cx| hex.set_value(color.clone(), window, cx));
+        if let Some(picked) = oklch_of(&color) {
+            self.picker
+                .update(cx, |picker, cx| picker.set_value(picked, window, cx));
+        }
+        self.saved = banner;
+        self.handle.open(window, cx);
+        self.focus_text = self.enabled;
+        cx.notify();
+    }
+
+    /// The banner the dialog would save.
+    fn banner(&self, cx: &App) -> matty_api::models::ChannelBanner {
+        matty_api::models::ChannelBanner {
+            enabled: self.enabled,
+            text: self.text.read(cx).value().trim().to_owned(),
+            background_color: self.color.clone(),
+        }
+    }
+
+    /// What stops a save: an on banner needs its text, within the limit.
+    fn problem(&self, cx: &App) -> Option<SharedString> {
+        let len = self.text.read(cx).value().trim().chars().count();
+        if len > BANNER_MAX_LEN {
+            return Some(t!("channel-edit-too-long", max = BANNER_MAX_LEN));
+        }
+        (self.enabled && len == 0).then(|| t!("channel-banner-text-required"))
+    }
+
+    fn can_save(&self, cx: &App) -> bool {
+        self.problem(cx).is_none() && self.banner(cx) != self.saved
+    }
+
+    fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.can_save(cx) {
+            return;
+        }
+        let banner = self.banner(cx);
+        self.handle.close(window, cx);
+        cx.emit(BannerEvent::Save(banner));
+    }
+
+    fn preview(&self, theme: &UiTheme, cx: &App) -> Option<gpui_kit::AnyElement> {
+        let text = self.text.read(cx).value().trim().to_string();
+        if !self.enabled || text.is_empty() {
+            return None;
+        }
+        let (background, foreground) = crate::channel::banner_colors(&self.color)?;
+        let (plain, _) = crate::main_window::announcement_text(&text);
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .gap(theme.space(1.))
+                .child(
+                    div()
+                        .type_style(style::UI_STRONG, theme)
+                        .text_color(theme.colors.foreground)
+                        .child(t!("channel-edit-preview")),
+                )
+                .child(
+                    div()
+                        .px(theme.space(3.))
+                        .py(theme.space(1.5))
+                        .rounded(theme.radius.md)
+                        .flex()
+                        .justify_center()
+                        .bg(background)
+                        .text_color(foreground)
+                        .type_style(style::UI_STRONG, theme)
+                        .child(div().min_w_0().truncate().child(plain)),
+                )
+                .into_any_element(),
+        )
+    }
+}
+
+/// Two colors a slider step or less apart.
+fn near(a: Oklch, b: Oklch) -> bool {
+    let hue = (a.hue - b.hue).rem_euclid(360.);
+    (a.lightness - b.lightness).abs() < 0.02
+        && (a.chroma - b.chroma).abs() < 0.01
+        && (hue.min(360. - hue) < 2. || a.chroma < 0.01)
+}
+
+impl Render for BannerView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = UiTheme::read(cx).clone();
+        if self.focus_text {
+            self.focus_text = false;
+            let focus = self.text.read(cx).focus_handle(cx);
+            window.on_next_frame(move |window, cx| window.focus(&focus, cx));
+        }
+        let view = cx.weak_entity();
+        let len = self.text.read(cx).value().trim().chars().count();
+        let mut text = Field::new("channel.banner-edit.text", &self.text)
+            .label(t!("channel-banner-text-label"));
+        text = match self.problem(cx) {
+            Some(problem) => text.error(problem),
+            _ => text.description(t!("channel-edit-count", len = len, max = BANNER_MAX_LEN)),
+        };
+        let swatches = BANNER_SWATCHES.iter().filter_map(|(key, hex)| {
+            Some(ColorSwatch::new(
+                crate::i18n::text(key, &[]),
+                oklch_of(hex)?,
+            ))
+        });
+        let switch_title = t!("channel-banner-enable");
+        div()
+            .flex()
+            .flex_col()
+            .gap(theme.space(4.))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.space(1.))
+                    .child(
+                        dialog_title("channel.banner-edit.title", cx)
+                            .child(t!("channel-banner-title")),
+                    )
+                    .child(
+                        dialog_description("channel.banner-edit.description", cx)
+                            .child(t!("channel-banner-description")),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(theme.space(4.))
+                    .child(
+                        div()
+                            .type_style(style::UI, &theme)
+                            .text_color(theme.colors.foreground)
+                            .child(switch_title.clone()),
+                    )
+                    .child(
+                        Switch::new("channel.banner-edit.enabled")
+                            .checked(self.enabled)
+                            .aria_label(switch_title)
+                            .on_change(move |&next, _, cx| {
+                                view.update(cx, |this, cx| {
+                                    this.enabled = next;
+                                    this.focus_text = next;
+                                    cx.notify();
+                                })
+                                .ok();
+                            }),
+                    ),
+            )
+            .when(self.enabled, |body| {
+                body.child(text).child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(theme.space(2.))
+                        .child(
+                            Field::new("channel.banner-edit.color", &self.hex)
+                                .label(t!("channel-banner-color-label")),
+                        )
+                        .child(ColorPicker::new(&self.picker).swatches(swatches)),
+                )
+            })
+            .children(self.preview(&theme, cx))
+            .child(
+                div()
+                    .flex()
+                    .justify_end()
+                    .gap(theme.space(2.))
+                    .pt(theme.space(2.))
+                    .child(
+                        Button::new("channel.banner-edit.cancel")
+                            .variant(ButtonVariant::Outline)
+                            .label(t!("channel-settings-cancel"))
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.handle.close(window, cx);
+                            })),
+                    )
+                    .child(
+                        Button::new("channel.banner-edit.save")
+                            .variant(ButtonVariant::Default)
+                            .disabled(!self.can_save(cx))
+                            .label(t!("channel-settings-save"))
+                            .on_click(cx.listener(|this, _, window, cx| this.save(window, cx))),
                     ),
             )
     }
@@ -1019,7 +1350,7 @@ impl Render for NotificationsView {
 
 #[cfg(test)]
 mod tests {
-    use super::{NotifyDefaults, url_problem};
+    use super::{BANNER_SWATCHES, NotifyDefaults, banner_hex, near, oklch_of, url_problem};
     use crate::channel::NotifyLevel;
 
     #[test]
@@ -1062,5 +1393,23 @@ mod tests {
             assert!(url_problem(bad).is_some(), "{bad} should be refused");
         }
         assert!(url_problem(&"a".repeat(65)).is_some());
+    }
+
+    #[test]
+    fn a_banner_color_is_a_whole_hex_color() {
+        assert_eq!(banner_hex("#1C58D9").as_deref(), Some("#1c58d9"));
+        assert_eq!(banner_hex(" 3db887 ").as_deref(), Some("#3db887"));
+        assert_eq!(banner_hex("#1c58d").as_deref(), None);
+        assert_eq!(banner_hex("#1c58dz").as_deref(), None);
+        assert_eq!(banner_hex("red"), None);
+    }
+
+    #[test]
+    fn every_banner_swatch_round_trips_through_the_picker() {
+        for (_, hex) in BANNER_SWATCHES {
+            let color = oklch_of(hex).expect("a swatch parses");
+            assert_eq!(crate::style::palette::css_hex(color.to_rgba()), hex);
+            assert!(near(color, color));
+        }
     }
 }

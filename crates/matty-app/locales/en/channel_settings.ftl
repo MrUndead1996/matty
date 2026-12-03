@@ -66,3 +66,18 @@ channel-notifications-threads-detail = Notify me about every reply in threads I 
 channel-notifications-sound = Notification sound
 channel-notifications-sound-detail = Play a sound with desktop notifications from this channel.
 channel-notifications-sound-name = Sound for this channel
+
+## The channel banner (Enterprise Advanced), from the channel menu.
+channel-banner-title = Channel banner
+channel-banner-description = A line of text across the top of the channel, under its header, for everyone in it.
+channel-banner-enable = Show a banner
+channel-banner-text-label = Banner text
+channel-banner-text-placeholder = Channel banner text
+channel-banner-text-required = Add the banner's text, or turn the banner off.
+channel-banner-color-label = Banner color
+channel-banner-swatch-gray = Gray
+channel-banner-swatch-red = Red
+channel-banner-swatch-orange = Orange
+channel-banner-swatch-yellow = Yellow
+channel-banner-swatch-green = Green
+channel-banner-swatch-blue = Blue

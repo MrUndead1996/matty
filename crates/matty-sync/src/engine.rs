@@ -927,20 +927,14 @@ pub enum Command {
         /// Where it goes.
         category_id: String,
     },
-    /// Renames a channel or changes its header or purpose; `None` leaves
-    /// a field alone. The channel comes back in
-    /// [`ChangeSet::Channel`](crate::ChangeSet::Channel).
+    /// Renames a channel or changes its header, purpose or banner; a
+    /// `None` in `patch` leaves that field alone. The channel comes back
+    /// in [`ChangeSet::Channel`](crate::ChangeSet::Channel).
     PatchChannel {
         /// The channel.
         channel_id: String,
-        /// The new name people see.
-        display_name: Option<String>,
-        /// The new handle in the channel's address.
-        name: Option<String>,
-        /// The new header.
-        header: Option<String>,
-        /// The new purpose.
-        purpose: Option<String>,
+        /// What changes.
+        patch: matty_api::ChannelPatch,
     },
     /// Changes these of the user's notification properties for a channel
     /// (`desktop`, `push`, `mark_unread`, `ignore_channel_mentions`).
@@ -3218,21 +3212,9 @@ impl Engine {
                         });
                     }
                 }
-                Message::Command(Command::PatchChannel {
-                    channel_id,
-                    display_name,
-                    name,
-                    header,
-                    purpose,
-                }) => writes.push(Write::Patch {
-                    channel_id,
-                    patch: matty_api::ChannelPatch {
-                        display_name,
-                        name,
-                        header,
-                        purpose,
-                    },
-                }),
+                Message::Command(Command::PatchChannel { channel_id, patch }) => {
+                    writes.push(Write::Patch { channel_id, patch });
+                }
                 Message::Command(Command::SetChannelNotifications { channel_id, props }) => {
                     writes.push(Write::Notify { channel_id, props });
                 }

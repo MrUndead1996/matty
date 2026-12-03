@@ -1236,6 +1236,18 @@ impl MainWindow {
                     }
                     this.refresh_channel_info(cx);
                 }
+                ChannelEvent::SetBanner(banner) => {
+                    if let Some(id) = this.selected_channel.clone() {
+                        this.patch_channel(
+                            &id,
+                            matty_api::ChannelPatch {
+                                banner_info: Some(banner.clone()),
+                                ..Default::default()
+                            },
+                        );
+                    }
+                    this.refresh_channel_info(cx);
+                }
                 ChannelEvent::SetNotifications {
                     muted,
                     notifications,
@@ -4016,10 +4028,7 @@ impl MainWindow {
         if let Some(live) = &self.live {
             live.send(matty_sync::Command::PatchChannel {
                 channel_id: id.to_owned(),
-                display_name: patch.display_name,
-                name: patch.name,
-                header: patch.header,
-                purpose: patch.purpose,
+                patch,
             });
         }
     }

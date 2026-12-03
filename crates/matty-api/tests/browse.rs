@@ -482,3 +482,38 @@ async fn group_synced_lists_ask_for_the_groups_people_only() {
         .await
         .unwrap();
 }
+
+#[tokio::test]
+async fn a_channel_banner_is_patched_whole() {
+    let server = MockServer::start().await;
+    Mock::given(method("PUT"))
+        .and(path("/api/v4/channels/c1/patch"))
+        .and(body_json(json!({
+            "banner_info": { "enabled": true, "text": "Release freeze", "background_color": "#d24b4e" }
+        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "c1", "team_id": "t1", "type": "O", "name": "c1", "display_name": "C1",
+            "banner_info": { "enabled": true, "text": "Release freeze", "background_color": "#d24b4e" }
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let client = Client::new(server.uri()).unwrap().with_token("t");
+    let banner = matty_api::models::ChannelBanner {
+        enabled: true,
+        text: "Release freeze".into(),
+        background_color: "#d24b4e".into(),
+    };
+    let patch = matty_api::ChannelPatch {
+        banner_info: Some(banner.clone()),
+        ..matty_api::ChannelPatch::default()
+    };
+    assert_eq!(
+        client
+            .patch_channel("c1", &patch)
+            .await
+            .unwrap()
+            .banner_info,
+        Some(banner)
+    );
+}
