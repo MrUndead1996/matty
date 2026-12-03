@@ -1147,6 +1147,8 @@ pub enum Command {
         /// Invite them as guests of these channels (#1275); empty invites
         /// them as members.
         guest_channels: Vec<String>,
+        /// A guest invite's own words, sent in its email; may be empty.
+        message: String,
     },
     /// Adds people to a channel; the counts come back in
     /// [`ChangeSet::Stats`](crate::ChangeSet::Stats).
@@ -1916,6 +1918,7 @@ impl std::fmt::Debug for Command {
                 team_id,
                 emails,
                 guest_channels,
+                ..
             } => f
                 .debug_struct("InviteByEmail")
                 .field("team_id", team_id)
@@ -3345,11 +3348,13 @@ impl Engine {
                     team_id,
                     emails,
                     guest_channels,
+                    message,
                 }) => {
                     writes.push(Write::InviteByEmail {
                         team_id,
                         emails,
                         guest_channels,
+                        message,
                     });
                 }
                 Message::Command(Command::AddMembers {

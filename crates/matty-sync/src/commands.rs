@@ -338,6 +338,7 @@ pub(crate) enum Write {
         team_id: String,
         emails: Vec<String>,
         guest_channels: Vec<String>,
+        message: String,
     },
     /// Saves preferences already applied to the store.
     Preferences(Vec<matty_api::models::Preference>),
@@ -1961,12 +1962,13 @@ pub(crate) async fn run(
                 team_id,
                 emails,
                 guest_channels,
+                message,
             } => {
                 if guest_channels.is_empty() {
                     client.invite_by_email(&team_id, &emails).await?;
                 } else {
                     client
-                        .invite_guests_by_email(&team_id, &emails, &guest_channels)
+                        .invite_guests_by_email(&team_id, &emails, &guest_channels, &message)
                         .await?;
                 }
                 None

@@ -479,11 +479,31 @@ impl MainWindow {
         cx: &mut Context<Self>,
     ) {
         let people = crate::preview::enabled().then(crate::preview::profiles);
-        let channels = self
-            .live
-            .as_ref()
-            .map(|live| live.team_channels(&id))
-            .unwrap_or_default();
+        let channels = match self.live.as_ref() {
+            Some(live) => live.team_channels(&id),
+            // The preview lets guests into the sidebar's channels.
+            None if crate::preview::enabled() => self
+                .sidebar
+                .read(cx)
+                .model()
+                .categories
+                .iter()
+                .flat_map(|category| category.rows.iter())
+                .filter_map(|row| {
+                    let private = match row.kind {
+                        crate::sidebar::ChannelKind::Public => false,
+                        crate::sidebar::ChannelKind::Private => true,
+                        _ => return None,
+                    };
+                    Some(crate::directory::GuestChannel {
+                        id: row.id.clone(),
+                        name: row.name.clone(),
+                        private,
+                    })
+                })
+                .collect(),
+            None => Vec::new(),
+        };
         let group_synced = self
             .live
             .as_ref()
@@ -511,6 +531,7 @@ impl MainWindow {
             people,
             emails,
             guest_channels,
+            message,
         } = event
         else {
             return;
@@ -532,6 +553,7 @@ impl MainWindow {
                 team_id: team_id.to_string(),
                 emails: emails.clone(),
                 guest_channels: guest_channels.clone(),
+                message: message.clone(),
             });
         }
     }

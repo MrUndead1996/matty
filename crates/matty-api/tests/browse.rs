@@ -517,3 +517,29 @@ async fn a_channel_banner_is_patched_whole() {
         Some(banner)
     );
 }
+
+#[tokio::test]
+async fn a_guest_invite_carries_its_message() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/v4/teams/t1/invite-guests/email"))
+        .and(body_json(json!({
+            "emails": ["ada@example.com"],
+            "channels": ["c1"],
+            "message": "Welcome aboard"
+        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "status": "OK" })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let client = Client::new(server.uri()).unwrap().with_token("t");
+    client
+        .invite_guests_by_email(
+            "t1",
+            &["ada@example.com".to_string()],
+            &["c1".to_string()],
+            "Welcome aboard",
+        )
+        .await
+        .unwrap();
+}

@@ -82,6 +82,9 @@ invite-guest-no-channels = You're in no channels to add guests to
 invite-guest-no-channel-matches = No channels match “{ $query }”
 invite-guest-emails-label = Guest emails
 invite-guest-emails-hint = Separate addresses with commas. Each gets an email with a link to join the channels ticked above.
+invite-guest-message-set = Set a custom message
+invite-guest-message-label = Custom message
+invite-guest-message-placeholder = Words for the guests, sent with their invite
 invite-guest-send = { $count ->
         [0] Invite as guests
         [one] Invite { $count } guest

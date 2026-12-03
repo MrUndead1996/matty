@@ -152,16 +152,18 @@ impl Client {
     }
 
     /// `POST teams/{team_id}/invite-guests/email`: emails each address an
-    /// invite to join as a guest of `channels` (at least one).
+    /// invite to join as a guest of `channels` (at least one), with
+    /// `message` in the email when it is not empty.
     pub async fn invite_guests_by_email(
         &self,
         team_id: &str,
         emails: &[String],
         channels: &[String],
+        message: &str,
     ) -> Result<(), ApiError> {
         self.post::<_, Value>(
             &format!("teams/{team_id}/invite-guests/email"),
-            &serde_json::json!({ "emails": emails, "channels": channels, "message": "" }),
+            &serde_json::json!({ "emails": emails, "channels": channels, "message": message }),
         )
         .await
         .map(|_| ())

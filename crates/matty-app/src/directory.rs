@@ -18,7 +18,7 @@ use crate::ui::{
     checkbox::Checkbox,
     dialog::{DialogHandle, dialog_description, dialog_title},
     field::Field,
-    input::{Input, InputEvent, InputState},
+    input::{Input, InputEvent, InputState, Textarea, TextareaState},
     input_group::{InputGroup, InputGroupAddon, InputGroupText},
     radio_group::{RadioGroup, RadioItem},
     tag::Tag,
@@ -1265,6 +1265,8 @@ pub enum AddMembersEvent {
         /// Invite the emails as guests of these channels (#1275); empty
         /// invites them as members.
         guest_channels: Vec<String>,
+        /// The guest invite's own words for its email; may be empty.
+        message: String,
     },
     /// A user group was picked (#1069): its people, once the server says
     /// who they are, get ticked.
@@ -1296,6 +1298,9 @@ struct TeamInvite {
     as_guest: bool,
     /// The channels ticked for the guests.
     guest_channels: Vec<SharedString>,
+    /// A message for the guests' email, once "Set a custom message" is
+    /// picked.
+    message: Option<Entity<TextareaState>>,
 }
 
 /// The "Add members" dialog: a searchable, multi-select people list.
@@ -1702,6 +1707,45 @@ impl AddMembersView {
             )
     }
 
+    /// A guest invite's custom message: a link until picked, as the
+    /// official Invite people offers it, then a box for the words.
+    fn guest_message(&self, theme: &UiTheme, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        match self.team.as_ref().and_then(|team| team.message.clone()) {
+            Some(message) => Field::from_control(
+                "invite.guest-message",
+                Textarea::new(&message).bg(theme.colors.popover.blend(theme.control().background)),
+            )
+            .label(t!("invite-guest-message-label"))
+            .into_any_element(),
+            None => div()
+                .flex()
+                .child(
+                    Button::new("invite.guest-message-set")
+                        .variant(ButtonVariant::Link)
+                        .size(ButtonSize::Sm)
+                        .px_0()
+                        .label(t!("invite-guest-message-set"))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            let message = cx.new(|cx| {
+                                TextareaState::new(window, cx)
+                                    .placeholder(t!("invite-guest-message-placeholder"))
+                                    .rows(3)
+                            });
+                            // Typing redraws the dialog, whose render holds
+                            // the box.
+                            cx.observe(&message, |_, _, cx| cx.notify()).detach();
+                            let focus = message.read(cx).focus_handle(cx);
+                            if let Some(team) = this.team.as_mut() {
+                                team.message = Some(message);
+                            }
+                            window.on_next_frame(move |window, cx| window.focus(&focus, cx));
+                            cx.notify();
+                        })),
+                )
+                .into_any_element(),
+        }
+    }
+
     fn toggle(&mut self, user_id: SharedString, cx: &mut Context<Self>) {
         match self.selected.iter().position(|id| *id == user_id) {
             Some(index) => {
@@ -1728,11 +1772,18 @@ impl AddMembersView {
             if emails.is_empty() || guest_channels.is_empty() {
                 return;
             }
+            let message = self
+                .team
+                .as_ref()
+                .and_then(|team| team.message.as_ref())
+                .map(|message| message.read(cx).value().trim().to_owned())
+                .unwrap_or_default();
             self.handle.close(window, cx);
             cx.emit(AddMembersEvent::InviteToTeam {
                 people: Vec::new(),
                 emails,
                 guest_channels,
+                message,
             });
             return;
         }
@@ -1751,6 +1802,7 @@ impl AddMembersView {
                 people,
                 emails,
                 guest_channels: Vec::new(),
+                message: String::new(),
             });
         } else {
             cx.emit(AddMembersEvent::Add(people));
@@ -1857,6 +1909,7 @@ impl Render for AddMembersView {
             .map(|group| self.group_row(group, cx).into_any_element())
             .collect();
         let as_guest = self.inviting_guests();
+        let guest_message = as_guest.then(|| self.guest_message(&theme, cx));
         let team = self.team.clone();
         let rows: Vec<_> = if as_guest {
             team.iter()
@@ -2020,6 +2073,7 @@ impl Render for AddMembersView {
                     )
                 },
             )
+            .children(guest_message)
             .child(
                 div()
                     .flex()
