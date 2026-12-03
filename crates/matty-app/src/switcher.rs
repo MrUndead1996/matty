@@ -388,11 +388,15 @@ impl Switcher {
         trailing: Vec<(SharedString, usize)>,
         cx: &mut App,
     ) {
-        // Direct messages lead with the person's avatar and presence (#135).
+        // Direct messages lead with the person's avatar and presence (#135),
+        // unless a draft's pencil stands in for it.
         let people: Vec<(SharedString, SharedString, Presence, SharedString)> = model
             .categories
             .iter()
             .flat_map(|category| category.rows.iter())
+            .filter(|row| {
+                !model.drafted.contains(&row.id) || model.selected.as_ref() == Some(&row.id)
+            })
             .filter_map(|row| match row.kind {
                 ChannelKind::Direct { presence } => Some((
                     row.id.clone(),

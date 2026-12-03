@@ -71,6 +71,9 @@ struct Place {
     note: Option<SharedString>,
     /// 0 for the shown team, then each other team, then other servers.
     team_order: usize,
+    /// Whether its composer holds an unsent draft, so its row shows a
+    /// pencil as the sidebar's does.
+    drafted: bool,
     /// The name, the handle and the note, lowercase, for matching.
     keys: Keys,
 }
@@ -100,6 +103,7 @@ impl Place {
             home,
             note,
             team_order,
+            drafted: false,
             keys,
         }
     }
@@ -126,13 +130,11 @@ impl Places {
         let mut places = Vec::new();
         for category in &model.categories {
             for row in &category.rows {
-                places.push(Place::new(
-                    row,
-                    row.id.clone(),
-                    category.name.clone(),
-                    None,
-                    0,
-                ));
+                let mut place = Place::new(row, row.id.clone(), category.name.clone(), None, 0);
+                // The channel on screen is where the draft is being written.
+                place.drafted =
+                    model.drafted.contains(&row.id) && model.selected.as_ref() != Some(&row.id);
+                places.push(place);
             }
         }
         for (index, team) in elsewhere.teams.iter().enumerate() {
@@ -425,6 +427,9 @@ fn matches(query: &str, text: &str) -> Option<u8> {
 fn item(place: &Place, group: SharedString) -> CommandItem {
     let row = &place.row;
     let icon = match row.kind {
+        // An unsent draft takes the icon's place, as in the official
+        // switcher ("Has draft").
+        _ if place.drafted => LucideIcon::Pencil,
         ChannelKind::Public => LucideIcon::Hash,
         ChannelKind::Private => LucideIcon::Lock,
         ChannelKind::Direct { .. } => LucideIcon::User,
@@ -692,5 +697,25 @@ mod tests {
         let values: Vec<_> = items.iter().map(|item| item.value.to_string()).collect();
         assert_eq!(values, ["town-square", "general", "random", "quiet", "dm"]);
         assert!(trailing.is_empty());
+    }
+
+    #[test]
+    fn a_drafted_channel_shows_a_pencil_unless_it_is_on_screen() {
+        let mut model = shown();
+        model.drafted = ["random", "general", "dm"]
+            .into_iter()
+            .map(SharedString::from)
+            .collect();
+        let (items, _) = super::items(&model, &Elsewhere::default(), "", false);
+        let icon = |value: &str| {
+            items
+                .iter()
+                .find(|item| item.value.as_ref() == value)
+                .and_then(|item| item.icon)
+        };
+        assert_eq!(icon("random"), Some(LucideIcon::Pencil));
+        assert_eq!(icon("dm"), Some(LucideIcon::Pencil));
+        assert_eq!(icon("general"), Some(LucideIcon::Hash));
+        assert_eq!(icon("town-square"), Some(LucideIcon::Hash));
     }
 }
