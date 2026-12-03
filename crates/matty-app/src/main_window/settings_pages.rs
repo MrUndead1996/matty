@@ -2420,6 +2420,28 @@ impl MainWindow {
                     ),
             );
         }
+        // A browser tab marks unread messages in its title and icon instead.
+        if cfg!(not(target_family = "wasm")) {
+            let label = if cfg!(target_os = "macos") {
+                t!("prefs-unread-badge-dock")
+            } else {
+                t!("prefs-unread-badge")
+            };
+            groups.push(
+                Group::new("preferences.badge", t!("prefs-badge"))
+                    .note(t!("prefs-this-computer"))
+                    .row(
+                        Row::new("preferences.unread-badge", label.clone())
+                            .description(t!("prefs-unread-badge-detail"))
+                            .control(self.local_switch(
+                                "preferences.unread-badge.switch",
+                                label,
+                                self.settings.read(cx).get().unread_badge,
+                                |s, v| s.unread_badge = v,
+                            )),
+                    ),
+            );
+        }
         groups.push(self.test_notification_group(cx));
         groups
     }

@@ -58,6 +58,14 @@ pub fn with_servers(
     Badge::new(mentions, unread)
 }
 
+/// `badge` as the app icon shows it: with `unread` off, mentions only.
+pub fn shown(badge: Badge, unread: bool) -> Badge {
+    match badge {
+        Badge::Unread if !unread => Badge::Clear,
+        badge => badge,
+    }
+}
+
 /// The browser tab's title, as the web app writes it: the mention count
 /// and an unread mark first, then the open channel and team, so a
 /// background tab shows what waits in it.
@@ -113,6 +121,13 @@ mod tests {
 
     fn row(id: &str) -> ChannelRow {
         ChannelRow::new(id, id, ChannelKind::Public)
+    }
+
+    #[test]
+    fn with_the_unread_dot_off_only_mentions_show() {
+        assert_eq!(shown(Badge::Unread, false), Badge::Clear);
+        assert_eq!(shown(Badge::Mentions(2), false), Badge::Mentions(2));
+        assert_eq!(shown(Badge::Unread, true), Badge::Unread);
     }
 
     #[test]

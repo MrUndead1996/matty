@@ -471,6 +471,7 @@ impl MainWindow {
                 crate::apply_theme(window, cx);
                 this.send_cache_limit(cx);
                 this.refresh_servers(cx);
+                this.update_badge(cx);
                 let names = store.read(cx).get().name_format;
                 let ask_images = store.read(cx).get().load_remote_images == RemoteImages::Ask;
                 if let Some(live) = this.live.as_mut() {
@@ -5439,6 +5440,7 @@ impl MainWindow {
         let badge =
             crate::badge::dock_badge(self.sidebar.read(cx).model(), rail.teams(), rail.current());
         let badge = crate::badge::with_servers(badge, rail.servers(), rail.current_server());
+        let badge = crate::badge::shown(badge, self.settings.read(cx).get().unread_badge);
         if badge != self.badge {
             self.badge = badge;
             self.notifier.set_badge(badge);

@@ -359,6 +359,10 @@ pub struct Settings {
     /// Dock icon (macOS) or flashes its taskbar button (Windows), as the
     /// Mattermost desktop app does.
     pub get_attention: bool,
+    /// The app icon's badge shows a dot for unread messages without a
+    /// mention, as the Mattermost desktop app's "Show red badge … to
+    /// indicate unread messages" does; off, it shows mention counts only.
+    pub unread_badge: bool,
     pub cache_size_mb: u32,
     pub download_folder: Option<PathBuf>,
     pub update_channel: UpdateChannel,
@@ -507,6 +511,7 @@ impl Default for Settings {
             launch_minimized: false,
             close_to_tray: false,
             get_attention: true,
+            unread_badge: true,
             cache_size_mb: 500,
             download_folder: None,
             update_channel: UpdateChannel::for_this_build(),
