@@ -656,6 +656,8 @@ pub struct RightPaneView {
     burn_ticker: crate::burn::Ticker,
     list: Entity<MessageListState>,
     composer: Entity<ComposerState>,
+    /// The formatting row's text style menu over `composer`.
+    heading_menu: Entity<MenuState>,
     focus: FocusHandle,
     /// Focus of the thread transcript while a row is keyboard-selected.
     thread_focus: FocusHandle,
@@ -786,6 +788,7 @@ pub struct RightPaneView {
 struct ReplyEdit {
     post: SharedString,
     composer: Entity<ComposerState>,
+    heading: Entity<MenuState>,
     /// Files taken off the reply, which go when the edit is saved.
     removed: Vec<SharedString>,
     /// Files added to the reply, uploading until the edit is saved.
@@ -1343,6 +1346,7 @@ impl RightPaneView {
             composer_cap: px(320.),
             content: None,
             list,
+            heading_menu: crate::channel::format_bar::heading_menu(&composer, cx),
             composer,
             focus: cx.focus_handle(),
             thread_focus: cx.focus_handle(),
@@ -2172,6 +2176,7 @@ impl RightPaneView {
         );
         self.editing = Some(ReplyEdit {
             post: id,
+            heading: crate::channel::format_bar::heading_menu(&composer, cx),
             composer,
             removed: Vec::new(),
             added: UploadTray::new(EDIT_UPLOAD_PREFIX),
@@ -3759,6 +3764,7 @@ impl RightPaneView {
                 editing.post.clone(),
                 crate::post_row::EditBox {
                     composer: editing.composer.clone(),
+                    heading: editing.heading.clone(),
                     cap: self.composer_cap,
                     removed: editing.removed.clone(),
                     added: editing.added.uploads().to_vec(),
@@ -3988,7 +3994,11 @@ impl RightPaneView {
                             }),
                         ))
                         .children(tray)
-                        .children(crate::channel::format_bar::format_row(&self.composer, cx))
+                        .children(crate::channel::format_bar::format_row(
+                            &self.composer,
+                            &self.heading_menu,
+                            cx,
+                        ))
                         .children(crate::channel::format_bar::preview_box(
                             "right-pane.preview",
                             self.previewing,

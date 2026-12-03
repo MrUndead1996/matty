@@ -183,6 +183,8 @@ pub(crate) fn left_after(files: &[PostFile], removed: &[SharedString]) -> usize 
 /// files the edit has taken off the post so far and the ones it adds.
 pub(crate) struct EditBox {
     pub composer: Entity<ComposerState>,
+    /// The formatting row's text style menu over `composer`.
+    pub heading: Entity<crate::ui::menu::MenuState>,
     pub cap: Pixels,
     pub removed: Vec<SharedString>,
     pub added: Vec<crate::attachments::Upload>,

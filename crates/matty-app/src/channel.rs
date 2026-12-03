@@ -454,12 +454,11 @@ pub(crate) fn post_editor(
                 .flex()
                 .items_center()
                 .gap(theme.space(2.))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .children(format_bar::format_row(composer, cx)),
-                )
+                .child(div().flex_1().min_w_0().children(format_bar::format_row(
+                    composer,
+                    &editor.heading,
+                    cx,
+                )))
                 .children(tools),
         )
         .child(
@@ -1860,6 +1859,7 @@ pub enum ChannelEvent {
 struct Editing {
     post: SharedString,
     composer: Entity<ComposerState>,
+    heading: Entity<MenuState>,
     /// Files taken off the post, which go when the edit is saved.
     removed: Vec<SharedString>,
     /// Files added to the post, uploading until the edit is saved.
@@ -1965,6 +1965,8 @@ pub struct ChannelView {
     /// Made at the first render, when this view's entity exists.
     transcript: Option<Entity<Transcript>>,
     composer: Entity<ComposerState>,
+    /// The formatting row's text style menu over `composer`.
+    heading_menu: Entity<MenuState>,
     /// One menu for every post: its items are set when it opens.
     menu: Entity<MenuState>,
     /// The channel name's menu: rename, header, purpose, leave.
@@ -2656,6 +2658,7 @@ impl ChannelView {
             model: None,
             rows: Rc::new(rows),
             list,
+            heading_menu: format_bar::heading_menu(&composer, cx),
             composer,
             menu,
             header_menu,
@@ -4488,6 +4491,7 @@ impl ChannelView {
         });
         self.editing = Some(Editing {
             post: id,
+            heading: format_bar::heading_menu(&composer, cx),
             composer,
             removed: Vec::new(),
             added: UploadTray::new(EDIT_UPLOAD_PREFIX),
@@ -7268,6 +7272,7 @@ impl ChannelView {
                                 .filter(|editing| editing.post == post.id)
                                 .map(|editing| crate::post_row::EditBox {
                                     composer: editing.composer.clone(),
+                                    heading: editing.heading.clone(),
                                     cap: this.composer_cap,
                                     removed: editing.removed.clone(),
                                     added: editing.added.uploads().to_vec(),

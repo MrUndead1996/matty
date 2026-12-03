@@ -8,16 +8,17 @@ use std::ops::Range;
 
 use gpui_icons::{LucideIcon, lucide};
 use gpui_kit::{
-    App, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, div,
+    App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
 };
 
 use super::{ChannelView, unwrap_selection};
 use crate::settings::SettingsStore;
 use crate::style::{self, metrics, scaled};
 use crate::t;
-use crate::ui::button::{Button, ButtonSize, ButtonVariant};
+use crate::ui::button::{Button, ButtonSize, ButtonVariant, style_button};
 use crate::ui::composer::ComposerState;
+use crate::ui::menu::{Menu, MenuItem, MenuState};
 use crate::ui::theme::UiTheme;
 
 /// Wraps the composer's selection in `before` and `after`, or takes them
@@ -50,13 +51,12 @@ pub(crate) fn toggle_format(
     }
 }
 
-/// A block format that starts each line: a quote, a list or a heading.
+/// A block format that starts each line: a quote or a list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum LineFormat {
     Quote,
     Bullets,
     Numbers,
-    Heading,
 }
 
 impl LineFormat {
@@ -66,7 +66,6 @@ impl LineFormat {
             Self::Quote => "> ".into(),
             Self::Bullets => "- ".into(),
             Self::Numbers => format!("{}. ", index + 1),
-            Self::Heading => "### ".into(),
         }
     }
 
@@ -75,7 +74,6 @@ impl LineFormat {
         match self {
             Self::Quote => line.starts_with("> ").then_some(2),
             Self::Bullets => line.starts_with("- ").then_some(2),
-            Self::Heading => line.starts_with("### ").then_some(4),
             Self::Numbers => {
                 let digits = line.chars().take_while(char::is_ascii_digit).count();
                 (digits > 0 && line[digits..].starts_with(". ")).then_some(digits + 2)
@@ -92,12 +90,7 @@ pub(crate) fn format_lines(
     selection: Range<usize>,
     format: LineFormat,
 ) -> (Range<usize>, String, Range<usize>) {
-    let start = value[..selection.start.min(value.len())]
-        .rfind('\n')
-        .map_or(0, |at| at + 1);
-    let end = value[selection.end.min(value.len())..]
-        .find('\n')
-        .map_or(value.len(), |at| selection.end + at);
+    let Range { start, end } = line_range(value, &selection);
     let lines: Vec<&str> = value[start..end].split('\n').collect();
     let all_marked = lines.iter().all(|line| format.existing(line).is_some());
     let text = lines
@@ -113,6 +106,79 @@ pub(crate) fn format_lines(
         .join("\n");
     let after = start..start + text.len();
     (start..end, text, after)
+}
+
+/// The whole lines `selection` touches in `value`: their range.
+fn line_range(value: &str, selection: &Range<usize>) -> Range<usize> {
+    let start = value[..selection.start.min(value.len())]
+        .rfind('\n')
+        .map_or(0, |at| at + 1);
+    let end = value[selection.end.min(value.len())..]
+        .find('\n')
+        .map_or(value.len(), |at| selection.end + at);
+    start..end
+}
+
+/// How many `#` start `line` as a Markdown heading, with the space after.
+fn heading_marker(line: &str) -> Option<usize> {
+    let hashes = line.chars().take_while(|c| *c == '#').count();
+    ((1..=6).contains(&hashes) && line[hashes..].starts_with(' ')).then_some(hashes + 1)
+}
+
+/// The lines `selection` touches in `value` set to heading `level`, or to
+/// normal text for 0, whatever they were: the text style menu, as in the
+/// official client. The range replaced, its new text, the selection after.
+pub(crate) fn heading_lines(
+    value: &str,
+    selection: Range<usize>,
+    level: usize,
+) -> (Range<usize>, String, Range<usize>) {
+    let range = line_range(value, &selection);
+    let marker = if level == 0 {
+        String::new()
+    } else {
+        format!("{} ", "#".repeat(level.min(6)))
+    };
+    let text = value[range.clone()]
+        .split('\n')
+        .map(|line| {
+            let bare = &line[heading_marker(line).unwrap_or(0)..];
+            format!("{marker}{bare}")
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let after = range.start..range.start + text.len();
+    (range, text, after)
+}
+
+/// The text style menu's items: normal text and headings 1 to 6, each
+/// setting the lines under `composer`'s selection.
+pub(crate) fn heading_menu(composer: &Entity<ComposerState>, cx: &mut App) -> Entity<MenuState> {
+    let items = (0..=6usize).map(|level| {
+        let composer = composer.clone();
+        let label = if level == 0 {
+            t!("format-normal-text")
+        } else {
+            t!("format-heading-level", level = level)
+        };
+        MenuItem::new(
+            gpui_kit::ElementId::Name(format!("composer.format.style.{level}").into()),
+            label,
+        )
+        .on_click(move |_, window, cx| {
+            composer.update(cx, |composer, cx| {
+                let value = composer.value(cx);
+                let (range, text, selection) = heading_lines(&value, composer.selection(cx), level);
+                composer.input().update(cx, |input, cx| {
+                    input.set_selected_range(range, cx);
+                    input.replace(text, window, cx);
+                    input.set_selected_range(selection.end..selection.end, cx);
+                });
+                composer.focus(window, cx);
+            })
+        })
+    });
+    cx.new(|cx| MenuState::new(items.collect::<Vec<_>>(), cx))
 }
 
 /// Marks or unmarks the lines the composer's selection touches.
@@ -170,6 +236,7 @@ where
 /// it (#683).
 pub(crate) fn format_row(
     composer: &Entity<ComposerState>,
+    heading: &Entity<MenuState>,
     cx: &App,
 ) -> Option<impl IntoElement + use<>> {
     if !SettingsStore::global(cx).read(cx).get().format_bar {
@@ -208,14 +275,28 @@ pub(crate) fn format_row(
                 inline("[", "](url)"),
                 &theme,
             ))
-            .child(format_button(
-                "composer.format.heading",
-                t!("format-heading"),
-                LucideIcon::Heading,
-                composer,
-                lines(LineFormat::Heading),
-                &theme,
-            ))
+            .child({
+                let button_theme = theme.clone();
+                style::tipped(
+                    "composer.format.style.tip",
+                    t!("format-text-style"),
+                    Menu::new(heading, t!("format-text-style"))
+                        .trigger(
+                            lucide(LucideIcon::Heading)
+                                .size(scaled(&theme, metrics::ICON))
+                                .text_color(theme.colors.muted_foreground),
+                        )
+                        .trigger_style_with(move |button| {
+                            style_button(
+                                button.aria_label(t!("format-text-style")),
+                                false,
+                                ButtonVariant::Ghost,
+                                ButtonSize::IconSm,
+                                &button_theme,
+                            )
+                        }),
+                )
+            })
             .child(format_button(
                 "composer.format.quote",
                 t!("format-quote"),
@@ -246,7 +327,7 @@ pub(crate) fn format_row(
 impl ChannelView {
     /// The formatting row over the channel's composer.
     pub(super) fn format_bar(&self, cx: &App) -> Option<impl IntoElement + use<>> {
-        format_row(&self.composer, cx)
+        format_row(&self.composer, &self.heading_menu, cx)
     }
 }
 
@@ -339,9 +420,21 @@ mod tests {
         assert_eq!(apply("- a\n- b", 0..7, LineFormat::Bullets), "a\nb");
         assert_eq!(apply("12. a", 0..0, LineFormat::Numbers), "a");
         // Only some marked: the rest get the mark, none get it twice.
-        assert_eq!(apply("### a\nb", 0..7, LineFormat::Heading), "### a\n### b");
+        assert_eq!(apply("- a\nb", 0..5, LineFormat::Bullets), "- a\n- b");
         // An empty composer gets a marker to type after.
         assert_eq!(apply("", 0..0, LineFormat::Quote), "> ");
+    }
+
+    #[test]
+    fn a_text_style_replaces_any_heading_on_the_lines() {
+        let style = |value: &str, selection: Range<usize>, level| {
+            let (range, text, _) = heading_lines(value, selection, level);
+            format!("{}{text}{}", &value[..range.start], &value[range.end..])
+        };
+        assert_eq!(style("intro\ntitle", 7..7, 2), "intro\n## title");
+        assert_eq!(style("### a\nb", 0..7, 1), "# a\n# b");
+        assert_eq!(style("## a\n#tag", 0..9, 0), "a\n#tag");
+        assert_eq!(style("", 0..0, 4), "#### ");
     }
 
     #[test]

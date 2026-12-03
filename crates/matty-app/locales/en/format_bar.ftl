@@ -2,7 +2,10 @@
 
 format-strikethrough = Strikethrough
 format-link = Link
-format-heading = Heading
+# The formatting row's menu of normal text and headings, and its items.
+format-text-style = Text style
+format-normal-text = Normal text
+format-heading-level = Heading { $level }
 format-quote = Quote
 format-bullets = Bulleted list
 format-numbers = Numbered list
