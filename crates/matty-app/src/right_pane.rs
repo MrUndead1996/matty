@@ -884,6 +884,7 @@ impl PostHost for RightPaneView {
             self.away,
             reply,
             self.may_react(),
+            self.may_quote(),
             crate::priority::Features::read(cx),
         );
         self.open_menu(items, at, window, cx);
@@ -916,6 +917,7 @@ impl PostHost for RightPaneView {
             self.away,
             reply,
             self.may_react(),
+            self.may_quote(),
             crate::priority::Features::read(cx),
         ));
         self.select_post(&id, window, cx);
@@ -953,6 +955,7 @@ impl PostHost for RightPaneView {
             self.away,
             reply,
             self.may_react(),
+            self.may_quote(),
             crate::priority::Features::read(cx),
         ));
         self.select_post(&id, window, cx);
@@ -1088,6 +1091,26 @@ impl PostHost for RightPaneView {
 }
 
 impl RightPaneView {
+    /// Whether a post can be quoted into the reply box: a thread whose
+    /// reply box is open.
+    fn may_quote(&self) -> bool {
+        matches!(&self.content, Some(RightPaneContent::Thread(thread)) if thread.closed.is_none())
+    }
+
+    /// Quote: the post's Markdown, quoted, at the end of the reply box.
+    fn quote(&mut self, id: &SharedString, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(body) = self.thread_post(id).map(|post| post.body.clone()) else {
+            return;
+        };
+        self.composer.update(cx, |composer, cx| {
+            let existing = composer.value(cx).to_string();
+            let end = existing.len();
+            composer.set_selection(end..end, cx);
+            composer.insert(crate::channel::quoted(&existing, &body), window, cx);
+            composer.focus(window, cx);
+        });
+    }
+
     pub fn new(me: impl Into<SharedString>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         cx.subscribe(
             &SettingsStore::global(cx),
@@ -2866,7 +2889,7 @@ impl RightPaneView {
     /// Single keys on the selected row, as in the channel (#107): R
     /// replies, E edits and Delete removes the user's own reply, P pins, S
     /// saves, U marks unread, F forwards, T follows the thread, C copies
-    /// the text and L the link.
+    /// the text, L the link and Q quotes it in the reply box.
     fn selection_key(
         &mut self,
         keystroke: &gpui_kit::Keystroke,
@@ -2915,6 +2938,10 @@ impl RightPaneView {
                 cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(plain_text(&post.body)))
             }
             "l" if sent => cx.emit(RightPaneEvent::CopyLink(id)),
+            "q" if self.may_quote() && crate::channel::quotable(&post) => {
+                self.selection = None;
+                self.quote(&id, window, cx);
+            }
             _ => return false,
         }
         cx.notify();
@@ -3059,6 +3086,7 @@ impl RightPaneView {
         away: bool,
         reply: bool,
         react: bool,
+        quote: bool,
         features: crate::priority::Features,
     ) -> Vec<MenuItem> {
         let body = post.body.clone();
@@ -3130,18 +3158,26 @@ impl RightPaneView {
                 })
             };
             let id = post.id.clone();
-            items.extend([
-                emit(
-                    "forward",
-                    t!("pane-forward"),
-                    RightPaneEvent::Forward(id.clone()),
-                ),
-                emit(
-                    "unread",
-                    t!("pane-mark-unread"),
-                    RightPaneEvent::MarkUnread(id.clone()),
-                ),
-            ]);
+            items.extend([emit(
+                "forward",
+                t!("pane-forward"),
+                RightPaneEvent::Forward(id.clone()),
+            )]);
+            if quote && crate::channel::quotable(post) {
+                let (view, id) = (view.clone(), id.clone());
+                items.push(
+                    MenuItem::new("thread.context.quote", t!("chan-quote"))
+                        .shortcut("q")
+                        .on_click(move |_, window, cx| {
+                            view.update(cx, |this, cx| this.quote(&id, window, cx)).ok();
+                        }),
+                );
+            }
+            items.extend([emit(
+                "unread",
+                t!("pane-mark-unread"),
+                RightPaneEvent::MarkUnread(id.clone()),
+            )]);
             if post.mine && post.edited {
                 items.push(emit(
                     "history",
@@ -3644,6 +3680,9 @@ impl RightPaneView {
                         menu_view
                             .upgrade()
                             .is_none_or(|pane| pane.read(cx).may_react()),
+                        menu_view
+                            .upgrade()
+                            .is_some_and(|pane| pane.read(cx).may_quote()),
                         crate::priority::Features::read(cx),
                     );
                     menu_view

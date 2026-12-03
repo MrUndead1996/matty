@@ -238,8 +238,43 @@ pub(crate) fn menu_key(name: &str) -> Option<&'static str> {
         "pin" => "p",
         "copy" => "c",
         "copy-link" => "l",
+        "quote" => "q",
         _ => return None,
     })
+}
+
+/// Whether the post can be quoted into a composer that is open: a sent,
+/// ordinary message with words, as the official client's Quote.
+pub(crate) fn quotable(post: &Post) -> bool {
+    post.status == PostStatus::Sent
+        && post.kind == PostKind::Regular
+        && post.burn.is_none()
+        && !post.body.trim().is_empty()
+}
+
+/// `body` as a Markdown quote to add after `existing` composer text: each
+/// line marked with `>`, apart from what was there by a blank line, with
+/// a blank line after it for the reply.
+pub(crate) fn quoted(existing: &str, body: &str) -> String {
+    let quote = body
+        .lines()
+        .map(|line| {
+            if line.is_empty() {
+                ">".to_string()
+            } else {
+                format!("> {line}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let lead = if existing.trim().is_empty() || existing.ends_with("\n\n") {
+        ""
+    } else if existing.ends_with('\n') {
+        "\n"
+    } else {
+        "\n\n"
+    };
+    format!("{lead}{quote}\n\n")
 }
 
 /// [`editable`] under the server's limit, now.
@@ -968,6 +1003,8 @@ struct PostRights {
     react: bool,
     /// Report posts for review.
     flag: bool,
+    /// Quote posts into the composer, which is open.
+    quote: bool,
 }
 
 impl ChannelRights {
@@ -3059,6 +3096,11 @@ impl ChannelView {
                 move_thread: model.rights.move_thread,
                 react: !model.rights.no_reactions,
                 flag: model.rights.flag,
+                quote: !(model.archived
+                    || model.deactivated
+                    || model.rights.read_only
+                    || model.rights.remote_conversation
+                    || model.rights.no_shared_team),
             },
         )
     }
@@ -3696,6 +3738,20 @@ impl ChannelView {
         let text = text.into();
         self.composer.update(cx, |composer, cx| {
             composer.insert(text, window, cx);
+            composer.focus(window, cx);
+        });
+    }
+
+    /// Quote: the post's Markdown, quoted, at the end of the composer.
+    fn quote(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(body) = self.shown_post(id).map(|post| post.body.clone()) else {
+            return;
+        };
+        self.composer.update(cx, |composer, cx| {
+            let existing = composer.value(cx).to_string();
+            let end = existing.len();
+            composer.set_selection(end..end, cx);
+            composer.insert(quoted(&existing, &body), window, cx);
             composer.focus(window, cx);
         });
     }
@@ -4978,6 +5034,14 @@ impl ChannelView {
             t!("chan-forward"),
             Box::new(move |_, _, cx| cx.emit(ChannelEvent::Forward(forward_id.clone()))),
         )];
+        if rights.quote && quotable(post) {
+            let id = id.clone();
+            items.push(act(
+                "quote",
+                t!("chan-quote"),
+                Box::new(move |this, window, cx| this.quote(&id, window, cx)),
+            ));
+        }
         let follow_label = match (&post.replies, post.follow_message) {
             (Some(replies), _) if replies.following => Some(t!("chan-unfollow-thread")),
             (Some(_), _) => Some(t!("chan-follow-thread")),
@@ -7341,6 +7405,10 @@ impl ChannelView {
                 cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(plain_text(&post.body)))
             }
             "l" => cx.emit(ChannelEvent::CopyLink(id)),
+            "q" if self.post_rights().quote && quotable(&post) => {
+                self.selection = None;
+                self.quote(&id, window, cx);
+            }
             "enter" => return self.open_selected_images(id, window, cx),
             _ => return false,
         }
@@ -8489,6 +8557,14 @@ mod tests {
     fn late_is_from_ten_at_night_until_six_in_the_morning() {
         let late: Vec<i8> = (0..24).filter(|hour| late_hour(*hour)).collect();
         assert_eq!(late, [0, 1, 2, 3, 4, 5, 22, 23]);
+    }
+
+    #[test]
+    fn a_quote_marks_each_line_and_leaves_room_to_reply() {
+        assert_eq!(quoted("", "one\n\ntwo"), "> one\n>\n> two\n\n");
+        assert_eq!(quoted("see", "hi"), "\n\n> hi\n\n");
+        assert_eq!(quoted("see\n", "hi"), "\n> hi\n\n");
+        assert_eq!(quoted("> a\n\n", "hi"), "> hi\n\n");
     }
 
     #[test]

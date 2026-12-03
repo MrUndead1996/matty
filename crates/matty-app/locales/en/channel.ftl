@@ -70,6 +70,7 @@ chan-copy-text = Copy text
 chan-copy-markdown = Copy as Markdown
 chan-dismiss = Dismiss message
 chan-forward = Forward…
+chan-quote = Quote
 chan-move-thread = Move thread…
 chan-flag = Quarantine for Review
 chan-follow-thread = Follow thread
