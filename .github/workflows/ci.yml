@@ -144,6 +144,7 @@ jobs:
               - 'crates/matty-app/src/logging.rs'
               - 'crates/matty-app/src/actions.rs'
               - 'crates/matty-app/src/menu.rs'
+              - 'crates/matty-app/src/tray.rs'
               - 'crates/matty-app/Cargo.toml'
               - 'crates/matty/**'
               - 'packaging/windows/**'

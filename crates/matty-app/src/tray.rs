@@ -10,6 +10,7 @@
 //! never runs with no way back to it.
 
 use async_channel::Sender;
+use matty_notify::Badge;
 
 /// What the person picked from the tray icon.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,6 +33,55 @@ const MENU: [(TrayEvent, &str); 2] = [
     (TrayEvent::Quit, "Quit Matty"),
 ];
 
+/// The icon with the desktop app's tray dot for `badge`, as RGBA: red for
+/// mentions, the accent blue for other unread messages, none when clear.
+pub fn badged_icon(badge: Badge) -> Vec<u8> {
+    let mut icon = ICON_RGBA.to_vec();
+    let color: [u8; 3] = match badge {
+        Badge::Clear => return icon,
+        Badge::Mentions(_) => [0xd2, 0x4b, 0x4e],
+        Badge::Unread => [0x1c, 0x58, 0xd9],
+    };
+    // A dot in the top right corner with a clear ring around it, so it
+    // reads on any panel color.
+    let size = ICON_SIZE as f32;
+    let radius = size * 0.22;
+    let ring = size * 0.07;
+    let center = (size - radius - ring, radius + ring);
+    for (index, pixel) in icon.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        let x = (index as u32 % ICON_SIZE) as f32 + 0.5;
+        let y = (index as u32 / ICON_SIZE) as f32 + 0.5;
+        let distance = ((x - center.0).powi(2) + (y - center.1).powi(2)).sqrt();
+        let inside = (radius + 0.5 - distance).clamp(0., 1.);
+        let cleared = (radius + ring + 0.5 - distance).clamp(0., 1.);
+        if cleared == 0. {
+            continue;
+        }
+        let kept = 1. - cleared;
+        let alpha = f32::from(pixel[3]) * kept + 255. * inside;
+        if alpha <= 0. {
+            pixel.copy_from_slice(&[0, 0, 0, 0]);
+            continue;
+        }
+        for channel in 0..3 {
+            let under = f32::from(pixel[channel]) * f32::from(pixel[3]) * kept;
+            let over = f32::from(color[channel]) * 255. * inside;
+            pixel[channel] = ((under + over) / alpha).round() as u8;
+        }
+        pixel[3] = alpha.min(255.).round() as u8;
+    }
+    icon
+}
+
+/// The icon's tooltip for `badge`, as the desktop app's says it.
+pub fn tool_tip(badge: Badge) -> String {
+    match badge {
+        Badge::Clear => crate::t!("tray-tooltip").to_string(),
+        Badge::Unread => crate::t!("tray-tooltip-unread").to_string(),
+        Badge::Mentions(count) => crate::t!("tray-tooltip-mentions", count = count).to_string(),
+    }
+}
+
 /// The icon as StatusNotifierItem wants it: ARGB32, each pixel in network
 /// byte order.
 #[cfg(target_os = "linux")]
@@ -45,7 +95,16 @@ pub fn argb(rgba: &[u8]) -> Vec<u8> {
 
 /// The icon in the tray; dropping it takes the icon away.
 pub struct Tray {
-    _platform: platform::Handle,
+    platform: platform::Handle,
+}
+
+impl Tray {
+    /// Shows `badge` on the icon and in its tooltip.
+    pub async fn set_badge(&self, badge: Badge) {
+        if let Err(error) = self.platform.set_badge(badge).await {
+            tracing::info!(%error, "could not badge the tray icon");
+        }
+    }
 }
 
 /// Puts the icon in the tray. Picks from it arrive on `events`. Fails when
@@ -53,7 +112,7 @@ pub struct Tray {
 pub async fn show(events: Sender<TrayEvent>) -> Result<Tray, String> {
     platform::show(events)
         .await
-        .map(|handle| Tray { _platform: handle })
+        .map(|handle| Tray { platform: handle })
 }
 
 #[cfg(target_os = "linux")]
@@ -66,14 +125,30 @@ mod platform {
     use async_channel::Sender;
     use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
 
-    use super::{ICON_RGBA, ICON_SIZE, MENU, TrayEvent, argb};
+    use matty_notify::Badge;
+
+    use super::{ICON_SIZE, MENU, TrayEvent, argb, badged_icon, tool_tip};
 
     const ITEM_PATH: &str = "/StatusNotifierItem";
     const MENU_PATH: &str = "/MenuBar";
 
     /// The bus connection that serves the icon; closing it removes it.
     pub struct Handle {
-        _connection: zbus::Connection,
+        connection: zbus::Connection,
+    }
+
+    impl Handle {
+        pub async fn set_badge(&self, badge: Badge) -> zbus::Result<()> {
+            let item = self
+                .connection
+                .object_server()
+                .interface::<_, Item>(ITEM_PATH)
+                .await?;
+            item.get_mut().await.badge = badge;
+            let emitter = item.signal_emitter();
+            Item::new_icon(emitter).await?;
+            Item::new_tool_tip(emitter).await
+        }
     }
 
     pub async fn show(events: Sender<TrayEvent>) -> Result<Handle, String> {
@@ -83,6 +158,7 @@ mod platform {
                     ITEM_PATH,
                     Item {
                         events: events.clone(),
+                        badge: Badge::Clear,
                     },
                 )
             })
@@ -108,15 +184,14 @@ mod platform {
             )
             .await
             .map_err(|error| format!("no tray on this desktop: {error}"))?;
-        Ok(Handle {
-            _connection: connection,
-        })
+        Ok(Handle { connection })
     }
 
     type Pixmap = (i32, i32, Vec<u8>);
 
     struct Item {
         events: Sender<TrayEvent>,
+        badge: Badge,
     }
 
     #[zbus::interface(name = "org.kde.StatusNotifierItem")]
@@ -141,21 +216,38 @@ mod platform {
             "Active"
         }
 
+        /// Panels draw a named icon over the pixmap, so a badged icon
+        /// goes without its name.
         #[zbus(property)]
         fn icon_name(&self) -> &str {
-            crate::APP_ID
+            match self.badge {
+                Badge::Clear => crate::APP_ID,
+                _ => "",
+            }
         }
 
         #[zbus(property)]
         fn icon_pixmap(&self) -> Vec<Pixmap> {
             let size = ICON_SIZE as i32;
-            vec![(size, size, argb(ICON_RGBA))]
+            vec![(size, size, argb(&badged_icon(self.badge)))]
         }
 
         #[zbus(property)]
         fn tool_tip(&self) -> (String, Vec<Pixmap>, String, String) {
-            (String::new(), Vec::new(), "Matty".into(), String::new())
+            (
+                String::new(),
+                Vec::new(),
+                tool_tip(self.badge),
+                String::new(),
+            )
         }
+
+        #[zbus(signal)]
+        async fn new_icon(emitter: &zbus::object_server::SignalEmitter<'_>) -> zbus::Result<()>;
+
+        #[zbus(signal)]
+        async fn new_tool_tip(emitter: &zbus::object_server::SignalEmitter<'_>)
+        -> zbus::Result<()>;
 
         #[zbus(property)]
         fn item_is_menu(&self) -> bool {
@@ -322,11 +414,26 @@ mod platform {
         Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent,
     };
 
-    use super::{ICON_RGBA, ICON_SIZE, MENU, TrayEvent};
+    use matty_notify::Badge;
+
+    use super::{ICON_RGBA, ICON_SIZE, MENU, TrayEvent, badged_icon, tool_tip};
 
     pub struct Handle {
-        _icon: TrayIcon,
+        icon: TrayIcon,
         _items: Vec<MenuItem>,
+    }
+
+    impl Handle {
+        pub async fn set_badge(&self, badge: Badge) -> Result<(), String> {
+            let icon = Icon::from_rgba(badged_icon(badge), ICON_SIZE, ICON_SIZE)
+                .map_err(|error| error.to_string())?;
+            self.icon
+                .set_icon(Some(icon))
+                .map_err(|error| error.to_string())?;
+            self.icon
+                .set_tooltip(Some(tool_tip(badge)))
+                .map_err(|error| error.to_string())
+        }
     }
 
     /// The menu item ids, fixed so the handlers, which `tray-icon` takes
@@ -376,7 +483,7 @@ mod platform {
             }
         }));
         Ok(Handle {
-            _icon: tray,
+            icon: tray,
             _items: items,
         })
     }
@@ -389,6 +496,27 @@ mod tests {
     #[test]
     fn the_icon_is_square_rgba() {
         assert_eq!(ICON_RGBA.len(), (ICON_SIZE * ICON_SIZE * 4) as usize);
+    }
+
+    #[test]
+    fn a_badge_puts_a_dot_in_the_top_right_corner() {
+        let pixel = |icon: &[u8], x: u32, y: u32| {
+            let at = ((y * ICON_SIZE + x) * 4) as usize;
+            icon[at..at + 4].to_vec()
+        };
+        assert_eq!(badged_icon(Badge::Clear), ICON_RGBA);
+        let mentions = badged_icon(Badge::Mentions(3));
+        let unread = badged_icon(Badge::Unread);
+        assert_eq!(mentions.len(), ICON_RGBA.len());
+        // The dot's middle, and the far corner stays as it was.
+        let middle = ICON_SIZE - ICON_SIZE * 29 / 100;
+        let dot_y = ICON_SIZE * 29 / 100;
+        assert_eq!(pixel(&mentions, middle, dot_y), vec![0xd2, 0x4b, 0x4e, 255]);
+        assert_eq!(pixel(&unread, middle, dot_y), vec![0x1c, 0x58, 0xd9, 255]);
+        assert_eq!(
+            pixel(&mentions, 0, ICON_SIZE - 1),
+            pixel(ICON_RGBA, 0, ICON_SIZE - 1)
+        );
     }
 
     #[cfg(target_os = "linux")]

@@ -453,7 +453,8 @@ pub mod test_support {
     pub fn tray_up(cx: &mut App) -> std::rc::Rc<std::cell::Cell<usize>> {
         cx.set_global(crate::Shown {
             up: true,
-            _tray: None,
+            tray: None,
+            badge: matty_notify::Badge::Clear,
         });
         let minimized = std::rc::Rc::new(std::cell::Cell::new(0));
         let count = minimized.clone();
@@ -574,11 +575,41 @@ fn follow_launch_at_login(settings: &Entity<SettingsStore>, cx: &mut App) {
 struct Shown {
     /// Whether an icon is up: the tray's, or a test's stand-in.
     up: bool,
-    _tray: Option<tray::Tray>,
+    tray: Option<std::rc::Rc<tray::Tray>>,
+    /// The badge the icon shows, for an icon that comes up later.
+    badge: matty_notify::Badge,
 }
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 impl gpui_kit::Global for Shown {}
+
+/// Shows `badge` on the tray icon, when one is up, as the desktop app's
+/// tray does.
+#[cfg_attr(
+    not(any(target_os = "linux", target_os = "windows")),
+    allow(unused_variables)
+)]
+pub(crate) fn badge_tray(badge: matty_notify::Badge, cx: &mut App) {
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    {
+        // The icon may come up after the first badge.
+        if !cx.has_global::<Shown>() {
+            cx.set_global(Shown {
+                up: false,
+                tray: None,
+                badge,
+            });
+            return;
+        }
+        let shown = cx.global_mut::<Shown>();
+        shown.badge = badge;
+        let Some(tray) = shown.tray.clone() else {
+            return;
+        };
+        cx.spawn(async move |_| tray.set_badge(badge).await)
+            .detach();
+    }
+}
 
 /// Whether the tray icon is up, so closing the main window should keep the
 /// app running.
@@ -627,9 +658,11 @@ fn follow_close_to_tray(settings: &Entity<SettingsStore>, cx: &mut App) {
 
     let apply = move |wanted: bool, cx: &mut App| {
         if !wanted {
+            let badge = cx.try_global::<Shown>().map(|shown| shown.badge);
             cx.set_global(Shown {
                 up: false,
-                _tray: None,
+                tray: None,
+                badge: badge.unwrap_or(matty_notify::Badge::Clear),
             });
             cx.set_quit_mode(gpui_kit::QuitMode::Default);
             return;
@@ -645,10 +678,17 @@ fn follow_close_to_tray(settings: &Entity<SettingsStore>, cx: &mut App) {
                 }
                 match shown {
                     Ok(tray) => {
+                        let tray = std::rc::Rc::new(tray);
+                        let badge = cx
+                            .try_global::<Shown>()
+                            .map_or(matty_notify::Badge::Clear, |shown| shown.badge);
                         cx.set_global(Shown {
                             up: true,
-                            _tray: Some(tray),
+                            tray: Some(tray.clone()),
+                            badge,
                         });
+                        cx.spawn(async move |_| tray.set_badge(badge).await)
+                            .detach();
                         cx.set_quit_mode(gpui_kit::QuitMode::Explicit);
                     }
                     Err(error) => tracing::warn!(%error, "no tray icon; closing quits"),

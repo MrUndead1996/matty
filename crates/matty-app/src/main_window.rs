@@ -5444,6 +5444,7 @@ impl MainWindow {
         if badge != self.badge {
             self.badge = badge;
             self.notifier.set_badge(badge);
+            crate::badge_tray(badge, cx);
         }
         #[cfg(target_family = "wasm")]
         self.set_page_title(cx);

@@ -312,6 +312,12 @@ prefs-attention-dock-detail = With each notification, so you notice it from anot
 prefs-attention-taskbar = Flash the taskbar button
 prefs-attention-taskbar-detail = With each notification, so you notice it from another app.
 prefs-badge = App icon
+tray-tooltip = Matty
+tray-tooltip-unread = Matty: unread messages
+tray-tooltip-mentions = { $count ->
+    [one] Matty: 1 mention
+   *[other] Matty: { $count } mentions
+}
 prefs-unread-badge = Show a dot for unread messages
 prefs-unread-badge-dock = Show a dot on the Dock icon for unread messages
 prefs-unread-badge-detail = Off, the icon only shows how many times you were mentioned.
