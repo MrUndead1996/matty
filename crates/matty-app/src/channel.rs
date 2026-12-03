@@ -2464,9 +2464,15 @@ impl ChannelView {
                 })
                 .unwrap_or(false)
             });
-            // Images and files on the clipboard go to the tray; text pastes
-            // as usual.
-            state.set_on_paste(move |item, _, cx| {
+            // Images and files on the clipboard go to the tray, a web
+            // address over selected text links it; text pastes as usual.
+            let links = view.clone();
+            state.set_on_paste(move |item, window, cx| {
+                if let Some(composer) = links.upgrade().map(|view| view.read(cx).composer.clone())
+                    && format_bar::paste_link_over_selection(&composer, item, window, cx)
+                {
+                    return true;
+                }
                 let sources: Vec<UploadSource> = item
                     .entries()
                     .iter()

@@ -1288,9 +1288,17 @@ impl RightPaneView {
                 })
                 .unwrap_or(false)
             });
-            // Images and files on the clipboard go to the tray, as in the
-            // channel composer.
-            state.set_on_paste(move |item, _, cx| {
+            // Images and files on the clipboard go to the tray, and a web
+            // address over selected text links it, as in the channel
+            // composer.
+            state.set_on_paste(move |item, window, cx| {
+                if let Some(composer) = paste.upgrade().map(|view| view.read(cx).composer.clone())
+                    && crate::channel::format_bar::paste_link_over_selection(
+                        &composer, item, window, cx,
+                    )
+                {
+                    return true;
+                }
                 let sources: Vec<UploadSource> = item
                     .entries()
                     .iter()

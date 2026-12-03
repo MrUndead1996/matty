@@ -51,6 +51,62 @@ pub(crate) fn toggle_format(
     }
 }
 
+/// What pasting `pasted` over `selected` makes, as the web app does: a
+/// web address pasted over text that is not one links the text,
+/// `[text](address)`. `None` pastes as usual.
+pub(crate) fn paste_link(selected: &str, pasted: &str) -> Option<String> {
+    let url = pasted.trim();
+    let is_url = |text: &str| {
+        (text.starts_with("https://") || text.starts_with("http://"))
+            && !text.contains(char::is_whitespace)
+    };
+    if !is_url(url) || selected.trim().is_empty() || selected.contains('\n') {
+        return None;
+    }
+    if is_url(selected.trim()) {
+        return None;
+    }
+    // Spaces at the selection's edges stay outside the link.
+    let text = selected.trim();
+    let start = selected.len() - selected.trim_start().len();
+    let end = start + text.len();
+    Some(format!(
+        "{}[{text}]({url}){}",
+        &selected[..start],
+        &selected[end..]
+    ))
+}
+
+/// Pastes a web address over the composer's selected text as a link to it
+/// (see [`paste_link`]); `false` leaves the paste to the composer.
+pub(crate) fn paste_link_over_selection(
+    composer: &Entity<ComposerState>,
+    item: &gpui_kit::ClipboardItem,
+    window: &mut Window,
+    cx: &mut App,
+) -> bool {
+    let Some(pasted) = item.text() else {
+        return false;
+    };
+    composer.update(cx, |composer, cx| {
+        let selection = composer.selection(cx);
+        if selection.is_empty() {
+            return false;
+        }
+        let value = composer.value(cx);
+        let Some(link) = value
+            .get(selection)
+            .and_then(|selected| paste_link(selected, &pasted))
+        else {
+            return false;
+        };
+        composer
+            .input()
+            .update(cx, |input, cx| input.replace(link, window, cx));
+        true
+    })
+}
+
 /// A block format that starts each line: a quote or a list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum LineFormat {
@@ -397,6 +453,28 @@ mod tests {
     fn apply(value: &str, selection: Range<usize>, format: LineFormat) -> String {
         let (range, text, _) = format_lines(value, selection, format);
         format!("{}{text}{}", &value[..range.start], &value[range.end..])
+    }
+
+    #[test]
+    fn a_link_pasted_over_text_links_it() {
+        assert_eq!(
+            paste_link("the plan", " https://example.com/plan\n").as_deref(),
+            Some("[the plan](https://example.com/plan)")
+        );
+        assert_eq!(
+            paste_link(" is ready ", "https://example.com").as_deref(),
+            Some(" [is ready](https://example.com) ")
+        );
+        // Not an address, nothing selected, several lines, or an address
+        // over an address: an ordinary paste.
+        assert_eq!(paste_link("the plan", "see the plan"), None);
+        assert_eq!(paste_link("the plan", "example.com"), None);
+        assert_eq!(paste_link(" ", "https://example.com"), None);
+        assert_eq!(paste_link("one\ntwo", "https://example.com"), None);
+        assert_eq!(
+            paste_link("https://old.example", "https://example.com"),
+            None
+        );
     }
 
     #[test]
