@@ -58,6 +58,43 @@ async fn decodes_server_errors() {
     assert_eq!(request_id.as_deref(), Some("r-42"));
 }
 
+/// Only a refused session calls the hook: a 401 for another reason (a wrong
+/// password) does not sign the user out.
+#[tokio::test]
+async fn a_refused_session_calls_the_expiry_hook() {
+    let server = MockServer::start().await;
+    let refused = |id: &str| {
+        ResponseTemplate::new(401).set_body_json(json!({
+            "id": id, "message": "no", "status_code": 401
+        }))
+    };
+    Mock::given(method("GET"))
+        .and(path("/api/v4/users/me"))
+        .respond_with(refused("api.context.session_expired.app_error"))
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/api/v4/users/me/password"))
+        .respond_with(refused("api.user.check_user_password.invalid.app_error"))
+        .mount(&server)
+        .await;
+    let calls = Arc::new(Mutex::new(0));
+    let client = Client::new(server.uri())
+        .unwrap()
+        .with_token("t")
+        .on_session_expired({
+            let calls = calls.clone();
+            move || *calls.lock().unwrap() += 1
+        });
+    client
+        .put::<Value, Value>("users/me/password", &json!({}))
+        .await
+        .unwrap_err();
+    assert_eq!(*calls.lock().unwrap(), 0);
+    client.get::<Value>("users/me").await.unwrap_err();
+    assert_eq!(*calls.lock().unwrap(), 1);
+}
+
 #[tokio::test]
 async fn sends_the_token_and_user_agent() {
     let server = MockServer::start().await;

@@ -177,6 +177,7 @@ impl ClientBuilder {
             token: self.token.map(Token),
             sleeper: self.sleeper,
             rate_limit: Arc::new(Mutex::new(RateLimit::default())),
+            expired: None,
             #[cfg(target_family = "wasm")]
             timeout: self.timeout,
         })
@@ -257,9 +258,16 @@ pub struct Client {
     token: Option<Token>,
     sleeper: Arc<dyn Sleeper>,
     rate_limit: Arc<Mutex<RateLimit>>,
+    /// Called when the server says the session is over, see
+    /// [`Client::on_session_expired`].
+    expired: Option<Arc<dyn Fn() + Send + Sync>>,
     #[cfg(target_family = "wasm")]
     timeout: Duration,
 }
+
+/// The error id Mattermost gives a request whose session was revoked or
+/// ran out.
+const SESSION_EXPIRED: &str = "api.context.session_expired.app_error";
 
 impl fmt::Debug for Client {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -292,6 +300,38 @@ impl Client {
             token: Some(Token(token.into())),
             ..self.clone()
         }
+    }
+
+    /// The same client, calling `hook` whenever a signed-in request is
+    /// refused because the session is over (revoked, or past its length),
+    /// so the app can sign out at once as the official client does, rather
+    /// than at the next reconnect.
+    pub fn on_session_expired(&self, hook: impl Fn() + Send + Sync + 'static) -> Self {
+        Self {
+            expired: Some(Arc::new(hook)),
+            ..self.clone()
+        }
+    }
+
+    /// [`Client::checked`], telling [`Client::on_session_expired`]'s hook
+    /// when the server refused the session.
+    async fn checked_signed_in(
+        &self,
+        response: reqwest::Response,
+    ) -> Result<reqwest::Response, ApiError> {
+        let result = Self::checked(response).await;
+        if let (
+            Some(hook),
+            Some(_),
+            Err(ApiError::Server {
+                status: 401, id, ..
+            }),
+        ) = (&self.expired, &self.token, &result)
+            && id == SESSION_EXPIRED
+        {
+            hook();
+        }
+        result
     }
 
     /// The server's base URL, always ending in `/`.
@@ -645,7 +685,7 @@ impl Client {
                     .await;
                 continue;
             }
-            return Self::checked(response).await;
+            return self.checked_signed_in(response).await;
         }
     }
 
@@ -700,7 +740,7 @@ impl Client {
         if response.status() == StatusCode::TOO_MANY_REQUESTS {
             return Err(ApiError::RateLimited);
         }
-        Self::checked(response).await
+        self.checked_signed_in(response).await
     }
 
     /// Sends a multipart form once: a streamed body cannot be replayed, so a
@@ -725,7 +765,7 @@ impl Client {
         if response.status() == StatusCode::TOO_MANY_REQUESTS {
             return Err(ApiError::RateLimited);
         }
-        Self::checked(response).await
+        self.checked_signed_in(response).await
     }
 }
 

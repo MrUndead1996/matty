@@ -3717,6 +3717,10 @@ impl MainWindow {
         }
         cx.activate(true);
         window.activate_window();
+        // Not about a message: "Session expired" only brings Matty forward.
+        if clicked.channel_id.is_empty() {
+            return;
+        }
         if !self.show_notified_server(&clicked, window, cx) {
             return;
         }
@@ -5558,6 +5562,15 @@ impl MainWindow {
         self.sidebar.update(cx, |sidebar, cx| {
             sidebar.set_model(SidebarModel::loading(), cx)
         });
+        // Out of sight, the user would miss the sign-in screen and every
+        // notification after it, so the official client tells them.
+        if !window.is_window_active() {
+            self.notifier.show(&matty_notify::Notification {
+                title: crate::t!("session-expired-title").to_string(),
+                body: crate::t!("session-expired-body").to_string(),
+                ..matty_notify::Notification::default()
+            });
+        }
         let model = LoginModel {
             error: Some("Your session expired. Sign in again.".into()),
             ..LoginModel::default()

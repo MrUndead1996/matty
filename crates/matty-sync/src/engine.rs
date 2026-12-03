@@ -2354,6 +2354,17 @@ impl Engine {
                     if let Some(old) = self.session.take() {
                         old.load.abort();
                     }
+                    // Any request the server refuses for a dead session
+                    // signs out, once, not only the load and the socket.
+                    let client = {
+                        let loaded = self.loaded.clone();
+                        let told = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                        client.on_session_expired(move || {
+                            if !told.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                                loaded.send(Loaded::Expired).ok();
+                            }
+                        })
+                    };
                     self.statuses.clear();
                     // Publish the cache before the first round trip ends.
                     dirty.all_teams = true;

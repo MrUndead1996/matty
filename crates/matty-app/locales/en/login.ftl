@@ -68,3 +68,6 @@ terms-title = Terms of Service
 terms-agree = I Agree
 terms-disagree = I Disagree
 terms-rejected = You must agree to the terms of use before accessing { $site }. Please contact your System Administrator for more details.
+# A desktop notification when the server ends the session while Matty is in the background.
+session-expired-title = Session expired
+session-expired-body = Sign in to keep getting notifications.
