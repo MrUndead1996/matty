@@ -2225,9 +2225,12 @@ impl MainWindow {
                 self.set_download(file_id, FileDownload::Downloading { received, total }, cx);
             }
             matty_sync::DownloadState::Done(path) => {
+                let quiet = crate::attachments::QuietDownloads::take(cx, &file_id);
                 self.set_download(file_id, FileDownload::Saved(path.clone()), cx);
                 self.push_download_toast(&path, cx);
-                self.open_saved(path, cx);
+                if !quiet {
+                    self.open_saved(path, cx);
+                }
             }
             matty_sync::DownloadState::Failed(error) => {
                 tracing::warn!(%error, %file_id, "download failed");

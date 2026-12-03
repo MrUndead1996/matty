@@ -878,6 +878,42 @@ pub(crate) fn file_items<H: PostHost>(
         })
     };
     let mut items = vec![download];
+    // Every file of the post at once, as the official media gallery's
+    // Download all; ones already saved or on their way are left alone, so
+    // nothing opens.
+    if files.len() > 1 {
+        let view = view.clone();
+        let ids: Vec<SharedString> = files.iter().map(|file| file.id.clone()).collect();
+        items.push(
+            MenuItem::new(
+                gpui_kit::ElementId::Name(format!("{}.file.download-all", H::PREFIX).into()),
+                t!("chan-download-all", count = files.len()),
+            )
+            .on_click(move |_, _, cx| {
+                let waiting: Vec<SharedString> = ids
+                    .iter()
+                    .filter(|id| {
+                        !matches!(
+                            crate::attachments::Downloads::get(cx, id),
+                            Some(
+                                crate::attachments::FileDownload::Downloading { .. }
+                                    | crate::attachments::FileDownload::Saved(_)
+                            )
+                        )
+                    })
+                    .cloned()
+                    .collect();
+                for file in &waiting {
+                    crate::attachments::QuietDownloads::mark(cx, file.clone());
+                }
+                with(&view, cx, |this, cx| {
+                    for file in waiting {
+                        this.open_post_file(file, cx);
+                    }
+                })
+            }),
+        );
+    }
     let image = files
         .iter()
         .find(|shown| shown.id == *file)

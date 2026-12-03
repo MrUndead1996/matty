@@ -728,6 +728,25 @@ impl Downloads {
     }
 }
 
+/// Downloads started by Download all: saved without opening, since one
+/// press would otherwise open every file of the post.
+#[derive(Default)]
+pub struct QuietDownloads(std::collections::HashSet<SharedString>);
+
+impl gpui_kit::Global for QuietDownloads {}
+
+impl QuietDownloads {
+    /// Saves `file_id` without opening it once it arrives.
+    pub fn mark(cx: &mut App, file_id: SharedString) {
+        cx.default_global::<Self>().0.insert(file_id);
+    }
+
+    /// Whether `file_id` was marked, forgetting the mark.
+    pub fn take(cx: &mut App, file_id: &str) -> bool {
+        cx.default_global::<Self>().0.remove(file_id)
+    }
+}
+
 /// How many downloads the header's list keeps.
 const RECENT_DOWNLOADS: usize = 50;
 
