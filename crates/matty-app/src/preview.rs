@@ -348,7 +348,16 @@ pub fn sidebar() -> SidebarModel {
                         .unread()
                         .mentions(1),
                     ChannelRow::new("priya-sam", "Priya, Sam", ChannelKind::Group { members: 3 }),
-                    dm("jonas", "Jonas Weber", Presence::Offline),
+                    // `MATTY_PREVIEW=ooo`: an automatic reply is on.
+                    dm(
+                        "jonas",
+                        "Jonas Weber",
+                        if value().as_deref() == Some("ooo") {
+                            Presence::OutOfOffice
+                        } else {
+                            Presence::Offline
+                        },
+                    ),
                 ],
             ),
         ]),
@@ -2122,7 +2131,11 @@ pub fn profiles() -> Vec<UserProfile> {
             "jonas",
             "Jonas Weber",
             Some("Support"),
-            Presence::Offline,
+            if value().as_deref() == Some("ooo") {
+                Presence::OutOfOffice
+            } else {
+                Presence::Offline
+            },
             None,
             None,
         ),

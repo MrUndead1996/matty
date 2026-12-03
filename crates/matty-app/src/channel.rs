@@ -8172,6 +8172,7 @@ fn dm_notes(channel: &ChannelModel, cx: &App) -> Option<gpui_kit::Div> {
     }
     let theme = UiTheme::read(cx).clone();
     let dnd = person.presence == crate::sidebar::Presence::Dnd;
+    let away = person.presence == crate::sidebar::Presence::OutOfOffice;
     let late = person.time_zone.as_ref().and_then(|zone| {
         let now = jiff::Timestamp::now().to_zoned(jiff::tz::TimeZone::get(zone).ok()?);
         late_hour(now.hour()).then(|| {
@@ -8179,7 +8180,7 @@ fn dm_notes(channel: &ChannelModel, cx: &App) -> Option<gpui_kit::Div> {
                 .format(now.hour() as u16 * 60 + now.minute() as u16)
         })
     });
-    if !dnd && late.is_none() {
+    if !dnd && !away && late.is_none() {
         return None;
     }
     let muted = theme.colors.muted_foreground;
@@ -8207,6 +8208,17 @@ fn dm_notes(channel: &ChannelModel, cx: &App) -> Option<gpui_kit::Div> {
                                 .text_color(theme.colors.destructive),
                         )
                         .child(t!("chan-dm-dnd", name = person.display_name.to_string())),
+                )
+            })
+            .when(away, |notes| {
+                notes.child(
+                    line()
+                        .child(
+                            lucide(LucideIcon::Plane)
+                                .size(scaled(&theme, metrics::ICON_SMALL))
+                                .text_color(muted),
+                        )
+                        .child(t!("chan-dm-ooo", name = person.display_name.to_string())),
                 )
             })
             .when_some(late, |notes, time| {

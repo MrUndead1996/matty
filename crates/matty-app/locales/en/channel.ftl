@@ -236,6 +236,8 @@ chan-typing-two = { $first } and { $second } are typing…
 chan-typing-many = Several people are typing…
 # Above a direct message's composer (#1286).
 chan-dm-dnd = { $name } is set to Do Not Disturb
+# The person has an automatic out of office reply on.
+chan-dm-ooo = { $name } is out of office
 chan-dm-late = The time for { $name } is { $time }
 chan-mention-here = Everyone online here
 chan-mention-channel = Everyone in the channel
