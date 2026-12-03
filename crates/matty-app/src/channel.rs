@@ -950,6 +950,11 @@ pub struct ChannelRights {
     /// the server doesn't let anyone post in (`EnableSharedChannelsDMs`
     /// off).
     pub remote_conversation: bool,
+    /// A direct or group message with nobody left in a team the user is
+    /// in, while the server keeps messages within teams
+    /// (`RestrictDirectMessage` "team"): the composer gives way to a note,
+    /// as the official client's does.
+    pub no_shared_team: bool,
 }
 
 /// What the post menus may offer beyond the user's own posts.
@@ -985,6 +990,7 @@ impl ChannelRights {
         group_synced: false,
         guests_only_removable: false,
         remote_conversation: false,
+        no_shared_team: false,
     };
 }
 
@@ -1009,6 +1015,7 @@ impl Default for ChannelRights {
             group_synced: false,
             guests_only_removable: false,
             remote_conversation: false,
+            no_shared_team: false,
         }
     }
 }
@@ -5852,6 +5859,8 @@ impl ChannelView {
                     LucideIcon::Archive
                 } else if channel.rights.remote_conversation && !channel.deactivated {
                     LucideIcon::Globe
+                } else if channel.rights.no_shared_team && !channel.deactivated {
+                    LucideIcon::Building2
                 } else if channel.rights.read_only && !channel.deactivated {
                     LucideIcon::Lock
                 } else {
@@ -5870,11 +5879,30 @@ impl ChannelView {
                         t!("chan-archived-note")
                     } else if channel.rights.remote_conversation && !channel.deactivated {
                         t!("chan-remote-conversation-note")
+                    } else if channel.rights.no_shared_team && !channel.deactivated {
+                        t!("chan-no-shared-team-note")
                     } else if channel.rights.read_only && !channel.deactivated {
                         t!("chan-read-only-note")
                     } else {
                         t!("chan-deactivated-note")
                     }),
+            )
+            .when(
+                channel.rights.no_shared_team && !channel.archived && !channel.deactivated,
+                |note| {
+                    let group = matches!(channel.kind, ChannelKind::Group { .. });
+                    note.child(
+                        Button::new("channel.close-unshared")
+                            .variant(ButtonVariant::Outline)
+                            .size(ButtonSize::Sm)
+                            .label(if group {
+                                t!("chan-menu-close-group")
+                            } else {
+                                t!("chan-menu-close-direct")
+                            })
+                            .on_click(cx.listener(|_, _, _, cx| cx.emit(ChannelEvent::Close))),
+                    )
+                },
             )
             .when(channel.archived && channel.rights.unarchive, |note| {
                 note.child(
@@ -7845,6 +7873,7 @@ impl Render for ChannelView {
                     || channel.deactivated
                     || channel.rights.read_only
                     || channel.rights.remote_conversation
+                    || channel.rights.no_shared_team
                 {
                     view.child(Self::archived_note(&channel, cx))
                 } else {

@@ -1407,6 +1407,10 @@ pub fn channel(id: &str) -> Option<ChannelModel> {
         } else {
             crate::channel::ChannelRights {
                 banner: value().as_deref() == Some("banner"),
+                // `MATTY_PREVIEW=unshared`: direct messages share no team
+                // where the server keeps them within teams.
+                no_shared_team: value().as_deref() == Some("unshared")
+                    && matches!(row.kind, ChannelKind::Direct { .. }),
                 ..Default::default()
             }
         },

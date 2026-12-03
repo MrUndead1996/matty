@@ -106,6 +106,8 @@ impl Live {
             move_threads: self.move_threads.clone(),
             content_flagging: self.content_flagging,
             shared_channel_dms: self.shared_channel_dms,
+            dms_within_team: self.dms_within_team,
+            unshared: self.unshared.clone(),
             primary_team: self.primary_team.clone(),
             synced_profile: self.synced_profile,
             server_features: self.server_features,

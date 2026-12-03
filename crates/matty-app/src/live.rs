@@ -83,6 +83,12 @@ pub struct Live {
     /// Conversations may include people from other servers
     /// (`EnableSharedChannelsDMs`).
     shared_channel_dms: bool,
+    /// The server keeps direct and group messages within teams
+    /// (`RestrictDirectMessage` "team").
+    dms_within_team: bool,
+    /// Conversations whose people share no team with the user, by id,
+    /// as the server last said (`channels/{id}/common_teams`).
+    unshared: HashMap<String, bool>,
     /// See [`matty_api::capabilities::ServerCapabilities::primary_team`].
     primary_team: Option<String>,
     /// See [`matty_api::capabilities::ServerCapabilities::synced_profile`].
@@ -989,6 +995,8 @@ impl Live {
                 move_threads: None,
                 content_flagging: false,
                 shared_channel_dms: false,
+                dms_within_team: false,
+                unshared: HashMap::new(),
                 primary_team: None,
                 synced_profile: Default::default(),
                 server_features: None,
@@ -1193,6 +1201,18 @@ impl Live {
         self.send(Command::OpenChannel {
             channel_id: row.id.to_string(),
         });
+        // Offline, the next opening asks; a refusal now would say so.
+        if self.dms_within_team
+            && !self.is_offline()
+            && matches!(
+                row.kind,
+                ChannelKind::Direct { .. } | ChannelKind::Group { .. }
+            )
+        {
+            self.send(Command::CommonTeams {
+                channel_id: row.id.to_string(),
+            });
+        }
         self.posts = None;
         self.reply_roots = Arc::from([]);
         self.shown = None;
@@ -1766,9 +1786,16 @@ impl Live {
                 // someone from another server unless the admin allows it.
                 let remote_conversation =
                     !self.shared_channel_dms && self.open.as_ref().is_some_and(|row| row.shared);
+                // And in one with nobody left in a team the user is in,
+                // where the server keeps messages within teams.
+                let no_shared_team = self.dms_within_team
+                    && self.open.as_ref().is_some_and(|row| {
+                        self.unshared.get(row.id.as_ref()).copied().unwrap_or(false)
+                    });
                 return crate::channel::ChannelRights {
                     move_thread: self.may_move_threads(),
                     remote_conversation,
+                    no_shared_team,
                     ..crate::channel::ChannelRights::NONE
                 };
             }
@@ -1830,6 +1857,7 @@ impl Live {
             group_synced: self.group_synced(),
             guests_only_removable: default,
             remote_conversation: false,
+            no_shared_team: false,
         }
     }
 
@@ -4316,6 +4344,12 @@ impl Live {
                 channel_id,
                 team_ids,
             } if self.is_open(channel_id) => {
+                let unshared = team_ids.is_empty();
+                if self.unshared.insert(channel_id.clone(), unshared) != Some(unshared)
+                    && self.posts.is_some()
+                {
+                    update.channel = self.channel_update();
+                }
                 update.convert_teams = Some(
                     team_ids
                         .iter()
@@ -4564,6 +4598,24 @@ impl Live {
                 }
                 if self.shared_channel_dms != capabilities.shared_channel_dms {
                     self.shared_channel_dms = capabilities.shared_channel_dms;
+                    if self.posts.is_some() {
+                        update.channel = self.channel_update();
+                    }
+                }
+                if self.dms_within_team != capabilities.dms_within_team {
+                    self.dms_within_team = capabilities.dms_within_team;
+                    if let Some(row) = self.open.as_ref().filter(|row| {
+                        matches!(
+                            row.kind,
+                            ChannelKind::Direct { .. } | ChannelKind::Group { .. }
+                        )
+                    }) && self.dms_within_team
+                        && !self.is_offline()
+                    {
+                        self.send(Command::CommonTeams {
+                            channel_id: row.id.to_string(),
+                        });
+                    }
                     if self.posts.is_some() {
                         update.channel = self.channel_update();
                     }
@@ -5805,6 +5857,39 @@ mod tests {
     fn capabilities(version: &str) -> ServerCapabilities {
         let config = HashMap::from([("Version".to_string(), serde_json::json!(version))]);
         ServerCapabilities::from_old_format(&config, &HashMap::new()).unwrap()
+    }
+
+    #[test]
+    fn a_conversation_with_nobody_in_a_shared_team_is_closed_to_posting() {
+        let mut live = live();
+        let config = HashMap::from([
+            ("Version".to_string(), serde_json::json!("10.5.0")),
+            (
+                "RestrictDirectMessage".to_string(),
+                serde_json::json!("team"),
+            ),
+        ]);
+        let capabilities = ServerCapabilities::from_old_format(&config, &HashMap::new()).unwrap();
+        live.apply(&ChangeSet::Config(Arc::new(capabilities)));
+        live.open(ChannelRow::new(
+            "dm",
+            "Ada Lovelace",
+            ChannelKind::Direct {
+                presence: Presence::Offline,
+            },
+        ));
+        assert!(
+            !live.details(0).rights.no_shared_team,
+            "unknown until asked"
+        );
+        let common = |team_ids: Vec<String>| ChangeSet::CommonTeams {
+            channel_id: "dm".into(),
+            team_ids: Arc::from(team_ids),
+        };
+        live.apply(&common(Vec::new()));
+        assert!(live.details(0).rights.no_shared_team);
+        live.apply(&common(vec!["t1".into()]));
+        assert!(!live.details(0).rights.no_shared_team);
     }
 
     #[test]
@@ -7279,6 +7364,7 @@ mod tests {
             group_synced: false,
             guests_only_removable: false,
             remote_conversation: false,
+            no_shared_team: false,
         };
         assert_eq!(live.details(0).rights, member_rights);
         // The server names the scheme's admin role on the membership.
@@ -7314,6 +7400,7 @@ mod tests {
                 group_synced: false,
                 guests_only_removable: false,
                 remote_conversation: false,
+                no_shared_team: false,
             }
         );
         // A moderated channel: its scheme's member role has no

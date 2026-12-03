@@ -195,6 +195,7 @@ listed-another-channel = Another channel
 chan-deactivated-note = This person's account is deactivated. New messages can't be sent.
 chan-read-only-note = This channel is read-only. Only members with permission can post here.
 chan-remote-conversation-note = Your server doesn't allow direct or group messages with people from other servers.
+chan-no-shared-team-note = You no longer have any teams in common with this person. New messages can't be posted.
 # A shared channel's mark in its header (Shared Channels).
 chan-shared = Shared with trusted organizations
 chan-unarchive = Unarchive
