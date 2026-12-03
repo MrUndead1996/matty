@@ -559,6 +559,7 @@ pub fn form_dialog(
             submit_label: String::new(),
             notify_on_cancel: false,
             state: state.to_string(),
+            source_url: String::new(),
         },
     }
 }
@@ -632,6 +633,7 @@ fn element(field: &AppField) -> DialogElement {
         max_length: field.max_length,
         data_source: data_source.to_owned(),
         data_source_url: String::new(),
+        refresh: false,
         options,
         min_date: field.min_date.clone(),
         max_date: field.max_date.clone(),

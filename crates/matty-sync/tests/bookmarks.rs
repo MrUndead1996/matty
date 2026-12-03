@@ -320,6 +320,7 @@ async fn an_app_form_opens_as_a_dialog_and_its_errors_come_back_to_it() {
         team_id: "t1".into(),
         submission: [("to".to_owned(), json!(to))].into(),
         cancelled: false,
+        refresh: false,
     };
     sync.send(submit("nobody"));
     let ChangeSet::DialogSubmitted { answer, .. } =

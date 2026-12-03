@@ -43,6 +43,9 @@ pub struct Dialog {
     pub notify_on_cancel: bool,
     /// The integration's own data, sent back unchanged.
     pub state: String,
+    /// (Mattermost 11) Where a field with [`DialogElement::refresh`] asks
+    /// for the form again when it changes.
+    pub source_url: String,
 }
 
 /// One field of a [`Dialog`].
@@ -80,6 +83,9 @@ pub struct DialogElement {
     pub data_source: String,
     /// For a `dynamic` select: where the server asks for its options.
     pub data_source_url: String,
+    /// (Mattermost 11) Changing it asks the integration at the dialog's
+    /// [`source_url`](Dialog::source_url) for the form again.
+    pub refresh: bool,
     /// For `select` and `radio`.
     #[serde(deserialize_with = "null_as_default")]
     pub options: Vec<PostActionOption>,

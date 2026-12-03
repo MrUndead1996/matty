@@ -639,6 +639,7 @@ pub fn dialog() -> Option<std::sync::Arc<matty_api::models::OpenDialogRequest>> 
                 notify_on_cancel: false,
                 state: String::new(),
                 icon_url: String::new(),
+                source_url: String::new(),
             },
         }));
     }
@@ -646,7 +647,7 @@ pub fn dialog() -> Option<std::sync::Arc<matty_api::models::OpenDialogRequest>> 
         return Some(std::sync::Arc::new(OpenDialogRequest {
             trigger_id: "preview".into(),
             url: "https://ci.example.com/dialog".into(),
-            dialog: release_step(1),
+            dialog: release_step(1, false),
         }));
     }
     if value().as_deref() != Some("dialog") {
@@ -706,13 +707,16 @@ pub fn dialog() -> Option<std::sync::Arc<matty_api::models::OpenDialogRequest>> 
             notify_on_cancel: true,
             state: String::new(),
             icon_url: String::new(),
+            source_url: String::new(),
         },
     }))
 }
 
 /// The people the preview dialog's menu offers.
 /// A step of the two-step dialog `MATTY_PREVIEW=dialog-steps` opens.
-fn release_step(step: u8) -> matty_api::models::Dialog {
+/// `everyone` is the second step after the reader picked "Everyone at
+/// once", which the preview's refresh answers with a confirmation.
+fn release_step(step: u8, everyone: bool) -> matty_api::models::Dialog {
     use matty_api::models::{Dialog, DialogElement, PostActionOption};
     let option = |text: &str, value: &str| PostActionOption {
         text: text.into(),
@@ -741,27 +745,36 @@ fn release_step(step: u8) -> matty_api::models::Dialog {
             },
         ]
     } else {
-        vec![
-            DialogElement {
-                display_name: "Rollout".into(),
-                name: "rollout".into(),
-                kind: "radio".into(),
-                default: "staged".into(),
-                options: vec![
-                    option("Staged, 10% first", "staged"),
-                    option("Everyone at once", "all"),
-                ],
+        let mut elements = vec![DialogElement {
+            display_name: "Rollout".into(),
+            name: "rollout".into(),
+            kind: "radio".into(),
+            default: if everyone { "all" } else { "staged" }.into(),
+            options: vec![
+                option("Staged, 10% first", "staged"),
+                option("Everyone at once", "all"),
+            ],
+            refresh: true,
+            ..DialogElement::default()
+        }];
+        if everyone {
+            elements.push(DialogElement {
+                display_name: "Confirm".into(),
+                name: "confirm".into(),
+                kind: "bool".into(),
+                placeholder: "Every user gets 1482 at once, with no canary.".into(),
                 ..DialogElement::default()
-            },
-            DialogElement {
-                display_name: "Notes".into(),
-                name: "notes".into(),
-                kind: "textarea".into(),
-                optional: true,
-                help_text: "Step 2 of 2.".into(),
-                ..DialogElement::default()
-            },
-        ]
+            });
+        }
+        elements.push(DialogElement {
+            display_name: "Notes".into(),
+            name: "notes".into(),
+            kind: "textarea".into(),
+            optional: true,
+            help_text: "Step 2 of 2.".into(),
+            ..DialogElement::default()
+        });
+        elements
     };
     Dialog {
         callback_id: "release-plan".into(),
@@ -773,6 +786,7 @@ fn release_step(step: u8) -> matty_api::models::Dialog {
         elements,
         submit_label: if step == 1 { "Next" } else { "Plan" }.into(),
         state: format!("step-{step}"),
+        source_url: "https://ci.example.com/dialog/form".into(),
         ..Dialog::default()
     }
 }
@@ -812,10 +826,17 @@ pub fn dialog_answer(
     if submit.cancelled {
         return None;
     }
-    let answer = if submit.state == "step-1" {
+    let answer = if submit.refresh {
+        let everyone = submit.submission.get("rollout") == Some(&serde_json::json!("all"));
         matty_api::models::SubmitDialogResponse {
             kind: "form".into(),
-            form: Some(Box::new(release_step(2))),
+            form: Some(Box::new(release_step(2, everyone))),
+            ..Default::default()
+        }
+    } else if submit.state == "step-1" {
+        matty_api::models::SubmitDialogResponse {
+            kind: "form".into(),
+            form: Some(Box::new(release_step(2, false))),
             ..Default::default()
         }
     } else {

@@ -34,7 +34,7 @@ use crate::ui::{
     input::{InputState, Textarea, TextareaState},
     markdown::markdown,
     radio_group::{RadioGroup, RadioItem},
-    select::{Select, SelectItem, SelectState},
+    select::{Select, SelectEvent, SelectItem, SelectState},
     spinner::Spinner,
     theme::UiTheme,
 };
@@ -56,6 +56,8 @@ pub struct DialogSubmit {
     /// The values by field name; empty when cancelled.
     pub submission: HashMap<String, Value>,
     pub cancelled: bool,
+    /// (Mattermost 11) Asks for the form again after a field changed.
+    pub refresh: bool,
 }
 
 impl DialogSubmit {
@@ -69,6 +71,7 @@ impl DialogSubmit {
             team_id,
             submission: self.submission.clone(),
             cancelled: self.cancelled,
+            refresh: self.refresh,
         }
     }
 }
@@ -347,6 +350,13 @@ impl DialogField {
                     state
                 });
                 cx.observe(&state, |_, _, cx| cx.notify()).detach();
+                if element.refresh {
+                    let name = element.name.clone();
+                    cx.subscribe(&state, move |this, _, _: &SelectEvent, cx| {
+                        this.field_changed(&name, cx)
+                    })
+                    .detach();
+                }
                 // Picks show as chips beside a search, so a multiselect is
                 // always the searchable kind.
                 Control::Select(state, searchable || multiple)
@@ -419,6 +429,8 @@ struct Shown {
     carried: HashMap<String, Value>,
     /// What went with the last submission, carried into a next step.
     sent: HashMap<String, Value>,
+    /// What is waiting is a refresh (Mattermost 11), not a submission.
+    refreshing: bool,
 }
 
 /// The modal that shows an integration's dialog. Each window keeps one.
@@ -523,6 +535,7 @@ impl InteractiveDialogView {
             submitting: false,
             carried,
             sent: HashMap::new(),
+            refreshing: false,
         });
         // Dynamic selects show the App's first options when opened.
         let dynamic: Vec<String> = self
@@ -555,7 +568,26 @@ impl InteractiveDialogView {
             return;
         };
         shown.submitting = false;
-        if let Some(form) = answer.next_form() {
+        if std::mem::take(&mut shown.refreshing) {
+            // A refresh's form replaces this one, values from earlier steps
+            // still carried; a plain answer leaves the form as it is.
+            if let Some(form) = answer.next_form() {
+                let carried = std::mem::take(&mut shown.carried);
+                let request = Arc::new(OpenDialogRequest {
+                    trigger_id: shown.request.trigger_id.clone(),
+                    url: shown.request.url.clone(),
+                    dialog: form.clone(),
+                });
+                self.show(request, carried, &sources(), window, cx);
+            } else if !answer.accepted() {
+                shown.errors = answer
+                    .errors
+                    .into_iter()
+                    .map(|(name, error)| (name, error.into()))
+                    .collect();
+                shown.error = (!answer.error.is_empty()).then(|| answer.error.into());
+            }
+        } else if let Some(form) = answer.next_form() {
             // A multi-step dialog (Mattermost 11): the next step goes to the
             // same integration, with this step's values sent along again.
             let mut carried = std::mem::take(&mut shown.carried);
@@ -618,6 +650,7 @@ impl InteractiveDialogView {
                 state: dialog.state.clone(),
                 submission,
                 cancelled: false,
+                refresh: false,
             }));
         }
         cx.notify();
@@ -637,6 +670,7 @@ impl InteractiveDialogView {
                 state: dialog.state.clone(),
                 submission: HashMap::new(),
                 cancelled: true,
+                refresh: false,
             }));
         }
         cx.notify();
@@ -860,6 +894,7 @@ impl InteractiveDialogView {
             field.control = Control::Bool(checked);
             cx.notify();
         }
+        self.field_changed(name, cx);
     }
 
     fn set_choice(&mut self, name: &str, choice: SharedString, cx: &mut Context<Self>) {
@@ -867,6 +902,48 @@ impl InteractiveDialogView {
             field.control = Control::Radio(Some(choice));
             cx.notify();
         }
+        self.field_changed(name, cx);
+    }
+
+    /// A choice changed. When its field asks for a refresh (Mattermost 11),
+    /// the integration gets the form's values so far, with the field's name
+    /// as `selected_field`, at the dialog's `source_url`, and may answer
+    /// with a new form.
+    fn field_changed(&mut self, name: &str, cx: &mut Context<Self>) {
+        let Some(shown) = self.shown.as_ref() else {
+            return;
+        };
+        let dialog = &shown.request.dialog;
+        let refresh = shown
+            .fields
+            .iter()
+            .any(|field| field.element.name == name && field.element.refresh);
+        if !refresh || dialog.source_url.is_empty() || shown.submitting {
+            return;
+        }
+        let mut submission = shown.carried.clone();
+        submission.extend(
+            shown
+                .fields
+                .iter()
+                .map(|field| (field.element.name.clone(), field.submitted(cx))),
+        );
+        submission.insert("selected_field".to_owned(), Value::String(name.to_owned()));
+        let submit = DialogSubmit {
+            url: dialog.source_url.clone(),
+            callback_id: dialog.callback_id.clone(),
+            state: dialog.state.clone(),
+            submission,
+            cancelled: false,
+            refresh: true,
+        };
+        if let Some(shown) = self.shown.as_mut() {
+            shown.submitting = true;
+            shown.refreshing = true;
+            shown.error = None;
+        }
+        cx.emit(InteractiveDialogEvent::Submit(submit));
+        cx.notify();
     }
 
     fn field_named(&mut self, name: &str) -> Option<&mut DialogField> {
@@ -1350,6 +1427,121 @@ mod tests {
         dialog.read_with(&cx, |dialog, _| assert!(!dialog.is_open()));
         // Closed after it was taken: no cancellation goes.
         assert_eq!(sent.borrow().len(), 3);
+    }
+
+    /// Mattermost 11: changing a field marked `refresh` asks the dialog's
+    /// `source_url` for the form again; a new form replaces it, and a plain
+    /// answer leaves it open.
+    #[gpui_kit::test]
+    fn a_refresh_field_asks_for_the_form_again(cx: &mut gpui_kit::TestAppContext) {
+        cx.update(|cx| {
+            crate::ui::theme::init(cx);
+            crate::settings::SettingsStore::init(None, cx);
+        });
+        let sent = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let window = cx.add_window({
+            let sent = sent.clone();
+            move |window, cx| {
+                let dialog = cx.new(|_| InteractiveDialogView::new());
+                let record = sent.clone();
+                cx.subscribe(&dialog, move |_, _, event: &InteractiveDialogEvent, _| {
+                    if let InteractiveDialogEvent::Submit(submit) = event {
+                        record.borrow_mut().push(submit.clone());
+                    }
+                })
+                .detach();
+                let option = |value: &str| matty_api::models::PostActionOption {
+                    text: value.into(),
+                    value: value.into(),
+                };
+                let request = Arc::new(OpenDialogRequest {
+                    trigger_id: "t".into(),
+                    url: "https://hook.example.com/submit".into(),
+                    dialog: matty_api::models::Dialog {
+                        callback_id: "plan".into(),
+                        source_url: "https://hook.example.com/form".into(),
+                        elements: vec![
+                            DialogElement {
+                                name: "kind".into(),
+                                display_name: "Kind".into(),
+                                kind: "radio".into(),
+                                options: vec![option("bug"), option("idea")],
+                                refresh: true,
+                                ..DialogElement::default()
+                            },
+                            DialogElement {
+                                name: "title".into(),
+                                display_name: "Title".into(),
+                                kind: "text".into(),
+                                default: "Crash".into(),
+                                ..DialogElement::default()
+                            },
+                        ],
+                        ..Default::default()
+                    },
+                });
+                dialog.update(cx, |dialog, cx| {
+                    dialog.open(request, &MenuSources::default(), window, cx)
+                });
+                Host { dialog }
+            }
+        });
+        let mut cx = gpui_kit::VisualTestContext::from_window(window.into(), cx);
+        let dialog = window
+            .read_with(&cx, |host, _| host.dialog.clone())
+            .unwrap();
+        let answer = |cx: &mut gpui_kit::VisualTestContext, answer: SubmitDialogResponse| {
+            cx.update(|window, cx| {
+                dialog.update(cx, |dialog, cx| {
+                    let change = DialogChange::Answered {
+                        callback_id: "plan".into(),
+                        cancelled: false,
+                        answer,
+                    };
+                    dialog.apply(change, true, MenuSources::default, window, cx);
+                })
+            })
+        };
+        dialog.update(&mut cx, |dialog, cx| {
+            dialog.set_choice("kind", "bug".into(), cx)
+        });
+        {
+            let sent = sent.borrow();
+            assert_eq!(sent.len(), 1);
+            assert!(sent[0].refresh);
+            assert_eq!(sent[0].url, "https://hook.example.com/form");
+            assert_eq!(sent[0].submission["selected_field"], Value::from("kind"));
+            assert_eq!(sent[0].submission["kind"], Value::from("bug"));
+            assert_eq!(sent[0].submission["title"], Value::from("Crash"));
+        }
+        answer(&mut cx, SubmitDialogResponse::default());
+        dialog.read_with(&cx, |dialog, _| {
+            let shown = dialog.shown.as_ref().expect("a plain answer keeps it open");
+            assert!(!shown.submitting);
+        });
+        dialog.update(&mut cx, |dialog, cx| {
+            dialog.set_choice("kind", "idea".into(), cx)
+        });
+        let next = matty_api::models::Dialog {
+            callback_id: "plan".into(),
+            title: "Share an idea".into(),
+            source_url: "https://hook.example.com/form".into(),
+            ..Default::default()
+        };
+        answer(
+            &mut cx,
+            SubmitDialogResponse {
+                kind: "form".into(),
+                form: Some(Box::new(next)),
+                ..SubmitDialogResponse::default()
+            },
+        );
+        dialog.read_with(&cx, |dialog, _| {
+            let shown = dialog.shown.as_ref().expect("the refreshed form shows");
+            assert_eq!(shown.request.dialog.title, "Share an idea");
+            assert_eq!(shown.request.url, "https://hook.example.com/submit");
+        });
+        assert_eq!(sent.borrow().len(), 2);
     }
 
     /// Cancel tells an integration that asked to hear.

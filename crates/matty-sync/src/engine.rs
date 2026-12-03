@@ -1311,6 +1311,9 @@ pub enum Command {
         submission: std::collections::HashMap<String, serde_json::Value>,
         /// The user closed it instead.
         cancelled: bool,
+        /// (Mattermost 11) A field marked `refresh` changed: this asks
+        /// the integration for the form again rather than submitting it.
+        refresh: bool,
     },
     /// Asks the server what may come next in a slash command the user is
     /// typing (#210): command names, subcommands or a plugin's argument
@@ -3501,9 +3504,15 @@ impl Engine {
                     team_id,
                     submission,
                     cancelled,
+                    refresh,
                 }) => writes.push(Write::SubmitDialog(Box::new(
                     matty_api::models::SubmitDialogRequest {
-                        kind: "dialog_submission".into(),
+                        kind: if refresh {
+                            "refresh"
+                        } else {
+                            "dialog_submission"
+                        }
+                        .into(),
                         url,
                         callback_id,
                         state,

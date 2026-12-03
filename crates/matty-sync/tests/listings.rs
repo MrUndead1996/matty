@@ -259,6 +259,7 @@ async fn a_dialog_submission_reaches_the_server_and_answers() {
             [("reason".to_owned(), json!("x"))].into()
         },
         cancelled,
+        refresh: false,
     };
     sync.send(submit(false));
     let ChangeSet::DialogSubmitted {
