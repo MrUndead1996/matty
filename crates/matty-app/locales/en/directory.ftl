@@ -108,3 +108,16 @@ browse-hide-joined = Hide joined channels
 browse-joined = Joined
 browse-all-joined = You're in every channel here.
 browse-none = No channels here.
+
+## After Invite people (#1347): what went out, and what didn't and why.
+invite-sent = { $count ->
+        [one] Invite sent
+       *[other] { $count } invites sent
+    }
+invite-not-sent = { $count ->
+        [one] Invite not sent
+       *[other] { $count } invites not sent
+    }
+invite-partly-sent = { $sent } sent, { $count } not sent
+# Someone the server turned down whose name Matty doesn't know.
+invite-someone = Someone

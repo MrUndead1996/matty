@@ -290,6 +290,11 @@ pub(crate) enum Loaded {
     MfaSecret(matty_api::MfaSecret),
     /// The signed-in user after multi-factor authentication changed.
     Mfa(matty_api::models::User),
+    /// How a team's invites went, each person or address.
+    Invites {
+        team_id: String,
+        outcomes: Vec<matty_api::InviteOutcome>,
+    },
     /// The user's personal access tokens, after the one just `created`
     /// when there is one.
     AccessTokens {

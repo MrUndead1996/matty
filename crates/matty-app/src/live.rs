@@ -302,6 +302,15 @@ pub struct Details {
     pub apps: crate::apps::ChannelApps,
 }
 
+/// How a batch of invites went, for the notice after Invite people.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct InviteReport {
+    /// How many went out.
+    pub sent: usize,
+    /// Who or which address was not invited, and the server's reason.
+    pub failed: Vec<(SharedString, SharedString)>,
+}
+
 /// The user's personal access tokens, for Security.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AccessTokens {
@@ -376,6 +385,8 @@ pub struct Update {
     /// The user's personal access tokens with the one just created, or
     /// why the server refused a change to them.
     pub access_tokens: Option<Result<AccessTokens, SharedString>>,
+    /// How invites just sent went, one report for each batch.
+    pub invites: Vec<InviteReport>,
     /// The user groups `@name` can mention, for the composer (#1057).
     pub groups: Option<GroupsUpdate>,
     /// A team's incoming webhooks and slash commands, or why the server
@@ -3974,6 +3985,29 @@ impl Live {
                 }
                 update.mfa = Some(Ok(*on));
             }
+            ChangeSet::Invites { outcomes, .. } => {
+                let mut report = InviteReport::default();
+                for outcome in outcomes.iter() {
+                    let Some(error) = &outcome.error else {
+                        report.sent += 1;
+                        continue;
+                    };
+                    let who: SharedString = if !outcome.email.is_empty() {
+                        outcome.email.clone().into()
+                    } else if let Some(user) = self.users.get(&outcome.user_id) {
+                        crate::transcript::display_name(user).into()
+                    } else {
+                        crate::t!("invite-someone")
+                    };
+                    let why: SharedString = if error.message.is_empty() {
+                        error.id.clone().into()
+                    } else {
+                        error.message.clone().into()
+                    };
+                    report.failed.push((who, why));
+                }
+                update.invites.push(report);
+            }
             ChangeSet::AccessTokens { created, tokens } => {
                 update.access_tokens = Some(Ok(AccessTokens {
                     created: created.clone(),
@@ -5553,6 +5587,53 @@ mod tests {
         expected.extend(newest.iter().cloned());
         assert_eq!(shown(&with_unread, 20, Some("d5")), expected);
         assert_eq!(shown(&dms, 10_000, None).len(), 30);
+    }
+
+    #[test]
+    fn invites_report_what_went_out_and_why_the_rest_did_not() {
+        let mut live = live();
+        let outcome = |email: &str, error: Option<&str>| matty_api::InviteOutcome {
+            email: email.into(),
+            error: error.map(|message| matty_api::InviteError {
+                id: "api.team.invite_members.already.app_error".into(),
+                message: message.into(),
+            }),
+            ..Default::default()
+        };
+        let update = live.apply(&ChangeSet::Invites {
+            team_id: "t1".into(),
+            outcomes: std::sync::Arc::from(vec![
+                outcome("ada@example.com", None),
+                outcome(
+                    "sam@example.com",
+                    Some("This person is already a team member."),
+                ),
+                matty_api::InviteOutcome {
+                    user_id: "nobody-known".into(),
+                    error: Some(matty_api::InviteError {
+                        id: "app.team.join_user_to_team.max_accounts.app_error".into(),
+                        message: String::new(),
+                    }),
+                    ..Default::default()
+                },
+            ]),
+        });
+        assert_eq!(
+            update.invites,
+            vec![InviteReport {
+                sent: 1,
+                failed: vec![
+                    (
+                        "sam@example.com".into(),
+                        "This person is already a team member.".into()
+                    ),
+                    (
+                        crate::t!("invite-someone"),
+                        "app.team.join_user_to_team.max_accounts.app_error".into()
+                    ),
+                ],
+            }]
+        );
     }
 
     #[test]

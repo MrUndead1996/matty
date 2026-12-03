@@ -8,6 +8,29 @@ use crate::{
     models::{Team, TeamMember},
 };
 
+/// One address or person of an invite, and why the server turned it
+/// down when it did (the `graceful` invite and batch-add answers).
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(default)]
+pub struct InviteOutcome {
+    /// The address, for an email invite.
+    pub email: String,
+    /// The person, for someone added who is already on the server.
+    pub user_id: String,
+    /// What went wrong; `None` when the invite went out.
+    pub error: Option<InviteError>,
+}
+
+/// Why one invite was not sent, as the server words it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(default)]
+pub struct InviteError {
+    /// The server's error id, such as `api.team.invite_members.already.app_error`.
+    pub id: String,
+    /// The server's sentence for people.
+    pub message: String,
+}
+
 /// The fields of a team to change, as `PUT teams/{id}/patch` takes them;
 /// `None` leaves a field alone.
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize)]
@@ -144,29 +167,57 @@ impl Client {
             .map(|_| ())
     }
 
-    /// `POST teams/{team_id}/invite/email`: emails an invite to each address.
-    pub async fn invite_by_email(&self, team_id: &str, emails: &[String]) -> Result<(), ApiError> {
-        self.post::<_, Value>(&format!("teams/{team_id}/invite/email"), &emails)
-            .await
-            .map(|_| ())
+    /// `POST teams/{team_id}/invite/email?graceful=true`: emails an invite
+    /// to each address, and says which went out.
+    pub async fn invite_by_email(
+        &self,
+        team_id: &str,
+        emails: &[String],
+    ) -> Result<Vec<InviteOutcome>, ApiError> {
+        self.post_body_query(
+            &format!("teams/{team_id}/invite/email"),
+            &[("graceful", "true".to_owned())],
+            &emails,
+        )
+        .await
     }
 
-    /// `POST teams/{team_id}/invite-guests/email`: emails each address an
-    /// invite to join as a guest of `channels` (at least one), with
-    /// `message` in the email when it is not empty.
+    /// `POST teams/{team_id}/members/batch?graceful=true`: adds people
+    /// already on the server, and says who could not be added.
+    pub async fn add_team_members(
+        &self,
+        team_id: &str,
+        user_ids: &[String],
+    ) -> Result<Vec<InviteOutcome>, ApiError> {
+        let members: Vec<Value> = user_ids
+            .iter()
+            .map(|user_id| json!({ "team_id": team_id, "user_id": user_id }))
+            .collect();
+        self.post_body_query(
+            &format!("teams/{team_id}/members/batch"),
+            &[("graceful", "true".to_owned())],
+            &members,
+        )
+        .await
+    }
+
+    /// `POST teams/{team_id}/invite-guests/email?graceful=true`: emails
+    /// each address an invite to join as a guest of `channels` (at least
+    /// one), with `message` in the email when it is not empty, and says
+    /// which went out.
     pub async fn invite_guests_by_email(
         &self,
         team_id: &str,
         emails: &[String],
         channels: &[String],
         message: &str,
-    ) -> Result<(), ApiError> {
-        self.post::<_, Value>(
+    ) -> Result<Vec<InviteOutcome>, ApiError> {
+        self.post_body_query(
             &format!("teams/{team_id}/invite-guests/email"),
-            &serde_json::json!({ "emails": emails, "channels": channels, "message": message }),
+            &[("graceful", "true".to_owned())],
+            &json!({ "emails": emails, "channels": channels, "message": message }),
         )
         .await
-        .map(|_| ())
     }
 
     /// `POST teams/members/invite?invite_id=`: joins the team an invite

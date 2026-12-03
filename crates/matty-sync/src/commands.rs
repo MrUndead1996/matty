@@ -1953,10 +1953,8 @@ pub(crate) async fn run(
                 })
             }
             Write::AddTeamMembers { team_id, user_ids } => {
-                for id in &user_ids {
-                    client.add_team_member(&team_id, id).await?;
-                }
-                None
+                let outcomes = client.add_team_members(&team_id, &user_ids).await?;
+                Some(Loaded::Invites { team_id, outcomes })
             }
             Write::InviteByEmail {
                 team_id,
@@ -1964,14 +1962,14 @@ pub(crate) async fn run(
                 guest_channels,
                 message,
             } => {
-                if guest_channels.is_empty() {
-                    client.invite_by_email(&team_id, &emails).await?;
+                let outcomes = if guest_channels.is_empty() {
+                    client.invite_by_email(&team_id, &emails).await?
                 } else {
                     client
                         .invite_guests_by_email(&team_id, &emails, &guest_channels, &message)
-                        .await?;
-                }
-                None
+                        .await?
+                };
+                Some(Loaded::Invites { team_id, outcomes })
             }
             Write::AddMembers {
                 channel_id,

@@ -3023,6 +3023,9 @@ impl MainWindow {
             self.integrations
                 .update(cx, |view, cx| view.set(result, cx));
         }
+        for report in std::mem::take(&mut update.invites) {
+            self.invite_notice(report, cx);
+        }
         if let Some(result) = update.access_tokens.take() {
             self.security
                 .update(cx, |view, cx| view.set_tokens(result, window, cx));
@@ -4927,6 +4930,40 @@ impl MainWindow {
     }
 
     /// Keeps an open info pane in step with the channel header's star.
+    /// Says how Invite people went (#1347): how many went out, and for
+    /// each that did not, who and the server's reason, as the official
+    /// dialog's Invitations Not Sent lists them.
+    fn invite_notice(&mut self, report: crate::live::InviteReport, cx: &mut Context<Self>) {
+        if report.sent == 0 && report.failed.is_empty() {
+            return;
+        }
+        let notice = if report.failed.is_empty() {
+            Notice::new(crate::t!("invite-sent", count = report.sent))
+                .timeout(std::time::Duration::from_secs(4))
+        } else {
+            let reasons: Vec<String> = report
+                .failed
+                .iter()
+                .map(|(who, why)| format!("{who}: {why}"))
+                .collect();
+            let title = if report.sent == 0 {
+                crate::t!("invite-not-sent", count = report.failed.len())
+            } else {
+                crate::t!(
+                    "invite-partly-sent",
+                    sent = report.sent,
+                    count = report.failed.len()
+                )
+            };
+            Notice::new(title)
+                .description(reasons.join("\n"))
+                .timeout(std::time::Duration::from_secs(12))
+        };
+        self.toasts.update(cx, |toasts, cx| {
+            toasts.push(format!("invites.{}", report.failed.len()), notice, cx);
+        });
+    }
+
     fn refresh_channel_info(&mut self, cx: &mut Context<Self>) {
         let showing = matches!(
             self.right_pane.read(cx).content(),

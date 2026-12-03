@@ -461,6 +461,16 @@ pub enum ChangeSet {
     /// [`Command::SetMfa`](crate::Command::SetMfa) worked: whether
     /// multi-factor authentication is now on.
     Mfa(bool),
+    /// How invites to a team went, the answer to
+    /// [`Command::AddTeamMembers`](crate::Command::AddTeamMembers) and
+    /// [`Command::InviteByEmail`](crate::Command::InviteByEmail): each
+    /// person or address, with the server's reason when it was not sent.
+    Invites {
+        /// The team.
+        team_id: String,
+        /// Each person or address.
+        outcomes: Arc<[matty_api::InviteOutcome]>,
+    },
     /// The user's personal access tokens, the answer to
     /// [`Command::AccessTokens`](crate::Command::AccessTokens) and the
     /// changes to them. `created` carries the new token's secret, which

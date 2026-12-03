@@ -5286,6 +5286,12 @@ impl Engine {
                     .direct
                     .push(ChangeSet::Connection(Connection::MfaRequired));
             }
+            Loaded::Invites { team_id, outcomes } => {
+                dirty.direct.push(ChangeSet::Invites {
+                    team_id,
+                    outcomes: Arc::from(outcomes),
+                });
+            }
             Loaded::AccessTokens { created, tokens } => {
                 dirty.direct.push(ChangeSet::AccessTokens {
                     created: created.map(Arc::new),

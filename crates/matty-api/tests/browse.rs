@@ -523,17 +523,20 @@ async fn a_guest_invite_carries_its_message() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path("/api/v4/teams/t1/invite-guests/email"))
+        .and(query_param("graceful", "true"))
         .and(body_json(json!({
             "emails": ["ada@example.com"],
             "channels": ["c1"],
             "message": "Welcome aboard"
         })))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "status": "OK" })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+            { "email": "ada@example.com", "error": null }
+        ])))
         .expect(1)
         .mount(&server)
         .await;
     let client = Client::new(server.uri()).unwrap().with_token("t");
-    client
+    let outcomes = client
         .invite_guests_by_email(
             "t1",
             &["ada@example.com".to_string()],
@@ -542,4 +545,57 @@ async fn a_guest_invite_carries_its_message() {
         )
         .await
         .unwrap();
+    assert_eq!(outcomes.len(), 1);
+    assert_eq!(outcomes[0].error, None);
+}
+
+#[tokio::test]
+async fn invites_say_which_went_out() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/v4/teams/t1/invite/email"))
+        .and(query_param("graceful", "true"))
+        .and(body_json(json!(["ada@example.com", "sam@example.com"])))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+            { "email": "ada@example.com", "error": null },
+            { "email": "sam@example.com", "error": {
+                "id": "api.team.invite_members.already.app_error",
+                "message": "This person is already a team member."
+            } }
+        ])))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/v4/teams/t1/members/batch"))
+        .and(query_param("graceful", "true"))
+        .and(body_json(json!([{ "team_id": "t1", "user_id": "u1" }])))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+            { "user_id": "u1", "member": { "team_id": "t1", "user_id": "u1" }, "error": null }
+        ])))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let client = Client::new(server.uri()).unwrap().with_token("t");
+    let outcomes = client
+        .invite_by_email(
+            "t1",
+            &["ada@example.com".to_string(), "sam@example.com".to_string()],
+        )
+        .await
+        .unwrap();
+    assert_eq!(outcomes[0].error, None);
+    assert_eq!(
+        outcomes[1]
+            .error
+            .as_ref()
+            .map(|error| error.message.as_str()),
+        Some("This person is already a team member.")
+    );
+    let added = client
+        .add_team_members("t1", &["u1".to_string()])
+        .await
+        .unwrap();
+    assert_eq!(added[0].user_id, "u1");
+    assert_eq!(added[0].error, None);
 }

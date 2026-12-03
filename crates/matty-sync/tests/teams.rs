@@ -265,3 +265,38 @@ async fn a_refused_join_says_so() {
     })
     .await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn email_invites_say_which_went_out() {
+    let server = server().await;
+    Mock::given(method("POST"))
+        .and(path("/api/v4/teams/t1/invite/email"))
+        .and(wiremock::matchers::query_param("graceful", "true"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+            {"email": "ada@example.com", "error": null},
+            {"email": "sam@example.com", "error": {
+                "id": "api.team.invite_members.already.app_error",
+                "message": "This person is already a team member."
+            }}
+        ])))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let (sync, changes) = connected(&server).await;
+    sync.send(Command::InviteByEmail {
+        team_id: "t1".into(),
+        emails: vec!["ada@example.com".into(), "sam@example.com".into()],
+        guest_channels: Vec::new(),
+        message: String::new(),
+    });
+    next(&changes, |c| {
+        matches!(c, ChangeSet::Invites { team_id, outcomes }
+        if team_id == "t1"
+            && outcomes.len() == 2
+            && outcomes[0].error.is_none()
+            && outcomes[1].error.as_ref().is_some_and(|error| {
+                error.message == "This person is already a team member."
+            }))
+    })
+    .await;
+}
