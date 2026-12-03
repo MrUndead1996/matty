@@ -125,6 +125,17 @@ pane-saved-empty = Nothing saved yet
 pane-saved-empty-detail = Save a message from its hover toolbar to find it here later.
 pane-mentions-empty = No mentions yet
 pane-mentions-empty-detail = Messages that mention you or your keywords show up here.
+pane-mentions-filtered-empty = No matching mentions
+pane-mentions-filtered-empty-detail = Try another date or mention type.
+pane-mentions-date = Date
+pane-mentions-date-any = Any time
+pane-mentions-date-today = Today
+pane-mentions-date-week = Last 7 days
+pane-mentions-type = Mention type
+pane-mentions-type-all = All mentions
+pane-mentions-type-direct = Directly mentioning you
+pane-mentions-type-group = Group mentions
+pane-mentions-type-keyword = Keywords
 pane-unreads-empty = You're all caught up
 pane-unreads-empty-detail = Unread messages from every channel in the team show up here.
 

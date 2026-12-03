@@ -5361,6 +5361,7 @@ fn mention_terms(keys: &matty_notify::MentionKeys) -> String {
     std::iter::once(format!("@{}", keys.username))
         .chain(keys.first_name.clone())
         .chain(keys.keywords.iter().cloned())
+        .chain(keys.groups.iter().map(|group| format!("@{group}")))
         .collect::<Vec<_>>()
         .join(" ")
 }
@@ -8019,15 +8020,16 @@ mod tests {
     }
 
     #[test]
-    fn mention_terms_leave_out_channel_wide_mentions() {
+    fn mention_terms_take_groups_but_leave_out_channel_wide_mentions() {
         let keys = matty_notify::MentionKeys {
             username: "ada".into(),
             first_name: Some("Ada".into()),
             channel_wide: true,
             keywords: vec!["deploy".into()],
+            groups: vec!["developers".into()],
             ..Default::default()
         };
-        assert_eq!(mention_terms(&keys), "@ada Ada deploy");
+        assert_eq!(mention_terms(&keys), "@ada Ada deploy @developers");
     }
 
     #[test]

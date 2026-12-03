@@ -196,6 +196,104 @@ impl FileKind {
     }
 }
 
+/// When the mentions Recent mentions shows were posted, as the official
+/// client's mention filters offer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MentionDate {
+    Any,
+    Today,
+    LastWeek,
+}
+
+impl MentionDate {
+    const ALL: [Self; 3] = [Self::Any, Self::Today, Self::LastWeek];
+
+    fn id(self) -> &'static str {
+        match self {
+            Self::Any => "any",
+            Self::Today => "today",
+            Self::LastWeek => "week",
+        }
+    }
+
+    fn label(self) -> SharedString {
+        match self {
+            Self::Any => t!("pane-mentions-date-any"),
+            Self::Today => t!("pane-mentions-date-today"),
+            Self::LastWeek => t!("pane-mentions-date-week"),
+        }
+    }
+
+    /// The earliest post time shown, in milliseconds, given `now` on the
+    /// user's clock: today starts at local midnight, the week six days
+    /// before it.
+    fn since(self, now: &jiff::Zoned) -> Option<i64> {
+        let days = match self {
+            Self::Any => return None,
+            Self::Today => 0,
+            Self::LastWeek => 6,
+        };
+        let start = now.start_of_day().ok()?;
+        let start = start.checked_sub(jiff::Span::new().days(days)).ok()?;
+        Some(start.timestamp().as_millisecond())
+    }
+}
+
+/// Why a post mentions the user, as the official client's mention filters
+/// split them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MentionType {
+    All,
+    Direct,
+    Group,
+    Keyword,
+}
+
+impl MentionType {
+    const ALL: [Self; 4] = [Self::All, Self::Direct, Self::Group, Self::Keyword];
+
+    fn id(self) -> &'static str {
+        match self {
+            Self::All => "all",
+            Self::Direct => "direct",
+            Self::Group => "group",
+            Self::Keyword => "keyword",
+        }
+    }
+
+    fn label(self) -> SharedString {
+        match self {
+            Self::All => t!("pane-mentions-type-all"),
+            Self::Direct => t!("pane-mentions-type-direct"),
+            Self::Group => t!("pane-mentions-type-group"),
+            Self::Keyword => t!("pane-mentions-type-keyword"),
+        }
+    }
+
+    /// Why `post` mentions the user: their `@username` first, then
+    /// `@channel`, `@all`, `@here` or one of their groups, else a keyword
+    /// or their first name, which is all the server matches besides.
+    fn of(post: &Post) -> Self {
+        use matty_notify::mention::{has_word, without_code};
+        let own = &post.own_mentions;
+        let body = without_code(&post.body);
+        if !own.username.is_empty() && has_word(&body, &format!("@{}", own.username)) {
+            Self::Direct
+        } else if ["@channel", "@all", "@here"]
+            .into_iter()
+            .any(|key| has_word(&body, key))
+            || own
+                .groups
+                .iter()
+                .any(|group| has_word(&body, &format!("@{group}")))
+        {
+            Self::Group
+        } else {
+            Self::Keyword
+        }
+    }
+}
+
 /// A file a search found (#207), with where and when it was posted.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FoundFile {
@@ -721,6 +819,10 @@ pub struct RightPaneView {
     search_files_tab: bool,
     /// Which kinds of file the Files lists show (#1006).
     file_kind: Entity<crate::ui::select::SelectState>,
+    /// When the mentions Recent mentions shows were posted.
+    mention_date: Entity<crate::ui::select::SelectState>,
+    /// Why the mentions Recent mentions shows mention the user.
+    mention_type: Entity<crate::ui::select::SelectState>,
     suggestions: Vec<Suggestion>,
     /// The suggestion the arrow keys point at, which Enter picks.
     suggestion_at: Option<usize>,
@@ -1230,6 +1332,26 @@ impl RightPaneView {
             state.set_value(Some(FileKind::All.id().into()), window, cx);
             state
         });
+        let mention_date = cx.new(|cx| {
+            let mut state = crate::ui::select::SelectState::new(
+                MentionDate::ALL
+                    .map(|date| crate::ui::select::SelectItem::new(date.id(), date.label())),
+                window,
+                cx,
+            );
+            state.set_value(Some(MentionDate::Any.id().into()), window, cx);
+            state
+        });
+        let mention_type = cx.new(|cx| {
+            let mut state = crate::ui::select::SelectState::new(
+                MentionType::ALL
+                    .map(|kind| crate::ui::select::SelectItem::new(kind.id(), kind.label())),
+                window,
+                cx,
+            );
+            state.set_value(Some(MentionType::All.id().into()), window, cx);
+            state
+        });
         let subscriptions = vec![
             cx.subscribe(&member_filter, |this, _, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
@@ -1241,6 +1363,14 @@ impl RightPaneView {
             }),
             cx.subscribe(
                 &file_kind,
+                |_, _, _: &crate::ui::select::SelectEvent, cx| cx.notify(),
+            ),
+            cx.subscribe(
+                &mention_date,
+                |_, _, _: &crate::ui::select::SelectEvent, cx| cx.notify(),
+            ),
+            cx.subscribe(
+                &mention_type,
                 |_, _, _: &crate::ui::select::SelectEvent, cx| cx.notify(),
             ),
             cx.subscribe_in(
@@ -1379,6 +1509,8 @@ impl RightPaneView {
             hints: SearchHints::default(),
             search_files_tab: false,
             file_kind,
+            mention_date,
+            mention_type,
             suggestions: Vec::new(),
             suggestion_at: None,
             lightbox: cx.new(|_| LightboxState::new([])),
@@ -4545,6 +4677,60 @@ impl RightPaneView {
         cx.notify();
     }
 
+    /// The mentions the filters let through, and whether any filter is set.
+    fn filtered_mentions(&self, posts: &[ListedPost], cx: &App) -> (Vec<ListedPost>, bool) {
+        let date = self
+            .mention_date
+            .read(cx)
+            .value()
+            .and_then(|id| {
+                MentionDate::ALL
+                    .into_iter()
+                    .find(|date| date.id() == id.as_ref())
+            })
+            .unwrap_or(MentionDate::Any);
+        let kind = self
+            .mention_type
+            .read(cx)
+            .value()
+            .and_then(|id| {
+                MentionType::ALL
+                    .into_iter()
+                    .find(|kind| kind.id() == id.as_ref())
+            })
+            .unwrap_or(MentionType::All);
+        let since = date.since(&crate::clock::now());
+        let shown = posts
+            .iter()
+            .filter(|item| since.is_none_or(|since| item.post.created_ms >= since))
+            .filter(|item| kind == MentionType::All || MentionType::of(&item.post) == kind)
+            .cloned()
+            .collect();
+        (shown, date != MentionDate::Any || kind != MentionType::All)
+    }
+
+    /// The date and mention type filters above Recent mentions.
+    fn mention_filters(&self, cx: &App) -> impl IntoElement + use<> {
+        let theme = UiTheme::read(cx);
+        div()
+            .px(theme.space(4.))
+            .py(theme.space(1.))
+            .flex()
+            .gap(theme.space(2.))
+            .child(
+                div().flex_1().min_w_0().child(
+                    crate::ui::select::Select::new(&self.mention_date)
+                        .aria_label(t!("pane-mentions-date")),
+                ),
+            )
+            .child(
+                div().flex_1().min_w_0().child(
+                    crate::ui::select::Select::new(&self.mention_type)
+                        .aria_label(t!("pane-mentions-type")),
+                ),
+            )
+    }
+
     fn listing(
         &self,
         id: &'static str,
@@ -5832,19 +6018,27 @@ impl Render for RightPaneView {
                     None,
                     cx,
                 )),
-            Some(RightPaneContent::Mentions(posts)) => root
-                .child(self.chromed_header(window, t!("pane-mentions"), None, cx))
-                .child(self.listing(
-                    "right-pane.mentions",
-                    &posts,
+            Some(RightPaneContent::Mentions(posts)) => {
+                let (shown, filtered) = self.filtered_mentions(&posts, cx);
+                let empty = if filtered {
+                    (
+                        LucideIcon::Funnel,
+                        t!("pane-mentions-filtered-empty"),
+                        t!("pane-mentions-filtered-empty-detail"),
+                    )
+                } else {
                     (
                         LucideIcon::AtSign,
                         t!("pane-mentions-empty"),
                         t!("pane-mentions-empty-detail"),
-                    ),
-                    None,
-                    cx,
-                )),
+                    )
+                };
+                root.child(self.chromed_header(window, t!("pane-mentions"), None, cx))
+                    .when(!posts.is_empty(), |root| {
+                        root.child(self.mention_filters(cx))
+                    })
+                    .child(self.listing("right-pane.mentions", &shown, empty, None, cx))
+            }
             Some(RightPaneContent::Unreads(posts)) => root
                 .child(self.chromed_header(window, t!("pane-unreads"), None, cx))
                 .child(self.listing(
@@ -6954,6 +7148,41 @@ mod tests {
         assert_eq!(
             *events.borrow(),
             [RightPaneEvent::DismissEphemeral("e1".into())]
+        );
+    }
+
+    #[test]
+    fn mentions_split_by_why_they_mention_the_user() {
+        let with = |body: &str| {
+            let mut post = post("p1");
+            post.body = body.to_owned().into();
+            post.own_mentions = crate::links::OwnMentions {
+                username: "ada".into(),
+                channel_wide: true,
+                groups: vec!["developers".to_owned()].into(),
+                ..Default::default()
+            };
+            MentionType::of(&post)
+        };
+        assert_eq!(with("@ada and @channel, look"), MentionType::Direct);
+        assert_eq!(with("@channel the demo moved"), MentionType::Group);
+        assert_eq!(with("thanks @developers"), MentionType::Group);
+        assert_eq!(with("the deploy is done, `@ada`"), MentionType::Keyword);
+    }
+
+    #[test]
+    fn mention_dates_start_at_local_midnight() {
+        let now: jiff::Zoned = "2026-12-03T15:30:00+01:00[Europe/Berlin]".parse().unwrap();
+        let midnight: jiff::Zoned = "2026-12-03T00:00:00+01:00[Europe/Berlin]".parse().unwrap();
+        let week: jiff::Zoned = "2026-11-27T00:00:00+01:00[Europe/Berlin]".parse().unwrap();
+        assert_eq!(MentionDate::Any.since(&now), None);
+        assert_eq!(
+            MentionDate::Today.since(&now),
+            Some(midnight.timestamp().as_millisecond())
+        );
+        assert_eq!(
+            MentionDate::LastWeek.since(&now),
+            Some(week.timestamp().as_millisecond())
         );
     }
 }
