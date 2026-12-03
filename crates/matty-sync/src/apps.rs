@@ -482,6 +482,12 @@ fn value_text(value: &Value) -> String {
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_owned(),
+        Value::Array(values) => values
+            .iter()
+            .map(value_text)
+            .filter(|value| !value.is_empty())
+            .collect::<Vec<_>>()
+            .join(","),
         other => other.to_string(),
     }
 }
@@ -536,6 +542,7 @@ fn element(field: &AppField) -> DialogElement {
         options,
         min_date: field.min_date.clone(),
         max_date: field.max_date.clone(),
+        multiselect: field.multiselect && kind == "select" && data_source != DYNAMIC,
     }
 }
 
@@ -546,6 +553,14 @@ fn element(field: &AppField) -> DialogElement {
 fn app_value(kind: &str, options: &[AppSelectOption], value: &Value) -> Option<Value> {
     let text = match value {
         Value::Null => return None,
+        Value::Array(values) => {
+            return Some(Value::Array(
+                values
+                    .iter()
+                    .filter_map(|value| app_value(kind, options, value))
+                    .collect(),
+            ));
+        }
         Value::Object(option) if kind == "dynamic_select" => {
             return Some(Value::Object(option.clone()));
         }
@@ -751,6 +766,29 @@ mod tests {
         assert_eq!(call.values["loud"], json!(false));
         assert_eq!(call.values["fixed"], json!("kept"));
         assert!(!call.values.contains_key("notes"));
+    }
+
+    /// A multiselect field starts with its picks joined by commas and goes
+    /// back as a list of `{label, value}`.
+    #[test]
+    fn a_multiselect_field_sends_a_list_of_options() {
+        let field: AppField = serde_json::from_value(json!({
+            "name": "regions", "type": "static_select", "multiselect": true,
+            "options": [
+                {"label": "Frankfurt", "value": "eu"}, {"label": "Oregon", "value": "us"}
+            ],
+            "value": [{"label": "Frankfurt", "value": "eu"}, {"label": "Oregon", "value": "us"}]
+        }))
+        .unwrap();
+        let element = element(&field);
+        assert!(element.multiselect);
+        assert_eq!(element.default, "eu,us");
+        assert_eq!(
+            app_value(&field.kind, &field.options, &json!(["us", "eu"])),
+            Some(json!([
+                {"label": "Oregon", "value": "us"}, {"label": "Frankfurt", "value": "eu"}
+            ]))
+        );
     }
 
     /// A dynamic select becomes a looked-up select; its lookup goes to the

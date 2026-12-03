@@ -79,6 +79,10 @@ pub struct DialogElement {
     /// For `select` and `radio`.
     #[serde(deserialize_with = "null_as_default")]
     pub options: Vec<PostActionOption>,
+    /// For `select` (Mattermost 11): any number of options may be picked.
+    /// The `default` is then the values joined by commas, and the
+    /// submission is a list of values.
+    pub multiselect: bool,
     /// For `date` and `datetime`: the earliest day that may be picked, as
     /// `2026-12-02`, `today`, `tomorrow`, `yesterday`, or days, weeks or
     /// months from today such as `+3d`, `-1w` or `+2m`.

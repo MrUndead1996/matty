@@ -169,6 +169,37 @@ pub enum FieldValue {
     Bool(bool),
     /// A select or radio choice; `None` for none.
     Choice(Option<SharedString>),
+    /// A multiselect's picks, in the order they were picked.
+    Choices(Vec<SharedString>),
+}
+
+/// A multiselect's `default`: values joined by commas, or a JSON list.
+fn default_choices(default: &str) -> Vec<SharedString> {
+    let default = default.trim();
+    if default.starts_with('[')
+        && let Ok(values) = serde_json::from_str::<Vec<Value>>(default)
+    {
+        return values
+            .into_iter()
+            .filter_map(|value| match value {
+                Value::String(text) => Some(text),
+                Value::Object(option) => option
+                    .get("value")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
+                Value::Null => None,
+                other => Some(other.to_string()),
+            })
+            .filter(|value| !value.is_empty())
+            .map(SharedString::from)
+            .collect();
+    }
+    default
+        .split(',')
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(|value| SharedString::from(value.to_owned()))
+        .collect()
 }
 
 /// What is wrong with `value` for `element`, in the web app's words, or
@@ -178,6 +209,7 @@ pub fn problem(element: &DialogElement, value: &FieldValue) -> Option<String> {
         FieldValue::Text(text) => text.trim().is_empty(),
         FieldValue::Bool(checked) => !checked,
         FieldValue::Choice(choice) => choice.as_ref().is_none_or(|value| value.is_empty()),
+        FieldValue::Choices(choices) => choices.is_empty(),
     };
     if empty {
         return (!element.optional).then(|| "This field is required.".to_owned());
@@ -238,6 +270,13 @@ pub fn submitted(element: &DialogElement, value: &FieldValue) -> Value {
         FieldValue::Text(text) => Value::String(text.clone()),
         FieldValue::Choice(Some(choice)) if !choice.is_empty() => Value::String(choice.to_string()),
         FieldValue::Choice(_) => Value::Null,
+        FieldValue::Choices(choices) if choices.is_empty() => Value::Null,
+        FieldValue::Choices(choices) => Value::Array(
+            choices
+                .iter()
+                .map(|choice| Value::String(choice.to_string()))
+                .collect(),
+        ),
     }
 }
 
@@ -297,15 +336,20 @@ impl DialogField {
                     .into_iter()
                     .map(|(value, label)| SelectItem::new(value, label))
                     .collect();
+                let multiple = element.multiselect;
                 let state = cx.new(|cx| {
-                    let mut state = SelectState::new(items, window, cx);
-                    if !default.is_empty() {
+                    let mut state = SelectState::new(items, window, cx).multiple(multiple);
+                    if multiple {
+                        state.set_values(default_choices(&element.default), cx);
+                    } else if !default.is_empty() {
                         state.set_value(Some(default.clone()), window, cx);
                     }
                     state
                 });
                 cx.observe(&state, |_, _, cx| cx.notify()).detach();
-                Control::Select(state, searchable)
+                // Picks show as chips beside a search, so a multiselect is
+                // always the searchable kind.
+                Control::Select(state, searchable || multiple)
             }
             "bool" => Control::Bool(matches!(
                 element.default.trim().to_lowercase().as_str(),
@@ -334,6 +378,9 @@ impl DialogField {
         match &self.control {
             Control::Text(state) => FieldValue::Text(state.read(cx).value().to_string()),
             Control::Textarea(state) => FieldValue::Text(state.read(cx).value().to_string()),
+            Control::Select(state, _) if self.element.multiselect => {
+                FieldValue::Choices(state.read(cx).values())
+            }
             Control::Select(state, _) => FieldValue::Choice(state.read(cx).value().cloned()),
             Control::Bool(checked) => FieldValue::Bool(*checked),
             Control::Radio(choice) => FieldValue::Choice(choice.clone()),
@@ -645,7 +692,11 @@ impl InteractiveDialogView {
                     Select::new(state)
                 };
                 let placeholder: SharedString = if element.placeholder.is_empty() {
-                    "Choose an option".into()
+                    if element.multiselect {
+                        crate::t!("dialog-multiselect-placeholder")
+                    } else {
+                        "Choose an option".into()
+                    }
                 } else {
                     element.placeholder.clone().into()
                 };
@@ -999,6 +1050,27 @@ mod tests {
         };
         assert!(problem(&radio, &FieldValue::Choice(Some("later".into()))).is_some());
         assert!(problem(&radio, &FieldValue::Choice(Some("now".into()))).is_none());
+    }
+
+    #[test]
+    fn a_multiselect_starts_with_its_defaults_and_sends_a_list() {
+        assert_eq!(default_choices(" a, b ,,c"), vec!["a", "b", "c"]);
+        assert_eq!(
+            default_choices(r#"["a", {"label": "B", "value": "b"}]"#),
+            vec!["a", "b"]
+        );
+        assert!(default_choices("").is_empty());
+        let multiselect = DialogElement {
+            multiselect: true,
+            ..element("select")
+        };
+        assert!(problem(&multiselect, &FieldValue::Choices(Vec::new())).is_some());
+        let picks = FieldValue::Choices(vec!["b".into(), "a".into()]);
+        assert!(problem(&multiselect, &picks).is_none());
+        assert_eq!(
+            submitted(&multiselect, &picks),
+            Value::Array(vec![Value::from("b"), Value::from("a")])
+        );
     }
 
     #[test]

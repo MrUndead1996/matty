@@ -583,7 +583,7 @@ pub fn start_thread() -> Option<SharedString> {
 
 /// The dialog Build Bot opens from Approve under `MATTY_PREVIEW=dialog`
 /// (#211): one field of each kind. `MATTY_PREVIEW=dialog-dates` opens one
-/// with Mattermost 11's date and date-and-time fields instead.
+/// with Mattermost 11's date, date-and-time and multiselect fields instead.
 pub fn dialog() -> Option<std::sync::Arc<matty_api::models::OpenDialogRequest>> {
     use matty_api::models::{Dialog, DialogElement, OpenDialogRequest, PostActionOption};
     if value().as_deref() == Some("dialog-dates") {
@@ -610,6 +610,28 @@ pub fn dialog() -> Option<std::sync::Arc<matty_api::models::OpenDialogRequest>> 
                         name: "ship_at".into(),
                         kind: "datetime".into(),
                         min_date: "today".into(),
+                        ..DialogElement::default()
+                    },
+                    DialogElement {
+                        display_name: "Regions".into(),
+                        name: "regions".into(),
+                        kind: "select".into(),
+                        multiselect: true,
+                        default: "eu-central-1,us-east-1".into(),
+                        options: [
+                            ("Frankfurt", "eu-central-1"),
+                            ("Ireland", "eu-west-1"),
+                            ("Mumbai", "ap-south-1"),
+                            ("N. Virginia", "us-east-1"),
+                            ("Oregon", "us-west-2"),
+                        ]
+                        .into_iter()
+                        .map(|(text, value)| PostActionOption {
+                            text: text.into(),
+                            value: value.into(),
+                        })
+                        .collect(),
+                        help_text: "Where 1482 rolls out.".into(),
                         ..DialogElement::default()
                     },
                 ],
