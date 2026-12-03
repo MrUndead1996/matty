@@ -89,3 +89,8 @@ sidebar-peek-open = Open
 removed-title = Removed from { $channel }
 removed-detail = { $remover } removed you from { $channel }.
 removed-someone = Someone
+# Before the Mark all read shortcut clears the team (#1357). $shortcut is the key, such as Shift+Esc.
+mark-all-read-title = Mark all messages as read?
+mark-all-read-detail = { $shortcut } marks every message in this team's channels, direct messages and threads as read. Are you sure?
+mark-all-read-quiet = Don't ask me again
+mark-all-read-confirm = Mark all read

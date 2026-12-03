@@ -438,6 +438,10 @@ pub struct MainWindow {
     /// "Delete Message Now?" for a burn-on-read post, and which post and
     /// whether it is the user's own.
     burn_dialog: DialogHandle,
+    /// "Mark all messages as read?" before Shift+Esc clears the team,
+    /// and its "Don't ask me again" box.
+    mark_all_dialog: DialogHandle,
+    mark_all_quiet: bool,
     burning: std::rc::Rc<std::cell::RefCell<Option<(SharedString, bool)>>>,
     /// "Move thread to …?", for the post and the channel the switcher
     /// picked, with that channel's name and whether access changes.
@@ -1833,6 +1837,8 @@ impl MainWindow {
             forward,
             flag,
             burn_dialog: DialogHandle::new(false),
+            mark_all_dialog: DialogHandle::new(false),
+            mark_all_quiet: false,
             burning: Default::default(),
             move_thread_dialog: DialogHandle::new(false),
             terms: None,
@@ -5811,11 +5817,96 @@ impl MainWindow {
 
     /// Shift+Escape (#147): views every unread channel in the team on the
     /// server and clears the sidebar's unread marks.
+    /// Shift+Esc: asks first, as the official client does, unless the
+    /// user said not to.
+    fn ask_mark_all_read(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !SettingsStore::global(cx).read(cx).get().ask_mark_all_read {
+            self.mark_all_read(cx);
+            return;
+        }
+        self.mark_all_quiet = false;
+        self.mark_all_dialog.open(window, cx);
+        cx.notify();
+    }
+
+    /// Reads every channel, direct message and followed thread of the team.
     fn mark_all_read(&mut self, cx: &mut Context<Self>) {
         let unread = self.sidebar.read(cx).unread_ids();
         self.view_channels(&unread);
         self.sidebar
             .update(cx, |sidebar, cx| sidebar.mark_all_read(cx));
+        if let Some(live) = &self.live {
+            live.read_all_threads();
+        }
+    }
+
+    fn mark_all_dialog(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        use crate::ui::alert_dialog::{alert_dialog, alert_dialog_action, alert_dialog_cancel};
+        use crate::ui::dialog::{dialog_description, dialog_title};
+        let theme = UiTheme::read(cx).clone();
+        let main = cx.entity().downgrade();
+        let quiet = self.mark_all_quiet;
+        let shortcut = crate::actions::shortcut_for("Mark all read").unwrap_or_default();
+        let title = crate::t!("mark-all-read-title");
+        let popup = dialog_popup("mark-all-read.popup", title.clone(), cx)
+            .child(dialog_title("mark-all-read.title", cx).child(title))
+            .child(
+                dialog_description("mark-all-read.description", cx).child(crate::t!(
+                    "mark-all-read-detail",
+                    shortcut = shortcut.to_string()
+                )),
+            )
+            .child({
+                let main = main.clone();
+                crate::ui::field::Field::from_control(
+                    "mark-all-read.quiet",
+                    crate::ui::checkbox::Checkbox::new("mark-all-read.quiet.box")
+                        .checked(quiet)
+                        .on_change(move |&next, _, cx| {
+                            main.update(cx, |this, cx| {
+                                this.mark_all_quiet = next;
+                                cx.notify();
+                            })
+                            .ok();
+                        }),
+                )
+                .label(crate::t!("mark-all-read-quiet"))
+            })
+            .child(
+                div()
+                    .flex()
+                    .justify_end()
+                    .gap(theme.space(2.))
+                    .pt(theme.space(2.))
+                    .child(
+                        alert_dialog_cancel("mark-all-read.cancel")
+                            .variant(ButtonVariant::Outline)
+                            .label(crate::t!("prefs-cancel")),
+                    )
+                    .child(
+                        alert_dialog_action("mark-all-read.confirm")
+                            .label(crate::t!("mark-all-read-confirm")),
+                    ),
+            );
+        alert_dialog(
+            "mark-all-read.dialog",
+            &self.mark_all_dialog,
+            popup,
+            window,
+            cx,
+        )
+        .on_ok(move |_, _, cx| {
+            main.update(cx, |this, cx| {
+                if this.mark_all_quiet {
+                    SettingsStore::global(cx).update(cx, |store, cx| {
+                        store.update(cx, |settings| settings.ask_mark_all_read = false)
+                    });
+                }
+                this.mark_all_read(cx);
+            })
+            .ok();
+            true
+        })
     }
 
     /// Checks again a second after a post arrives in the open channel, so a
@@ -6714,7 +6805,9 @@ impl Render for MainWindow {
                     this.step_unread(Step::Next, window, cx);
                 }
             }))
-            .on_action(cx.listener(|this, _: &MarkAllRead, _, cx| this.mark_all_read(cx)))
+            .on_action(
+                cx.listener(|this, _: &MarkAllRead, window, cx| this.ask_mark_all_read(window, cx)),
+            )
             .on_action(cx.listener(|this, _: &OpenSettings, window, cx| {
                 this.open_settings(settings_pages::Section::General, window, cx)
             }))
@@ -6838,6 +6931,7 @@ impl Render for MainWindow {
             .child(self.forward_dialog(window, cx))
             .child(self.flag_dialog(window, cx))
             .child(self.burn_dialog(window, cx))
+            .child(self.mark_all_dialog(window, cx))
             .child(self.move_thread_dialog(window, cx))
             .child(self.interactive_dialog.clone())
             .child(switcher_element)

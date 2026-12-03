@@ -411,6 +411,10 @@ pub struct Settings {
     /// account's `display_settings/colorize_usernames`.
     #[serde(default = "yes")]
     pub colorize_names: bool,
+    /// Shift+Esc asks before it marks the whole team read; off once the
+    /// user ticks "Don't ask me again".
+    #[serde(default = "yes")]
+    pub ask_mark_all_read: bool,
     /// An unread channel opens at its newest message rather than at the
     /// "New messages" line: the account's
     /// `advanced_settings/unread_scroll_position` is `start_from_newest`.
@@ -517,6 +521,7 @@ impl Default for Settings {
             quick_reactions: true,
             avatar_status: true,
             colorize_names: true,
+            ask_mark_all_read: true,
             open_at_newest: false,
             click_to_reply: true,
             centered: false,
