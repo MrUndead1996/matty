@@ -9,6 +9,105 @@ Fixed, Removed.
 
 ## [Unreleased]
 
+## [0.1.0-beta.34] - 2026-12-03
+
+A long stretch toward parity with Mattermost: editing like the web app,
+Drafts and Scheduled cards, channel info and moderation, shared channels,
+licensed-server features, richer integration dialogs, and Matty following
+many more of the server's settings. Plus a fix for the top bar on macOS.
+
+### Added
+
+- Editing: complete @, ~ and : while editing, attach and remove files, an
+  emoji button and formatting row in the edit box, and a note that an
+  @mention in an edit notifies nobody (#1173, #1174, #1184, #1189, #1190,
+  #1213).
+- Message menu: each item shows its key and runs from the open menu;
+  Move to, Follow message, Quote, Copy image, remove your own link preview,
+  report a message to content reviewers, and move a thread on servers with
+  Move Thread (#1167, #1204, #1232, #1233, #1236, #1257, #1268, #1355).
+- Burn-on-read messages: send them, reveal to read, a countdown and delete
+  now (#1269, #1270).
+- Channel info: the header, files count, channel ID, Notifications, Copy
+  link, Add a purpose and Add a header; a Channel files button and a
+  Downloads list in the header; set a channel's banner, which shows under
+  the header on Enterprise Advanced servers (#1171, #1180, #1197, #1203,
+  #1245, #1259, #1345).
+- Members: Manage mode, Manage members, add members from a sidebar row,
+  and Invite them to the team when nobody is found (#1170, #1177, #1218,
+  #1239).
+- Drafts and Scheduled: cards headed In: and To:, Drafts lists and counts
+  its drafts, schedule a draft, copy a scheduled message, and ask before
+  Send and Delete (#1172, #1243, #1244, #1246, #1247, #1293).
+- Threads: offer to catch up on unread threads, the list ends with where to
+  find older conversations, Back names where it goes, and Jump opens a
+  reply's thread (#1182, #1214, #1240, #1295).
+- Integrations: OAuth 2.0 applications and outgoing OAuth connections;
+  dialogs gain date and date-time fields, multi-select, multi-step forms,
+  dynamic lookups, refresh on change and clearing an optional choice
+  (#1220, #1324, #1332, #1335, #1338, #1339, #1341, #1360).
+- Shared channels: marked in the sidebar and header, people from other
+  servers tagged, and notes where the server doesn't allow it (#1261,
+  #1262, #1292, #1309, #1352).
+- Licensed servers: custom terms of service, custom profile attributes,
+  group-synced channels and teams, the license in About, and multi-factor
+  setup when required (#1258, #1264, #1288, #1296, #1307).
+- Profile cards: custom status emoji beside names, Edit profile, Set a
+  status, admin tags, and how far ahead a person's clock is (#1175, #1200,
+  #1211, #1226, #1235, #1238).
+- Custom statuses clear at a date and time you pick (#1237); custom user
+  groups can be joined, left, archived and restored (#1281, #1283).
+- Invite people as guests with a custom message, and see which invites
+  went out (#1280, #1348, #1350).
+- Settings: Check spelling with Add to Dictionary, Reset to default in a
+  channel's notifications, mobile notifications that follow desktop ones,
+  and a test notification (#1170, #1208, #1248, #1249, #1254).
+- Security shows the sign-in method, when the password changed, and
+  authorized OAuth apps with Deauthorize (#1298, #1300).
+- Search: archived channels, and people and channels after -from: and -in:
+  (#1222, #1255).
+- Pick several sidebar channels with Ctrl or Cmd and a click (#1224).
+- Ctrl+Shift+E for the emoji picker and Ctrl+Alt+T for the formatting bar
+  (#1230).
+- Bounce the Dock icon or flash the taskbar on a background notification
+  (#1205).
+- System Console in the team menu for system admins, and About in the Help
+  menu (#1206, #1210).
+
+### Changed
+
+- Matty follows more of the server's settings and the user's roles: channel
+  moderation, guest tags, custom groups, SVGs, join and leave messages,
+  grouped unreads, the primary team, typing notices, statuses, persistent
+  notifications, profile fields managed by the sign-in service, and create,
+  browse and invite rights (#1260, #1263, #1267, #1272, #1273, #1274, #1276,
+  #1285, #1315, #1316, #1318, #1319, #1320, #1322).
+- Many messages and labels read like the web app: thread dates, relative
+  reply footers, Edited after a message's words, "You were added", channel
+  intros, who can see a channel, DND and late-hour warnings, mentions of
+  large groups and time zones, and empty attachments (#1169, #1173, #1191,
+  #1193, #1216, #1217, #1219, #1252, #1290, #1312, #1326, #1327).
+- The quick switcher shows usernames, bot and deactivated tags and a draft
+  pencil; @ suggestions match word starts and group under Mattermost's
+  headings; ~ suggests the team's other channels (#1172, #1187, #1188,
+  #1199, #1223, #1227, #1343).
+- Emoji such as ✅ show in color in messages (#1229).
+- The sign-in page shows the server's brand and its admin's names for
+  sign-in buttons (#1265, #1266).
+- gpuicn 0.13.23.
+
+### Fixed
+
+- macOS: the docked sidebar's Toggle sidebar sits on one line with Back and
+  Forward instead of 8 px above them, and Channel has guests no longer draws
+  over the header buttons (#1329).
+- The launch channel's messages show in the same frame as the first
+  sidebar (#1168).
+- Thread previews decode entities and show HTML as text (#1178, #1196).
+- Pasted images arrive whole and are named like the web client's (#1328).
+- Town Square hides Leave, Archive and Convert; removing guests leaves your
+  own membership alone (#1207, #1304).
+
 ## [0.1.0-beta.33] - 2026-12-01
 
 User groups, Integrations, threads that behave like Mattermost's, a much
@@ -770,6 +869,7 @@ The beta 3 review fixes (#612). Earlier betas: see the
 [GitHub releases](https://github.com/karyalabs/matty/releases).
 
 [Unreleased]: https://github.com/karyalabs/matty/compare/v0.1.0-beta.33...HEAD
+[0.1.0-beta.34]: https://github.com/karyalabs/matty/releases/tag/v0.1.0-beta.34
 [0.1.0-beta.33]: https://github.com/karyalabs/matty/releases/tag/v0.1.0-beta.33
 [0.1.0-beta.32]: https://github.com/karyalabs/matty/releases/tag/v0.1.0-beta.32
 [0.1.0-beta.31]: https://github.com/karyalabs/matty/releases/tag/v0.1.0-beta.31
