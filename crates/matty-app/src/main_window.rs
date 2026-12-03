@@ -1415,6 +1415,7 @@ impl MainWindow {
                     }
                 }
                 ChannelEvent::OpenFile(id) => this.download_file(id, cx),
+                ChannelEvent::SaveFile(id) => this.save_file(id, cx),
                 ChannelEvent::CopyPublicLink(id) => this.copy_public_link(id, cx),
                 ChannelEvent::ViewImages(ids) => {
                     let here = this
@@ -2137,6 +2138,23 @@ impl MainWindow {
     /// Saves a post's file to the download folder; it opens once saved
     /// (see [`open_download`]). A file already saved this run opens again
     /// from where it went, and one on its way is left to arrive (#151).
+    /// Downloads `file_id` without opening it, or shows it in its folder
+    /// when it is saved already.
+    fn save_file(&mut self, file_id: &SharedString, cx: &mut Context<Self>) {
+        use crate::attachments::{Downloads, FileDownload, QuietDownloads};
+        match Downloads::get(cx, file_id) {
+            Some(FileDownload::Downloading { .. }) => {}
+            Some(FileDownload::Saved(path)) if path.exists() => {
+                let path = path.clone();
+                cx.reveal_path(&path);
+            }
+            _ => {
+                QuietDownloads::mark(cx, file_id.clone());
+                self.download_file(file_id, cx);
+            }
+        }
+    }
+
     fn download_file(&mut self, file_id: &SharedString, cx: &mut Context<Self>) {
         use crate::attachments::{Downloads, FileDownload};
         match Downloads::get(cx, file_id) {

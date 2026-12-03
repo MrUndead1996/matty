@@ -216,6 +216,8 @@ pub enum BarEvent {
     Ask(BookmarkAsk),
     OpenLink(SharedString),
     OpenFile(SharedString),
+    /// Download, as the official client's file bookmarks offer.
+    SaveFile(SharedString),
 }
 
 /// A link as typed, made whole: `example.com` becomes
@@ -859,6 +861,14 @@ impl BookmarksBar {
             },
             Box::new(move |this, _, cx| this.open(&open, cx)),
         ));
+        if let Target::File { file_id, .. } = &bookmark.target {
+            let file_id = file_id.clone();
+            items.push(item(
+                "download",
+                t!("bookmark-download"),
+                Box::new(move |_, _, cx| cx.emit(BarEvent::SaveFile(file_id.clone()))),
+            ));
+        }
         if let Some(url) = bookmark.link().cloned() {
             items.push(item(
                 "copy",

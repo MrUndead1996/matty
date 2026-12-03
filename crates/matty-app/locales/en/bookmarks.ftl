@@ -26,6 +26,7 @@ bookmark-add-file-item = Add a file…
 bookmark-open-link = Open link
 bookmark-open-file = Open file
 bookmark-copy-link = Copy link
+bookmark-download = Download
 bookmark-edit-item = Edit…
 bookmark-move-left = Move left
 bookmark-move-right = Move right

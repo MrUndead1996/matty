@@ -1658,6 +1658,9 @@ pub enum ChannelEvent {
     RetryUpload(SharedString),
     /// The user clicked a file on a post; sync opens or downloads it.
     OpenFile(SharedString),
+    /// Save a file to the download folder without opening it, or show it
+    /// there when it is saved already: a file bookmark's Download.
+    SaveFile(SharedString),
     /// The user asked for a file's public link, to copy.
     CopyPublicLink(SharedString),
     /// The lightbox opened on these image files; sync fetches their full
@@ -2519,6 +2522,7 @@ impl ChannelView {
                         BarEvent::Ask(ask) => ChannelEvent::Bookmark(ask.clone()),
                         BarEvent::OpenLink(url) => ChannelEvent::OpenLink(url.clone()),
                         BarEvent::OpenFile(id) => ChannelEvent::OpenFile(id.clone()),
+                        BarEvent::SaveFile(id) => ChannelEvent::SaveFile(id.clone()),
                     });
                 },
             ),

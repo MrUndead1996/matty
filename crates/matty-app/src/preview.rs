@@ -470,6 +470,8 @@ pub fn file_name(file_id: &str) -> Option<String> {
         .flat_map(|post| post.files)
         .find(|file| file.id.as_ref() == file_id)
         .map(|file| file.name.to_string())
+        // The bar's file bookmark.
+        .or_else(|| (file_id == "file-spec").then(|| "Matty spec.pdf".to_owned()))
 }
 
 /// The review notes' download, for its card (#151):
