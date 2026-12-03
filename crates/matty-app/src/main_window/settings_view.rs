@@ -97,6 +97,11 @@ pub(super) struct PageSelects {
     pub(super) remove_server: DialogHandle,
     pub(super) sign_out: DialogHandle,
     pub(super) server_action: Rc<std::cell::Cell<Option<usize>>>,
+    /// "Rename {server}", with its name field and the server it was
+    /// filled for while open.
+    pub(super) rename_server: DialogHandle,
+    pub(super) server_name_input: Option<(Entity<InputState>, Subscription)>,
+    pub(super) server_name_for: Option<usize>,
     /// Each saved server's ⋯ menu, by its key, with what its items were
     /// built for.
     pub(super) server_menus: HashMap<SharedString, (Entity<MenuState>, MenuPlace)>,
@@ -132,6 +137,9 @@ impl Default for PageSelects {
             remove_server: DialogHandle::new(false),
             sign_out: DialogHandle::new(false),
             server_action: Rc::default(),
+            rename_server: DialogHandle::new(false),
+            server_name_input: None,
+            server_name_for: None,
             server_menus: HashMap::new(),
             leave_team: DialogHandle::new(false),
             team_action: Rc::default(),

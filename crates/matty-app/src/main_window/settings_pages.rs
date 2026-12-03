@@ -2737,6 +2737,7 @@ impl MainWindow {
             .and_then(|index| self.teams_model.read(cx).servers().get(index).cloned())
             .map(|server| server.name.to_string())
             .unwrap_or_default();
+        let server_title = server.clone();
         let remove_popup = confirm_popup(
             "preferences.remove-server.dialog",
             t!("prefs-remove-title", server = server.clone()),
@@ -2827,6 +2828,7 @@ impl MainWindow {
                 true
             }
         });
+        let rename_server = self.rename_server_dialog(selects, server_title, window, cx);
         let style_name = selects.style_target.borrow().clone().unwrap_or_default();
         let delete_popup = confirm_popup(
             "preferences.delete-style.dialog",
@@ -2943,7 +2945,103 @@ impl MainWindow {
             .child(leave_team)
             .child(delete_style)
             .child(rename_style)
+            .child(rename_server)
             .into_any_element()
+    }
+
+    /// "Rename {server}": a name field filled with the server's name each
+    /// time it opens; Enter or Rename saves it, an empty one goes back to
+    /// the server's own name.
+    fn rename_server_dialog(
+        &mut self,
+        selects: &mut PageSelects,
+        server: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let chosen = selects.server_action.clone();
+        let main = cx.entity().downgrade();
+        let save = move |name: String, cx: &mut App| {
+            if let Some(index) = chosen.take() {
+                main.update(cx, |this, cx| this.rename_server(index, &name, cx))
+                    .ok();
+            }
+        };
+        if selects.server_name_input.is_none() {
+            let input = cx.new(|cx| InputState::new(window, cx));
+            let (chosen, dialog) = (selects.server_action.clone(), selects.rename_server.clone());
+            // Enter renames, as the Rename button does. This runs inside
+            // the main window's own update, so it renames through `this`.
+            let subscription = cx.subscribe_in(
+                &input,
+                window,
+                move |this, input: &Entity<InputState>, event: &InputEvent, window, cx| {
+                    if matches!(event, InputEvent::PressEnter { .. }) {
+                        if let Some(index) = chosen.take() {
+                            let name = input.read(cx).value().to_string();
+                            this.rename_server(index, &name, cx);
+                        }
+                        dialog.close(window, cx);
+                    }
+                },
+            );
+            selects.server_name_input = Some((input, subscription));
+        }
+        let Some(input) = selects
+            .server_name_input
+            .as_ref()
+            .map(|(input, _)| input.clone())
+        else {
+            return div().into_any_element();
+        };
+        let theme = UiTheme::read(cx).clone();
+        let title = t!("prefs-server-rename-title", server = server.clone());
+        let popup = dialog_popup("preferences.rename-server.popup", title.clone(), cx)
+            .child(dialog_title("preferences.rename-server.title", cx).child(title))
+            .child(
+                dialog_description("preferences.rename-server.description", cx)
+                    .child(t!("prefs-server-rename-detail")),
+            )
+            .child(Input::new(&input).aria_label(t!("prefs-server-rename-label")))
+            .child(
+                div()
+                    .flex()
+                    .justify_end()
+                    .gap(theme.space(2.))
+                    .pt(theme.space(2.))
+                    .child(
+                        alert_dialog_cancel("preferences.rename-server.cancel")
+                            .variant(ButtonVariant::Outline)
+                            .label(t!("prefs-cancel")),
+                    )
+                    .child(
+                        alert_dialog_action("preferences.rename-server.confirm")
+                            .label(t!("prefs-server-rename-confirm")),
+                    ),
+            );
+        // The field starts with the name, once per opening.
+        let index = selects.server_action.get();
+        if !selects.rename_server.is_open() {
+            selects.server_name_for = None;
+        } else if selects.server_name_for != index {
+            selects.server_name_for = index;
+            input.update(cx, |input, cx| input.set_value(server, window, cx));
+            // Once the dialog has drawn and taken focus for itself.
+            let focus = gpui_kit::Focusable::focus_handle(input.read(cx), cx);
+            window.on_next_frame(move |window, cx| window.focus(&focus, cx));
+        }
+        alert_dialog(
+            "preferences.rename-server.dialog",
+            &selects.rename_server,
+            popup,
+            window,
+            cx,
+        )
+        .on_ok(move |_, _, cx| {
+            save(input.read(cx).value().to_string(), cx);
+            true
+        })
+        .into_any_element()
     }
 }
 
@@ -3840,9 +3938,17 @@ impl MainWindow {
                     .on_click(moved(index + 1)),
             );
         }
-        if !items.is_empty() {
-            items.push(MenuItem::separator());
-        }
+        let rename = selects.rename_server.clone();
+        let renaming = selects.server_action.clone();
+        items.push(
+            MenuItem::new("preferences.server.rename", t!("prefs-server-rename"))
+                .icon(LucideIcon::Pencil)
+                .on_click(move |_, window, cx| {
+                    renaming.set(Some(index));
+                    rename.open(window, cx);
+                }),
+        );
+        items.push(MenuItem::separator());
         let (id, label) = if shown {
             ("preferences.server.sign-out", t!("prefs-server-sign-out"))
         } else {

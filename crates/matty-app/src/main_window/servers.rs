@@ -253,6 +253,30 @@ impl MainWindow {
         });
     }
 
+    /// Names the `index`th saved server on this computer; the preview
+    /// saves none, so it renames its own list.
+    pub(super) fn rename_server(&mut self, index: usize, name: &str, cx: &mut Context<Self>) {
+        if crate::preview::enabled() {
+            let name = name.trim().to_owned();
+            self.teams_model.update(cx, |model, cx| {
+                let mut servers = model.servers().to_vec();
+                let current = model.current_server();
+                if let Some(server) = servers.get_mut(index) {
+                    server.name = if name.is_empty() {
+                        server.host.clone()
+                    } else {
+                        name.into()
+                    };
+                }
+                model.set_servers(servers, current, cx);
+            });
+            return;
+        }
+        self.settings.update(cx, |settings, cx| {
+            settings.update(cx, |s| s.rename_server(index, name))
+        });
+    }
+
     /// After signing out of the shown server, opens the next saved one;
     /// `false` when there is none, or none with a session.
     pub(super) fn open_next_server(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {

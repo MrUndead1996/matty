@@ -172,6 +172,28 @@ impl Settings {
         self.servers.insert(to, server);
     }
 
+    /// Names the `index`th saved server on this computer; an empty name
+    /// goes back to the one its server check found. The current account
+    /// carries the name too, or the next load would put the old one back.
+    pub fn rename_server(&mut self, index: usize, name: &str) {
+        let Some(server) = self.servers.get(index) else {
+            return;
+        };
+        let name = match name.trim() {
+            "" => self.server_name(&server.server),
+            name => name.to_owned(),
+        };
+        let key = server.data_key();
+        if let Some(account) = self
+            .account
+            .as_mut()
+            .filter(|account| account.data_key() == key)
+        {
+            account.name = name.clone();
+        }
+        self.servers[index].name = name;
+    }
+
     /// Where the current server sits on the rail.
     pub fn current_server(&self) -> Option<usize> {
         let current = self.account.as_ref()?.data_key();
@@ -252,6 +274,34 @@ mod tests {
         let raw: serde_json::Value =
             serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         assert_eq!(raw["account"]["user_id"], "u1");
+    }
+
+    #[test]
+    fn a_renamed_server_keeps_its_name_through_a_reload_and_a_sign_in() {
+        let mut settings = Settings {
+            recent_servers: vec![RecentServer {
+                url: "https://b.example.com".into(),
+                name: "Bee".into(),
+            }],
+            ..Settings::default()
+        };
+        settings.sign_in_server(account("https://a.example.com", "u1"));
+        settings.sign_in_server(account("https://b.example.com", "u2"));
+        settings.rename_server(1, "  Office  ");
+        settings.rename_server(0, "Home");
+        settings.migrate_servers();
+        assert_eq!(settings.servers[1].label(), "Office");
+        assert_eq!(settings.account.as_ref().unwrap().label(), "Office");
+        settings.sign_in_server(account("https://b.example.com", "u2"));
+        assert_eq!(settings.servers[1].label(), "Office");
+
+        // Empty goes back to the name the server check found.
+        settings.rename_server(1, " ");
+        settings.migrate_servers();
+        assert_eq!(settings.servers[1].label(), "Bee");
+        assert_eq!(settings.servers[0].label(), "Home");
+        settings.rename_server(5, "Nowhere");
+        assert_eq!(settings.servers.len(), 2);
     }
 
     #[test]
