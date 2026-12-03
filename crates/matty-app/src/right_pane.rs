@@ -1245,7 +1245,11 @@ impl RightPaneView {
                 {
                     return true;
                 }
-                if keystroke.key == "tab" && keystroke.modifiers.shift {
+                // Ctrl+Shift+Tab is Previous server.
+                if keystroke.key == "tab"
+                    && keystroke.modifiers.shift
+                    && !keystroke.modifiers.control
+                {
                     // Shift+Tab leaves the composer for keyboard selection of
                     // the thread's rows, as in the channel (PLAN §4.2).
                     return keys

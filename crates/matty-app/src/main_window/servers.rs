@@ -182,6 +182,25 @@ impl MainWindow {
         cx.notify();
     }
 
+    /// Switches to the saved server below the current one (`forward`) or
+    /// above it, wrapping around, as the desktop app's Ctrl+Tab does.
+    fn step_server(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let rail = self.teams_model.read(cx);
+        let count = rail.servers().len();
+        let Some(current) = rail.current_server() else {
+            return;
+        };
+        if count < 2 {
+            return;
+        }
+        let next = if forward {
+            (current + 1) % count
+        } else {
+            (current + count - 1) % count
+        };
+        self.switch_server(next, window, cx);
+    }
+
     /// Removes the `index`th saved server and deletes its data. The shown
     /// one signs out, as the account menu does, and the next saved server
     /// opens; another is signed out on its server in the background.
@@ -786,9 +805,16 @@ impl MainWindow {
                 })))*
             };
         }
-        let root = root.on_action(
-            cx.listener(|this, _: &AddServer, window, cx| this.add_server(None, window, cx)),
-        );
+        let root = root
+            .on_action(
+                cx.listener(|this, _: &AddServer, window, cx| this.add_server(None, window, cx)),
+            )
+            .on_action(cx.listener(|this, _: &PreviousServer, window, cx| {
+                this.step_server(false, window, cx)
+            }))
+            .on_action(
+                cx.listener(|this, _: &NextServer, window, cx| this.step_server(true, window, cx)),
+            );
         switch!(
             root,
             SwitchServer1 => 0,

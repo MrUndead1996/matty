@@ -142,6 +142,12 @@ gpui_kit::actions!(
         SwitchServer8,
         /// Switch to the ninth saved server. (Slack)
         SwitchServer9,
+        /// Switch to the saved server above the current one, wrapping
+        /// around. (MM desktop)
+        PreviousServer,
+        /// Switch to the saved server below the current one, wrapping
+        /// around. (MM desktop)
+        NextServer,
     ]
 );
 
@@ -357,7 +363,9 @@ impl Binding {
             | "Recent mentions"
             | "All unreads"
             | "Saved messages" => KeyGroup::Navigation,
-            "Previous team" | "Next team" => KeyGroup::TeamsAndServers,
+            "Previous team" | "Next team" | "Previous server" | "Next server" => {
+                KeyGroup::TeamsAndServers
+            }
             "Upload files"
             | "Bold"
             | "Preview message"
@@ -443,7 +451,7 @@ pub fn browser_keeps(keys: &str) -> bool {
 }
 
 /// The keys browsers keep in a tab: Cmd or Ctrl with W, N, T, Shift+N,
-/// Shift+T, Shift+W, or a digit 1 to 9.
+/// Shift+T, Shift+W, or a digit 1 to 9, and Ctrl+Tab or Ctrl+Shift+Tab.
 #[cfg_attr(not(target_family = "wasm"), allow(dead_code))]
 fn kept_by_browsers(keys: &str) -> bool {
     let Some(rest) = keys
@@ -452,6 +460,9 @@ fn kept_by_browsers(keys: &str) -> bool {
     else {
         return false;
     };
+    if matches!(keys, "ctrl-tab" | "ctrl-shift-tab") {
+        return true;
+    }
     matches!(rest, "w" | "n" | "t" | "shift-n" | "shift-t" | "shift-w")
         || matches!(rest.as_bytes(), [b'1'..=b'9'])
 }
@@ -592,6 +603,15 @@ pub fn bindings() -> Vec<Binding> {
             "ctrl-alt-up"
         ),
         row!("Next team", NextTeam, main, "cmd-alt-down", "ctrl-alt-down"),
+        // Ctrl+Tab on every platform, as in the Mattermost desktop app.
+        row!(
+            "Previous server",
+            PreviousServer,
+            main,
+            "ctrl-shift-tab",
+            "ctrl-shift-tab"
+        ),
+        row!("Next server", NextServer, main, "ctrl-tab", "ctrl-tab"),
         row!(
             "Previous unread channel",
             PreviousUnreadChannel,
@@ -975,6 +995,8 @@ mod tests {
             "ctrl-t",
             "cmd-1",
             "ctrl-9",
+            "ctrl-tab",
+            "ctrl-shift-tab",
         ] {
             assert!(super::kept_by_browsers(keys), "{keys}");
         }
@@ -1181,7 +1203,7 @@ mod tests {
         names.sort_unstable();
         names.dedup();
         assert_eq!(names.len(), count, "an action appears in two rows");
-        assert_eq!(count, 51);
+        assert_eq!(count, 53);
     }
 
     #[test]
