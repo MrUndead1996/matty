@@ -610,6 +610,29 @@ async fn dialogs_submit_their_values_and_read_the_integrations_errors() {
     assert!(client.submit_dialog(&quiet).await.unwrap().accepted());
 }
 
+/// Mattermost 11: an integration may answer with the next step's form.
+#[test]
+fn a_dialog_answer_can_carry_the_next_step() {
+    use matty_api::models::SubmitDialogResponse;
+    let answer: SubmitDialogResponse = serde_json::from_value(json!({
+        "type": "form",
+        "form": {"callback_id": "plan", "title": "Step 2", "elements": [
+            {"name": "notes", "display_name": "Notes", "type": "textarea"}
+        ]}
+    }))
+    .unwrap();
+    let form = answer.next_form().expect("a next step");
+    assert_eq!(form.title, "Step 2");
+    assert_eq!(form.elements[0].kind, "textarea");
+    let refused: SubmitDialogResponse = serde_json::from_value(json!({
+        "type": "form", "form": {"title": "Step 2"}, "error": "Not now."
+    }))
+    .unwrap();
+    assert!(refused.next_form().is_none(), "an error stays on this step");
+    let plain: SubmitDialogResponse = serde_json::from_value(json!({"form": null})).unwrap();
+    assert!(plain.next_form().is_none() && plain.accepted());
+}
+
 #[tokio::test]
 async fn priority_goes_under_metadata_and_only_when_set() {
     use matty_api::models::PostPriority;

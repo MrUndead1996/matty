@@ -133,7 +133,7 @@ pub struct SubmitDialogRequest {
 
 /// What `actions/dialogs/submit` answers: problems the integration found.
 /// Both empty means it took the submission.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
 #[serde(default)]
 pub struct SubmitDialogResponse {
     /// A problem with the whole form.
@@ -141,11 +141,25 @@ pub struct SubmitDialogResponse {
     /// Problems by field name.
     #[serde(deserialize_with = "null_as_default")]
     pub errors: HashMap<String, String>,
+    /// `form` (Mattermost 11) when [`form`](Self::form) is the next step.
+    #[serde(rename = "type")]
+    pub kind: String,
+    /// The next step of a multi-step dialog, shown in place of the one
+    /// just submitted.
+    pub form: Option<Box<Dialog>>,
 }
 
 impl SubmitDialogResponse {
     /// Whether the integration took the submission.
     pub fn accepted(&self) -> bool {
         self.error.is_empty() && self.errors.is_empty()
+    }
+
+    /// The next step to show, when the integration took the submission and
+    /// answered with another form.
+    pub fn next_form(&self) -> Option<&Dialog> {
+        self.form
+            .as_deref()
+            .filter(|_| self.accepted() && self.kind == "form")
     }
 }

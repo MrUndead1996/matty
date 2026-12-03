@@ -414,6 +414,11 @@ struct Shown {
     error: Option<SharedString>,
     /// Sent, and waiting for the integration.
     submitting: bool,
+    /// The values of earlier steps of a multi-step dialog, sent again with
+    /// each step as the web app does.
+    carried: HashMap<String, Value>,
+    /// What went with the last submission, carried into a next step.
+    sent: HashMap<String, Value>,
 }
 
 /// The modal that shows an integration's dialog. Each window keeps one.
@@ -462,7 +467,7 @@ impl InteractiveDialogView {
                 callback_id,
                 cancelled: false,
                 answer,
-            } => self.answered(&callback_id, answer, window, cx),
+            } => self.answered(&callback_id, answer, sources, window, cx),
             DialogChange::Answered { .. } => {}
             DialogChange::Failed(error) => {
                 if let Some(shown) = self.shown.as_mut().filter(|shown| shown.submitting) {
@@ -489,6 +494,20 @@ impl InteractiveDialogView {
         cx: &mut Context<Self>,
     ) {
         self.cancelled(cx);
+        self.show(request, HashMap::new(), sources, window, cx);
+        self.handle.open(window, cx);
+        cx.notify();
+    }
+
+    /// Lays out `request`'s fields, carrying `carried` from earlier steps.
+    fn show(
+        &mut self,
+        request: Arc<OpenDialogRequest>,
+        carried: HashMap<String, Value>,
+        sources: &MenuSources,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let fields = request
             .dialog
             .elements
@@ -502,6 +521,8 @@ impl InteractiveDialogView {
             errors: HashMap::new(),
             error: None,
             submitting: false,
+            carried,
+            sent: HashMap::new(),
         });
         // Dynamic selects show the App's first options when opened.
         let dynamic: Vec<String> = self
@@ -515,8 +536,6 @@ impl InteractiveDialogView {
             self.ask_lookup(&field, String::new(), cx);
         }
         self.focus_first = true;
-        self.handle.open(window, cx);
-        cx.notify();
     }
 
     /// The integration's answer to the submission.
@@ -524,6 +543,7 @@ impl InteractiveDialogView {
         &mut self,
         callback_id: &str,
         answer: SubmitDialogResponse,
+        sources: impl FnOnce() -> MenuSources,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -535,7 +555,18 @@ impl InteractiveDialogView {
             return;
         };
         shown.submitting = false;
-        if answer.accepted() {
+        if let Some(form) = answer.next_form() {
+            // A multi-step dialog (Mattermost 11): the next step goes to the
+            // same integration, with this step's values sent along again.
+            let mut carried = std::mem::take(&mut shown.carried);
+            carried.extend(std::mem::take(&mut shown.sent));
+            let request = Arc::new(OpenDialogRequest {
+                trigger_id: shown.request.trigger_id.clone(),
+                url: shown.request.url.clone(),
+                dialog: form.clone(),
+            });
+            self.show(request, carried, &sources(), window, cx);
+        } else if answer.accepted() {
             self.shown = None;
             self.handle.close(window, cx);
         } else {
@@ -569,14 +600,17 @@ impl InteractiveDialogView {
                     .map(|error| (field.element.name.clone(), error.into()))
             })
             .collect();
-        let submission: HashMap<String, Value> = values
+        let step: HashMap<String, Value> = values
             .iter()
             .map(|(field, _)| (field.element.name.clone(), field.submitted(cx)))
             .collect();
+        let mut submission = shown.carried.clone();
+        submission.extend(step.clone());
         shown.error = None;
         shown.errors = errors;
         if shown.errors.is_empty() {
             shown.submitting = true;
+            shown.sent = step;
             let dialog = &shown.request.dialog;
             cx.emit(InteractiveDialogEvent::Submit(DialogSubmit {
                 url: shown.request.url.clone(),
@@ -1239,6 +1273,7 @@ mod tests {
                 let answer = SubmitDialogResponse {
                     error: String::new(),
                     errors: [("reason".to_owned(), "Name the ticket.".to_owned())].into(),
+                    ..SubmitDialogResponse::default()
                 };
                 let change = DialogChange::Answered {
                     callback_id: "deploy".into(),
@@ -1259,6 +1294,49 @@ mod tests {
         });
         press_submit(&mut cx);
         assert_eq!(sent.borrow().len(), 2);
+        // Mattermost 11: the integration answers with the next step, which
+        // replaces the form, and its submission carries the first step's
+        // values along.
+        cx.update(|window, cx| {
+            dialog.update(cx, |dialog, cx| {
+                let next = matty_api::models::Dialog {
+                    callback_id: "deploy".into(),
+                    title: "Pick a window".into(),
+                    elements: vec![DialogElement {
+                        name: "window".into(),
+                        display_name: "Window".into(),
+                        kind: "text".into(),
+                        default: "tonight".into(),
+                        ..DialogElement::default()
+                    }],
+                    state: "step-2".into(),
+                    ..Default::default()
+                };
+                let change = DialogChange::Answered {
+                    callback_id: "deploy".into(),
+                    cancelled: false,
+                    answer: SubmitDialogResponse {
+                        kind: "form".into(),
+                        form: Some(Box::new(next)),
+                        ..SubmitDialogResponse::default()
+                    },
+                };
+                dialog.apply(change, true, MenuSources::default, window, cx);
+            })
+        });
+        dialog.read_with(&cx, |dialog, _| {
+            let shown = dialog.shown.as_ref().expect("the next step shows");
+            assert_eq!(shown.request.dialog.title, "Pick a window");
+            assert_eq!(shown.request.url, "https://hook.example.com");
+        });
+        press_submit(&mut cx);
+        {
+            let sent = sent.borrow();
+            assert_eq!(sent.len(), 3);
+            assert_eq!(sent[2].state, "step-2");
+            assert_eq!(sent[2].submission["window"], Value::from("tonight"));
+            assert_eq!(sent[2].submission["reason"], Value::from("ship it"));
+        }
         cx.update(|window, cx| {
             dialog.update(cx, |dialog, cx| {
                 let change = DialogChange::Answered {
@@ -1271,7 +1349,7 @@ mod tests {
         });
         dialog.read_with(&cx, |dialog, _| assert!(!dialog.is_open()));
         // Closed after it was taken: no cancellation goes.
-        assert_eq!(sent.borrow().len(), 2);
+        assert_eq!(sent.borrow().len(), 3);
     }
 
     /// Cancel tells an integration that asked to hear.

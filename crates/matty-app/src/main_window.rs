@@ -1834,13 +1834,21 @@ impl MainWindow {
             split: split::Split::new(window, cx),
             interactive_dialog: cx.new(|_| crate::interactive_dialog::InteractiveDialogView::new()),
         };
-        cx.subscribe(&this.interactive_dialog, |this, _, event, _| {
-            if let Some(live) = &this.live {
-                let channel = this.selected_channel.clone().unwrap_or_default();
-                let team = live.team().unwrap_or_default().to_owned();
-                live.send(event.command(channel.to_string(), team));
-            }
-        })
+        cx.subscribe_in(
+            &this.interactive_dialog,
+            window,
+            |this, dialog, event, window, cx| {
+                if let Some(live) = &this.live {
+                    let channel = this.selected_channel.clone().unwrap_or_default();
+                    let team = live.team().unwrap_or_default().to_owned();
+                    live.send(event.command(channel.to_string(), team));
+                } else if let Some(change) = crate::preview::dialog_answer(event) {
+                    dialog.update(cx, |dialog, cx| {
+                        dialog.apply(change, true, crate::preview::menu_sources, window, cx)
+                    });
+                }
+            },
+        )
         .detach();
         cx.observe(&this.sidebar, |this, _, cx| this.update_badge(cx))
             .detach();

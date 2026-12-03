@@ -576,7 +576,7 @@ fn thread_actions() -> Vec<crate::interactive::ActionCard> {
 pub fn start_thread() -> Option<SharedString> {
     matches!(
         value().as_deref(),
-        Some("thread-actions" | "dialog" | "dialog-dates")
+        Some("thread-actions" | "dialog" | "dialog-dates" | "dialog-steps")
     )
     .then(|| "p3b".into())
 }
@@ -642,6 +642,13 @@ pub fn dialog() -> Option<std::sync::Arc<matty_api::models::OpenDialogRequest>> 
             },
         }));
     }
+    if value().as_deref() == Some("dialog-steps") {
+        return Some(std::sync::Arc::new(OpenDialogRequest {
+            trigger_id: "preview".into(),
+            url: "https://ci.example.com/dialog".into(),
+            dialog: release_step(1),
+        }));
+    }
     if value().as_deref() != Some("dialog") {
         return None;
     }
@@ -704,6 +711,92 @@ pub fn dialog() -> Option<std::sync::Arc<matty_api::models::OpenDialogRequest>> 
 }
 
 /// The people the preview dialog's menu offers.
+/// A step of the two-step dialog `MATTY_PREVIEW=dialog-steps` opens.
+fn release_step(step: u8) -> matty_api::models::Dialog {
+    use matty_api::models::{Dialog, DialogElement, PostActionOption};
+    let option = |text: &str, value: &str| PostActionOption {
+        text: text.into(),
+        value: value.into(),
+    };
+    let elements = if step == 1 {
+        vec![DialogElement {
+            display_name: "Build".into(),
+            name: "build".into(),
+            kind: "select".into(),
+            default: "1482".into(),
+            options: vec![option("1482 (today)", "1482"), option("1479", "1479")],
+            help_text: "Step 1 of 2.".into(),
+            ..DialogElement::default()
+        }]
+    } else {
+        vec![
+            DialogElement {
+                display_name: "Rollout".into(),
+                name: "rollout".into(),
+                kind: "radio".into(),
+                default: "staged".into(),
+                options: vec![
+                    option("Staged, 10% first", "staged"),
+                    option("Everyone at once", "all"),
+                ],
+                ..DialogElement::default()
+            },
+            DialogElement {
+                display_name: "Notes".into(),
+                name: "notes".into(),
+                kind: "textarea".into(),
+                optional: true,
+                help_text: "Step 2 of 2.".into(),
+                ..DialogElement::default()
+            },
+        ]
+    };
+    Dialog {
+        callback_id: "release-plan".into(),
+        title: if step == 1 {
+            "Plan the release".into()
+        } else {
+            "Plan the rollout of 1482".into()
+        },
+        elements,
+        submit_label: if step == 1 { "Next" } else { "Plan" }.into(),
+        state: format!("step-{step}"),
+        ..Dialog::default()
+    }
+}
+
+/// Under `MATTY_PREVIEW=dialog-steps` there is no integration, so the
+/// preview answers the first step with the second, as a Mattermost 11
+/// integration would.
+pub fn dialog_answer(
+    event: &crate::interactive_dialog::InteractiveDialogEvent,
+) -> Option<crate::interactive_dialog::DialogChange> {
+    use crate::interactive_dialog::{DialogChange, InteractiveDialogEvent};
+    if value().as_deref() != Some("dialog-steps") {
+        return None;
+    }
+    let InteractiveDialogEvent::Submit(submit) = event else {
+        return None;
+    };
+    if submit.cancelled {
+        return None;
+    }
+    let answer = if submit.state == "step-1" {
+        matty_api::models::SubmitDialogResponse {
+            kind: "form".into(),
+            form: Some(Box::new(release_step(2))),
+            ..Default::default()
+        }
+    } else {
+        matty_api::models::SubmitDialogResponse::default()
+    };
+    Some(DialogChange::Answered {
+        callback_id: submit.callback_id.clone(),
+        cancelled: false,
+        answer,
+    })
+}
+
 pub fn menu_sources() -> crate::interactive_dialog::MenuSources {
     let mut people: Vec<(SharedString, SharedString)> = profiles()
         .into_iter()

@@ -640,6 +640,7 @@ pub(crate) async fn submit(
         let _ = results.send(Loaded::Changes(vec![closed(SubmitDialogResponse {
             error: "Matty could not read this form.".into(),
             errors: HashMap::new(),
+            ..SubmitDialogResponse::default()
         })]));
         return;
     };
@@ -649,6 +650,7 @@ pub(crate) async fn submit(
             let _ = results.send(Loaded::Changes(vec![closed(SubmitDialogResponse {
                 error: error.to_string(),
                 errors: HashMap::new(),
+                ..SubmitDialogResponse::default()
             })]));
             return;
         }
@@ -660,7 +662,11 @@ pub(crate) async fn submit(
         } else {
             response.text
         };
-        vec![closed(SubmitDialogResponse { error, errors })]
+        vec![closed(SubmitDialogResponse {
+            error,
+            errors,
+            ..SubmitDialogResponse::default()
+        })]
     } else {
         let mut changes = vec![closed(SubmitDialogResponse::default())];
         if response.kind == AppResponseKind::Call {
