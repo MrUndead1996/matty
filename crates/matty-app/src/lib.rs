@@ -56,6 +56,7 @@ mod main_window;
 pub mod mattermost_theme;
 mod memory_pressure;
 pub mod menu;
+pub mod messaging_help;
 pub mod offline;
 pub mod perf;
 pub mod popout;

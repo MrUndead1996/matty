@@ -1083,9 +1083,9 @@ pub struct ServerHelp(pub matty_api::HelpLinks);
 
 impl gpui_kit::Global for ServerHelp {}
 
-/// Help: the keyboard shortcuts, and where the server's admin set them,
-/// its own help, problem report, terms and privacy pages, as the official
-/// client's Help menu offers them.
+/// Help: messaging help, the keyboard shortcuts, and where the server's
+/// admin set them, its own help, problem report, terms and privacy pages,
+/// as the official client's Help menu offers them.
 fn help_item(cx: &App) -> MenuItem {
     let shortcuts = |id: &'static str, label: SharedString| {
         MenuItem::new(id, label).on_click(|_, window, cx| {
@@ -1098,14 +1098,15 @@ fn help_item(cx: &App) -> MenuItem {
         .unwrap_or_default();
     let about = cx.try_global::<crate::about::ServerAbout>();
     let any_link = links.any();
-    if !any_link && about.is_none() {
-        return shortcuts("account.help", t!("account-help"));
+    let mut items = vec![
+        MenuItem::new("account.help.messaging", t!("help-label")).on_click(|_, window, cx| {
+            window.dispatch_action(Box::new(crate::messaging_help::ShowMessagingHelp), cx);
+        }),
+        shortcuts("account.help.shortcuts", t!("account-help-shortcuts")),
+    ];
+    if any_link {
+        items.push(MenuItem::separator());
     }
-    let mut items = vec![shortcuts(
-        "account.help.shortcuts",
-        t!("account-help-shortcuts"),
-    )];
-    items.push(MenuItem::separator());
     for (id, label, link) in [
         (
             "account.help.resources",
@@ -1129,9 +1130,7 @@ fn help_item(cx: &App) -> MenuItem {
         }
     }
     if let Some(about) = about {
-        if any_link {
-            items.push(MenuItem::separator());
-        }
+        items.push(MenuItem::separator());
         items.push(
             MenuItem::new(
                 "account.help.about",
