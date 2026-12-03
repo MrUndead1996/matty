@@ -69,6 +69,10 @@ pub struct FilePreviewView {
     name: SharedString,
     path: std::path::PathBuf,
     source: SharedString,
+    /// A Markdown file's own text, shown rendered unless `code` is on, as
+    /// the official client's Code and Preview switch.
+    rendered: Option<SharedString>,
+    code: bool,
     cut: bool,
     handle: DialogHandle,
     /// Opens on the next render, which has the window.
@@ -87,6 +91,8 @@ impl FilePreviewView {
             name: SharedString::default(),
             path: std::path::PathBuf::new(),
             source: SharedString::default(),
+            rendered: None,
+            code: false,
             cut: false,
             handle: DialogHandle::new(false),
             pending: false,
@@ -112,6 +118,11 @@ impl FilePreviewView {
             .unwrap_or_default();
         self.path = path;
         self.source = source.into();
+        self.rendered = (language == "markdown").then(|| {
+            let lines: Vec<&str> = text.lines().take(MAX_LINES).collect();
+            lines.join("\n").into()
+        });
+        self.code = false;
         self.cut = cut;
         self.pending = true;
         cx.notify();
@@ -129,6 +140,41 @@ impl Render for FilePreviewView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = UiTheme::read(cx).clone();
         let path = self.path.clone();
+        let shown = match &self.rendered {
+            Some(rendered) if !self.code => rendered.clone(),
+            _ => self.source.clone(),
+        };
+        let switch = self.rendered.is_some().then(|| {
+            use crate::ui::toggle_group::{ToggleGroup, ToggleGroupItem};
+            let view = cx.weak_entity();
+            ToggleGroup::new("file-preview.view")
+                .aria_label(t!("file-preview-view"))
+                .segmented(true)
+                .value([SharedString::from(if self.code {
+                    "code"
+                } else {
+                    "preview"
+                })])
+                .item(
+                    ToggleGroupItem::new("file-preview.view.code", "code")
+                        .child(t!("file-preview-code")),
+                )
+                .item(
+                    ToggleGroupItem::new("file-preview.view.preview", "preview")
+                        .child(t!("file-preview-rendered")),
+                )
+                .on_change(move |next, _, cx| {
+                    let Some(value) = next.first() else {
+                        return;
+                    };
+                    let code = value.as_ref() == "code";
+                    view.update(cx, |this, cx| {
+                        this.code = code;
+                        cx.notify();
+                    })
+                    .ok();
+                })
+        });
         div()
             .flex()
             .flex_col()
@@ -153,13 +199,16 @@ impl Render for FilePreviewView {
                     .max_h(theme.space(120.))
                     .overflow_y_scroll()
                     .type_style(style::UI, &theme)
-                    .child(markdown("file-preview.markdown", self.source.clone(), cx)),
+                    .child(markdown("file-preview.markdown", shown, cx)),
             )
             .child(
                 div()
                     .flex()
+                    .items_center()
                     .justify_end()
                     .gap(theme.space(2.))
+                    .children(switch)
+                    .child(div().flex_1())
                     .child(
                         Button::new("file-preview.reveal")
                             .variant(ButtonVariant::Outline)

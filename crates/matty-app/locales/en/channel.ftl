@@ -305,6 +305,10 @@ file-preview-detail = A preview of the downloaded file.
 file-preview-cut = The first { $lines } lines. The downloaded file has the rest.
 file-preview-reveal = Show in folder
 file-preview-close = Close
+# A Markdown file's preview switches between its text and how it looks.
+file-preview-view = Markdown view
+file-preview-code = Code
+file-preview-rendered = Preview
 chan-add-mentioned = Would you like to [add them to the channel]({ $link })? They will have access to all message history.
 
 ## Burn-on-read messages (burn.rs)
