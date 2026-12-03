@@ -335,7 +335,11 @@ pub fn sidebar() -> SidebarModel {
                     public("random", "random").muted(),
                     ChannelRow::new("release-2026-11", "release-2026-11", ChannelKind::Private),
                     public("gpui", "gpui"),
-                    public("help-desk", "help-desk").unread().mentions(1),
+                    // `MATTY_PREVIEW=priority`: the mention is urgent.
+                    ChannelRow {
+                        urgent: value().as_deref() == Some("priority"),
+                        ..public("help-desk", "help-desk").unread().mentions(1)
+                    },
                 ],
             ),
             Category::new(

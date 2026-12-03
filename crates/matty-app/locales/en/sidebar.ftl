@@ -76,6 +76,8 @@ sidebar-dnd = Do not disturb
 sidebar-help = Help
 sidebar-settings = Settings
 # The peek card on an unread row (spec sidebar-and-full-height-window §2.5).
+# The tooltip on a channel's red mention count: a mention is in an urgent message.
+sidebar-urgent-mention = You have an urgent mention
 sidebar-peek-mentions = { $count ->
     [one] 1 mention
    *[other] { $count } mentions

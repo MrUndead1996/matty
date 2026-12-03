@@ -94,6 +94,9 @@ pub struct ChannelRow {
     pub kind: ChannelKind,
     pub unread: bool,
     pub mentions: usize,
+    /// One of the mentions is in an urgent message: the count turns red,
+    /// as the official client's does.
+    pub urgent: bool,
     pub muted: bool,
     /// A direct message's other person, whose picture the row shows.
     pub person: Option<SharedString>,
@@ -129,6 +132,7 @@ impl ChannelRow {
             kind,
             unread: false,
             mentions: 0,
+            urgent: false,
             muted: false,
             person: None,
             handle: None,
@@ -2293,17 +2297,27 @@ impl SidebarView {
         }
         let mut trailing: Vec<gpui_kit::AnyElement> = Vec::new();
         if row.mentions > 0 {
-            trailing.push(
-                Badge::count(row.mentions, 99)
+            let badge = Badge::count(row.mentions, 99)
+                .h(theme.space(4.5))
+                .min_w(theme.space(4.5))
+                .px(theme.space(1.5))
+                .text_size(theme.text(11.))
+                .line_height(theme.text(11.));
+            trailing.push(if row.urgent {
+                use crate::ui::tooltip::AnchoredTooltip as _;
+                div()
+                    .id(element_id("sidebar.channel.urgent", &row.id))
+                    .child(badge.bg(palette.sidebar_dnd).text_color(gpui_kit::white()))
+                    .anchored_tooltip(|_, cx| {
+                        crate::ui::tooltip::text_tooltip(t!("sidebar-urgent-mention"), cx)
+                    })
+                    .into_any_element()
+            } else {
+                badge
                     .bg(theme.colors.sidebar_badge())
                     .text_color(theme.colors.sidebar_badge_foreground())
-                    .h(theme.space(4.5))
-                    .min_w(theme.space(4.5))
-                    .px(theme.space(1.5))
-                    .text_size(theme.text(11.))
-                    .line_height(theme.text(11.))
-                    .into_any_element(),
-            );
+                    .into_any_element()
+            });
         } else if row.unread && !row.muted {
             trailing.push(
                 div()

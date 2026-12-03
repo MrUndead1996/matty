@@ -4996,6 +4996,7 @@ impl Live {
                         }
                         let mentions = usize::try_from(channel.unreads.mentions).unwrap_or(0);
                         row = row.mentions(mentions);
+                        row.urgent = mentions > 0 && channel.unreads.urgent_mentions > 0;
                         if channel.muted {
                             row = row.muted();
                         }
