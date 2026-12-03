@@ -151,6 +151,8 @@ pane-files-count = { $count ->
    *[other] { $count } files
 }
 pane-channel-id = ID: { $id }
+pane-channel-handle = Channel handle: { $handle }
+pane-archived = This channel is archived.
 pane-add-purpose = Add a channel purpose
 pane-add-header = Add a channel header
 pane-rename-channel = Rename channel

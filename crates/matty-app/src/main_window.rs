@@ -3226,9 +3226,21 @@ impl MainWindow {
             self.open_pending_page(window, cx);
         }
         match update.channel {
-            Some(ChannelUpdate::Replace(model)) => self
-                .channel
-                .update(cx, |view, cx| view.set_model(Some(*model), window, cx)),
+            Some(ChannelUpdate::Replace(model)) => {
+                // An open Channel info follows the channel, as the official
+                // one does: another channel, or this one archived or back.
+                let stale_info = match self.right_pane.read(cx).content() {
+                    Some(RightPaneContent::ChannelInfo(info)) => {
+                        info.id != model.id || info.archived != model.archived
+                    }
+                    _ => false,
+                };
+                self.channel
+                    .update(cx, |view, cx| view.set_model(Some(*model), window, cx));
+                if stale_info {
+                    self.refresh_channel_info(cx);
+                }
+            }
             Some(ChannelUpdate::Patch {
                 removed,
                 prepended,
@@ -3264,6 +3276,8 @@ impl MainWindow {
             self.channel.update(cx, |view, cx| {
                 view.set_details(details, cx);
             });
+            // Counts, purpose and header land after the switch.
+            self.refresh_channel_info(cx);
         }
         if let Some((muted, notifications)) = update.notifications {
             self.channel.update(cx, |view, cx| {
@@ -4539,6 +4553,13 @@ impl MainWindow {
             RightPaneEvent::EditChannel(field) => self
                 .channel
                 .update(cx, |view, cx| view.edit_channel(*field, window, cx)),
+            RightPaneEvent::Unarchive => {
+                if let (Some(live), Some(id)) = (&self.live, &self.selected_channel) {
+                    live.send(matty_sync::Command::UnarchiveChannel {
+                        channel_id: id.to_string(),
+                    });
+                }
+            }
             RightPaneEvent::RemoveMember { user_id } => {
                 if let Some((profiles, admins)) = self
                     .live

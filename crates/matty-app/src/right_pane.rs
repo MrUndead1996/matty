@@ -679,6 +679,8 @@ pub enum RightPaneEvent {
     /// "Add a channel purpose" or "Add a channel header" in the channel
     /// info, where it has none.
     EditChannel(crate::channel_settings::ChannelField),
+    /// Unarchive on an archived channel's info.
+    Unarchive,
     /// The user clicked a link or an entity chip in a message (#103).
     /// A slash command in the reply composer needs the server or the
     /// window (#210).
@@ -5344,6 +5346,22 @@ impl RightPaneView {
                     cx,
                 )))
             })
+            // The end of its address, which Rename channel edits, as the
+            // official About area shows it.
+            .children(
+                channel
+                    .link
+                    .as_ref()
+                    .filter(|_| kind_icon.is_some())
+                    .and_then(|link| link.rsplit('/').next())
+                    .filter(|handle| !handle.is_empty())
+                    .map(|handle| {
+                        div()
+                            .type_style(style::META, &theme)
+                            .text_color(muted)
+                            .child(t!("pane-channel-handle", handle = handle.to_string()))
+                    }),
+            )
             // As in Mattermost, for people who script against the API or
             // report a problem.
             .child(
@@ -5477,14 +5495,16 @@ impl RightPaneView {
                 )
             });
         let is_channel = kind_icon.is_some();
-        let manage_members = is_channel && channel.rights.members;
+        // An archived channel's members are fixed until it is unarchived;
+        // the server refuses adds and removals.
+        let manage_members = is_channel && channel.rights.members && !channel.archived;
         // A group message's "Add" starts a bigger group, which anyone may.
         let add_members =
             manage_members || matches!(channel.kind, crate::sidebar::ChannelKind::Group { .. });
         let view = cx.entity().downgrade();
         let me = self.me.clone();
         let me_username = self.me_username.clone();
-        let can_manage = channel.rights.roles;
+        let can_manage = channel.rights.roles && !channel.archived;
         let manageable = is_channel && (can_manage || manage_members);
         let managing = manageable && self.managing_members.as_ref() == Some(&channel.id);
         let manage_channel = channel.id.clone();
@@ -5652,6 +5672,9 @@ impl RightPaneView {
             .flex_col()
             .gap(theme.space(5.))
             .p(theme.space(4.))
+            .when(channel.archived, |pane| {
+                pane.child(archived_note(channel.rights.unarchive, &theme, cx))
+            })
             .child(about)
             .child(actions)
             .when(!direct, |pane| pane.child(members))
@@ -6175,6 +6198,47 @@ fn closed_note(note: SharedString, theme: &UiTheme) -> impl IntoElement + use<> 
         .type_style(style::UI, theme)
         .text_color(theme.colors.foreground)
         .child(note)
+}
+
+/// The official Channel info's note on an archived channel, with
+/// Unarchive for those who may.
+fn archived_note(
+    may_unarchive: bool,
+    theme: &UiTheme,
+    cx: &mut Context<RightPaneView>,
+) -> impl IntoElement + use<> {
+    div()
+        .px(theme.space(3.))
+        .py(theme.space(2.5))
+        .rounded(theme.radius.lg)
+        .border_1()
+        .border_color(theme.colors.border)
+        .bg(theme.colors.muted)
+        .flex()
+        .items_center()
+        .gap(theme.space(2.5))
+        .child(
+            lucide(LucideIcon::Archive)
+                .size(scaled(theme, metrics::ICON_SMALL))
+                .text_color(theme.colors.muted_foreground),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .type_style(style::UI, theme)
+                .text_color(theme.colors.foreground)
+                .child(t!("pane-archived")),
+        )
+        .when(may_unarchive, |note| {
+            note.child(
+                Button::new("info.unarchive")
+                    .variant(ButtonVariant::Outline)
+                    .size(ButtonSize::Sm)
+                    .label(t!("chan-unarchive"))
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(RightPaneEvent::Unarchive))),
+            )
+        })
 }
 
 #[cfg(test)]
