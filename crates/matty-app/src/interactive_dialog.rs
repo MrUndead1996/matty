@@ -89,7 +89,7 @@ impl InteractiveDialogEvent {
     pub fn command(&self, channel_id: String, team_id: String) -> matty_sync::Command {
         match self {
             Self::Submit(submit) => submit.command(channel_id, team_id),
-            Self::Lookup(lookup) => lookup.command(),
+            Self::Lookup(lookup) => lookup.command(channel_id, team_id),
         }
     }
 }

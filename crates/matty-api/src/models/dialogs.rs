@@ -74,8 +74,12 @@ pub struct DialogElement {
     /// See [`min_length`](Self::min_length).
     pub max_length: i64,
     /// For `select`: empty for [`options`](Self::options), `users` or
-    /// `channels` for the server's own lists.
+    /// `channels` for the server's own lists, or (Mattermost 11) `dynamic`
+    /// for options the integration looks up at
+    /// [`data_source_url`](Self::data_source_url) as the user types.
     pub data_source: String,
+    /// For a `dynamic` select: where the server asks for its options.
+    pub data_source_url: String,
     /// For `select` and `radio`.
     #[serde(deserialize_with = "null_as_default")]
     pub options: Vec<PostActionOption>,

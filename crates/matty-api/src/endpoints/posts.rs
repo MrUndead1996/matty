@@ -9,9 +9,9 @@ use serde_json::{Value, json};
 use crate::{
     ApiError, Client,
     models::{
-        ChannelUnreadAt, ChannelViewed, Draft, Post, PostAcknowledgement, PostActionResponse,
-        PostList, Reaction, ScheduledPost, SubmitDialogRequest, SubmitDialogResponse, UserThread,
-        UserThreads,
+        ChannelUnreadAt, ChannelViewed, Draft, Post, PostAcknowledgement, PostActionOption,
+        PostActionResponse, PostList, Reaction, ScheduledPost, SubmitDialogRequest,
+        SubmitDialogResponse, UserThread, UserThreads,
     },
 };
 
@@ -476,6 +476,32 @@ impl Client {
         }
         serde_json::from_slice::<Option<SubmitDialogResponse>>(&bytes)
             .map(Option::unwrap_or_default)
+            .map_err(|e| ApiError::Decode(e.to_string()))
+    }
+
+    /// `POST actions/dialogs/lookup` (Mattermost 11): a dynamic select's
+    /// options for what the user typed. `submission.url` is the field's
+    /// `data_source_url`, and its submission carries the form's values with
+    /// `query` and `selected_field`. The options come back as `{text, value}`.
+    pub async fn lookup_dialog(
+        &self,
+        submission: &SubmitDialogRequest,
+    ) -> Result<Vec<PostActionOption>, ApiError> {
+        #[derive(serde::Deserialize)]
+        struct Items {
+            #[serde(default)]
+            items: Option<Vec<PostActionOption>>,
+        }
+        let body = serde_json::to_vec(submission).map_err(|e| ApiError::Decode(e.to_string()))?;
+        let response = self
+            .send(Method::POST, "actions/dialogs/lookup", &[], Some(body))
+            .await?;
+        let bytes = response.bytes().await.map_err(ApiError::from_transport)?;
+        if bytes.iter().all(u8::is_ascii_whitespace) {
+            return Ok(Vec::new());
+        }
+        serde_json::from_slice::<Items>(&bytes)
+            .map(|items| items.items.unwrap_or_default())
             .map_err(|e| ApiError::Decode(e.to_string()))
     }
 

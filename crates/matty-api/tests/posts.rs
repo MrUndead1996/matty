@@ -610,6 +610,56 @@ async fn dialogs_submit_their_values_and_read_the_integrations_errors() {
     assert!(client.submit_dialog(&quiet).await.unwrap().accepted());
 }
 
+/// Mattermost 11: a dialog's dynamic select asks the server for options.
+#[tokio::test]
+async fn a_dialog_lookup_reads_its_items() {
+    use matty_api::models::{PostActionOption, SubmitDialogRequest};
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/v4/actions/dialogs/lookup"))
+        .and(body_partial_json(json!({
+            "url": "https://hook.example.com/regions",
+            "submission": {"query": "eu", "selected_field": "region"}
+        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "items": [{"text": "Frankfurt", "value": "eu-central-1"}]
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/v4/actions/dialogs/lookup"))
+        .and(body_partial_json(
+            json!({"url": "https://hook.example.com/none"}),
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"items": null})))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let client = Client::new(server.uri()).unwrap().with_token("t");
+    let lookup = SubmitDialogRequest {
+        url: "https://hook.example.com/regions".into(),
+        submission: [
+            ("query".to_owned(), json!("eu")),
+            ("selected_field".to_owned(), json!("region")),
+        ]
+        .into(),
+        ..SubmitDialogRequest::default()
+    };
+    assert_eq!(
+        client.lookup_dialog(&lookup).await.unwrap(),
+        vec![PostActionOption {
+            text: "Frankfurt".into(),
+            value: "eu-central-1".into(),
+        }]
+    );
+    let none = SubmitDialogRequest {
+        url: "https://hook.example.com/none".into(),
+        ..lookup
+    };
+    assert!(client.lookup_dialog(&none).await.unwrap().is_empty());
+}
+
 /// Mattermost 11: an integration may answer with the next step's form.
 #[test]
 fn a_dialog_answer_can_carry_the_next_step() {

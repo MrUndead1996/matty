@@ -719,15 +719,27 @@ fn release_step(step: u8) -> matty_api::models::Dialog {
         value: value.into(),
     };
     let elements = if step == 1 {
-        vec![DialogElement {
-            display_name: "Build".into(),
-            name: "build".into(),
-            kind: "select".into(),
-            default: "1482".into(),
-            options: vec![option("1482 (today)", "1482"), option("1479", "1479")],
-            help_text: "Step 1 of 2.".into(),
-            ..DialogElement::default()
-        }]
+        vec![
+            DialogElement {
+                display_name: "Build".into(),
+                name: "build".into(),
+                kind: "select".into(),
+                default: "1482".into(),
+                options: vec![option("1482 (today)", "1482"), option("1479", "1479")],
+                ..DialogElement::default()
+            },
+            DialogElement {
+                display_name: "Cluster".into(),
+                name: "cluster".into(),
+                kind: "select".into(),
+                data_source: "dynamic".into(),
+                data_source_url: "https://ci.example.com/clusters".into(),
+                placeholder: "Search clusters".into(),
+                help_text: "Step 1 of 2. CI lists the clusters as you type.".into(),
+                optional: true,
+                ..DialogElement::default()
+            },
+        ]
     } else {
         vec![
             DialogElement {
@@ -775,8 +787,27 @@ pub fn dialog_answer(
     if value().as_deref() != Some("dialog-steps") {
         return None;
     }
-    let InteractiveDialogEvent::Submit(submit) = event else {
-        return None;
+    let submit = match event {
+        InteractiveDialogEvent::Submit(submit) => submit,
+        InteractiveDialogEvent::Lookup(lookup) => {
+            let clusters = [
+                ("eu-central-1a", "Frankfurt A"),
+                ("eu-central-1b", "Frankfurt B"),
+                ("eu-west-1a", "Ireland A"),
+                ("us-east-1a", "N. Virginia A"),
+            ];
+            let query = lookup.query.to_lowercase();
+            return Some(DialogChange::Options {
+                callback_id: lookup.callback_id.clone(),
+                field: lookup.field.clone(),
+                query: lookup.query.clone(),
+                options: clusters
+                    .into_iter()
+                    .filter(|(_, label)| label.to_lowercase().contains(&query))
+                    .map(|(value, label)| (value.into(), label.into()))
+                    .collect(),
+            });
+        }
     };
     if submit.cancelled {
         return None;

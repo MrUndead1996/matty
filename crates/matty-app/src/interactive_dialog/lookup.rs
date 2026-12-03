@@ -1,8 +1,10 @@
-//! An App form's dynamic selects (#226): a gpuicn combobox whose options
-//! the App looks up as the user types. Typing asks after a short pause
-//! ([`InteractiveDialogEvent::Lookup`]); sync makes the field's lookup call
-//! and the options come back as [`DialogChange::Options`], for the query
-//! last asked. The chosen option goes to the App as `{label, value}`.
+//! Dynamic selects: a gpuicn combobox whose options are looked up as the
+//! user types, on an App form (#226) or (Mattermost 11) a dialog whose
+//! field names a `data_source_url`. Typing asks after a short pause
+//! ([`InteractiveDialogEvent::Lookup`]); sync makes the lookup and the
+//! options come back as [`DialogChange::Options`], for the query last
+//! asked. The chosen option goes to an App as `{label, value}` and to a
+//! dialog's integration as its value.
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -27,23 +29,46 @@ pub struct DialogLookup {
     pub query: String,
     /// The form's other values so far, as they would be submitted.
     pub values: HashMap<String, Value>,
+    /// For a dialog's field, its `data_source_url`; `None` for an App's.
+    pub url: Option<String>,
 }
 
 impl DialogLookup {
-    pub fn command(&self) -> matty_sync::Command {
-        matty_sync::Command::App(matty_sync::AppCommand::Lookup {
-            callback_id: self.callback_id.clone(),
-            state: self.state.clone(),
-            field: self.field.clone(),
-            query: self.query.clone(),
-            values: self.values.clone(),
+    /// The sync command, from the channel the user is in and its team.
+    pub fn command(&self, channel_id: String, team_id: String) -> matty_sync::Command {
+        matty_sync::Command::App(match &self.url {
+            Some(url) => matty_sync::AppCommand::DialogLookup {
+                url: url.clone(),
+                callback_id: self.callback_id.clone(),
+                state: self.state.clone(),
+                field: self.field.clone(),
+                query: self.query.clone(),
+                values: self.values.clone(),
+                channel_id,
+                team_id,
+            },
+            None => matty_sync::AppCommand::Lookup {
+                callback_id: self.callback_id.clone(),
+                state: self.state.clone(),
+                field: self.field.clone(),
+                query: self.query.clone(),
+                values: self.values.clone(),
+            },
         })
     }
 }
 
-/// Whether `element` is a select whose options an App looks up.
+/// Whether `element` is a select whose options an App or (Mattermost 11)
+/// the dialog's integration looks up.
 pub(super) fn is_dynamic(element: &DialogElement) -> bool {
-    element.kind == "select" && element.data_source == matty_sync::APP_LOOKUP_SOURCE
+    element.kind == "select"
+        && (element.data_source == matty_sync::APP_LOOKUP_SOURCE || dialog_url(element).is_some())
+}
+
+/// A dialog field's lookup URL, for a `dynamic` select that names one.
+fn dialog_url(element: &DialogElement) -> Option<String> {
+    (element.data_source == "dynamic" && !element.data_source_url.is_empty())
+        .then(|| element.data_source_url.clone())
 }
 
 /// A dynamic select's state.
@@ -53,6 +78,8 @@ pub(super) struct Lookup {
     asked: Option<String>,
     /// The options' labels by value, for the submission.
     labels: HashMap<SharedString, SharedString>,
+    /// For a dialog's field, its `data_source_url`; `None` for an App's.
+    url: Option<String>,
     _ask: Option<gpui_kit::Task<()>>,
     _typing: gpui_kit::Subscription,
 }
@@ -71,14 +98,18 @@ impl Lookup {
             state,
             asked: None,
             labels: HashMap::new(),
+            url: dialog_url(element),
             _ask: None,
             _typing: typing,
         }
     }
 
-    /// The chosen option as the App reads it.
+    /// The chosen option as the App, or the dialog's integration, reads it.
     pub(super) fn submitted(&self, cx: &App) -> Value {
         match self.state.read(cx).value() {
+            Some(value) if !value.is_empty() && self.url.is_some() => {
+                Value::String(value.to_string())
+            }
             Some(value) if !value.is_empty() => {
                 let label = self.labels.get(value).unwrap_or(value);
                 serde_json::json!({ "label": label.as_ref(), "value": value.as_ref() })
@@ -161,6 +192,7 @@ impl InteractiveDialogView {
         let Some(lookup) = self.lookup_mut(field) else {
             return;
         };
+        let url = lookup.url.clone();
         lookup.asked = Some(query.clone());
         lookup._ask = None;
         lookup
@@ -172,6 +204,7 @@ impl InteractiveDialogView {
             field: field.to_owned(),
             query,
             values,
+            url,
         }));
     }
 
@@ -270,6 +303,45 @@ mod tests {
         })
     }
 
+    /// A Mattermost 11 dialog's `dynamic` select with a `data_source_url`
+    /// is looked up through the server's dialog lookup, in the channel the
+    /// user is in.
+    #[test]
+    fn a_dialog_dynamic_select_asks_its_integration() {
+        let element = DialogElement {
+            kind: "select".into(),
+            data_source: "dynamic".into(),
+            data_source_url: "https://hook.example.com/regions".into(),
+            ..DialogElement::default()
+        };
+        assert!(is_dynamic(&element));
+        assert!(!is_dynamic(&DialogElement {
+            data_source_url: String::new(),
+            ..element.clone()
+        }));
+        let lookup = DialogLookup {
+            callback_id: "plan".into(),
+            state: "s".into(),
+            field: "region".into(),
+            query: "eu".into(),
+            values: HashMap::new(),
+            url: dialog_url(&element),
+        };
+        let matty_sync::Command::App(matty_sync::AppCommand::DialogLookup {
+            url,
+            channel_id,
+            team_id,
+            ..
+        }) = lookup.command("c1".into(), "t1".into())
+        else {
+            panic!("a dialog lookup");
+        };
+        assert_eq!(
+            (url.as_str(), channel_id.as_str(), team_id.as_str()),
+            ("https://hook.example.com/regions", "c1", "t1")
+        );
+    }
+
     /// Opening the form asks for the field's first options; typing asks
     /// again after a pause, the answer fills the combobox, and the choice
     /// goes to the App with its label.
@@ -317,7 +389,7 @@ mod tests {
         );
         assert_eq!(asked[0].values["title"], serde_json::json!("Crash"));
         assert!(matches!(
-            asked[0].command(),
+            asked[0].command(String::new(), String::new()),
             matty_sync::Command::App(matty_sync::AppCommand::Lookup { .. })
         ));
 

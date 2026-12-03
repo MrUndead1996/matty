@@ -81,6 +81,27 @@ pub enum AppCommand {
         /// The form's other values so far, by field name.
         values: HashMap<String, Value>,
     },
+    /// A Mattermost 11 dialog's dynamic select wants options for what the
+    /// user typed; the server asks the integration at `url`, and
+    /// [`ChangeSet::AppLookup`] answers as for an App.
+    DialogLookup {
+        /// The field's `data_source_url`.
+        url: String,
+        /// The dialog's callback id, echoed in the answer.
+        callback_id: String,
+        /// The dialog's state.
+        state: String,
+        /// The field.
+        field: String,
+        /// What the user typed.
+        query: String,
+        /// The form's other values so far, by field name.
+        values: HashMap<String, Value>,
+        /// The channel the user is in.
+        channel_id: String,
+        /// That channel's team.
+        team_id: String,
+    },
 }
 
 /// How an App's call ended, for the window that made it.
@@ -196,6 +217,77 @@ pub(crate) fn command(
                 }]));
             });
         }
+        AppCommand::DialogLookup {
+            url,
+            callback_id,
+            state,
+            field,
+            query,
+            values,
+            channel_id,
+            team_id,
+        } => {
+            let request = dialog_lookup(
+                url,
+                callback_id.clone(),
+                state,
+                &field,
+                &query,
+                values,
+                channel_id,
+                team_id,
+            );
+            matty_api::rt::spawn(async move {
+                let options = match client.lookup_dialog(&request).await {
+                    Ok(items) => items
+                        .into_iter()
+                        .map(|item| AppSelectOption {
+                            label: item.text,
+                            value: item.value,
+                        })
+                        .collect(),
+                    Err(error) => {
+                        tracing::warn!(%error, "a dialog lookup failed");
+                        Vec::new()
+                    }
+                };
+                let _ = results.send(Loaded::Changes(vec![ChangeSet::AppLookup {
+                    callback_id,
+                    field,
+                    query,
+                    options,
+                }]));
+            });
+        }
+    }
+}
+
+/// The `actions/dialogs/lookup` body for a dialog's dynamic select, with
+/// the query and the field among the values as the web app sends them.
+#[allow(clippy::too_many_arguments)]
+fn dialog_lookup(
+    url: String,
+    callback_id: String,
+    state: String,
+    field: &str,
+    query: &str,
+    mut values: HashMap<String, Value>,
+    channel_id: String,
+    team_id: String,
+) -> SubmitDialogRequest {
+    values.retain(|_, value| !value.is_null());
+    if !query.is_empty() {
+        values.insert("query".to_owned(), Value::String(query.to_owned()));
+    }
+    values.insert("selected_field".to_owned(), Value::String(field.to_owned()));
+    SubmitDialogRequest {
+        url,
+        callback_id,
+        state,
+        channel_id,
+        team_id,
+        submission: values,
+        ..SubmitDialogRequest::default()
     }
 }
 
@@ -539,6 +631,7 @@ fn element(field: &AppField) -> DialogElement {
         min_length: field.min_length,
         max_length: field.max_length,
         data_source: data_source.to_owned(),
+        data_source_url: String::new(),
         options,
         min_date: field.min_date.clone(),
         max_date: field.max_date.clone(),
@@ -772,6 +865,35 @@ mod tests {
         assert_eq!(call.values["loud"], json!(false));
         assert_eq!(call.values["fixed"], json!("kept"));
         assert!(!call.values.contains_key("notes"));
+    }
+
+    /// A dialog lookup sends the form's values with the query and the
+    /// field, as the web app does, and drops empty values.
+    #[test]
+    fn a_dialog_lookup_sends_the_query_and_the_field() {
+        let request = dialog_lookup(
+            "https://hook.example.com/regions".into(),
+            "plan".into(),
+            "s".into(),
+            "region",
+            "eu",
+            HashMap::from([
+                ("build".to_owned(), json!("1482")),
+                ("notes".to_owned(), Value::Null),
+            ]),
+            "c1".into(),
+            "t1".into(),
+        );
+        assert_eq!(request.url, "https://hook.example.com/regions");
+        assert_eq!(request.channel_id, "c1");
+        assert_eq!(
+            request.submission,
+            HashMap::from([
+                ("build".to_owned(), json!("1482")),
+                ("query".to_owned(), json!("eu")),
+                ("selected_field".to_owned(), json!("region")),
+            ])
+        );
     }
 
     /// A multiselect field starts with its picks joined by commas and goes
