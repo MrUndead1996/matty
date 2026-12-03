@@ -1200,6 +1200,18 @@ impl MainWindow {
                     |s, v| s.launch_at_login = v,
                 )),
         );
+        if settings.launch_at_login {
+            startup = startup.row(
+                Row::new("preferences.launch-minimized", t!("prefs-launch-minimized"))
+                    .description(t!("prefs-launch-minimized-detail"))
+                    .control(self.local_switch(
+                        "preferences.launch-minimized.switch",
+                        t!("prefs-launch-minimized"),
+                        settings.launch_minimized,
+                        |s, v| s.launch_minimized = v,
+                    )),
+            );
+        }
         // macOS keeps Matty in the dock when its window closes, so only
         // Linux and Windows have a tray to keep it in.
         if !cfg!(target_os = "macos") {

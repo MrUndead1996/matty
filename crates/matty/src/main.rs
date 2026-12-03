@@ -16,6 +16,15 @@ fn main() -> ExitCode {
             matty_app::run();
             ExitCode::SUCCESS
         }
+        // The login item's launch; a Matty already running takes it, as a
+        // plain launch does.
+        Some(matty_app::login_item::AT_LOGIN) if matty_app::instance::forward(None) => {
+            ExitCode::SUCCESS
+        }
+        Some(matty_app::login_item::AT_LOGIN) => {
+            matty_app::run_at_login();
+            ExitCode::SUCCESS
+        }
         Some("--offline") => {
             matty_app::run_offline();
             ExitCode::SUCCESS
@@ -26,7 +35,7 @@ fn main() -> ExitCode {
         }
         Some("--help" | "-h") => {
             println!(
-                "matty {}\n\nUSAGE:\n    matty [--offline | --version | --help | <link>]\n\n    --offline    open the last account's cache without connecting\n    <link>       open a matty:// or mattermost:// link: a channel, a post, or the SSO hand-off",
+                "matty {}\n\nUSAGE:\n    matty [--offline | --at-login | --version | --help | <link>]\n\n    --offline    open the last account's cache without connecting\n    --at-login   how the login item starts Matty; minimized if Launch minimized is on\n    <link>       open a matty:// or mattermost:// link: a channel, a post, or the SSO hand-off",
                 matty_app::VERSION
             );
             ExitCode::SUCCESS

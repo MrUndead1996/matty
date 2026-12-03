@@ -123,6 +123,9 @@ const DEFAULT_WINDOW: (f32, f32) = (1200., 800.);
 
 static OFFLINE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// The system started Matty at login ([`login_item::AT_LOGIN`]).
+static AT_LOGIN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 static DEMO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static DEMO_SNAPSHOT: std::sync::OnceLock<&'static [u8]> = std::sync::OnceLock::new();
 #[cfg(target_family = "wasm")]
@@ -163,6 +166,14 @@ pub(crate) fn open_app_from_demo() -> bool {
 #[cfg(not(target_family = "wasm"))]
 pub fn run_offline() {
     OFFLINE.store(true, std::sync::atomic::Ordering::Relaxed);
+    run();
+}
+
+/// [`run`] for the login item's launch, which starts minimized when the
+/// person asked for that.
+#[cfg(not(target_family = "wasm"))]
+pub fn run_at_login() {
+    AT_LOGIN.store(true, std::sync::atomic::Ordering::Relaxed);
     run();
 }
 
@@ -704,6 +715,7 @@ fn open_main_window(cx: &mut App) {
             let main = cx.new(|cx| main_window::MainWindow::new(window, cx));
             perf::main_window_built(started);
             track_main_window(&main, window, cx);
+            start_minimized_at_login(window, cx);
             #[cfg(feature = "gpui-profiler")]
             perf::start_gpui_profile(window, cx);
             cx.new(|cx| perf::PerfRoot::new(main, cx))
@@ -714,11 +726,31 @@ fn open_main_window(cx: &mut App) {
             apply_theme(window, cx);
             let main = cx.new(|cx| main_window::MainWindow::new(window, cx));
             track_main_window(&main, window, cx);
+            start_minimized_at_login(window, cx);
             main
         })
         .map(|_| ())
     };
     opened.expect("open the main window");
+}
+
+/// Minimizes the main window after its first frame when the system opened
+/// Matty at login and Launch minimized is on; macOS hides the app instead,
+/// as the Mattermost desktop app does.
+fn start_minimized_at_login(window: &Window, cx: &App) {
+    let asked = AT_LOGIN.load(std::sync::atomic::Ordering::Relaxed)
+        && SettingsStore::global(cx).read(cx).get().launch_minimized;
+    if !asked {
+        return;
+    }
+    tracing::info!("opened at login; starting minimized");
+    window.on_next_frame(|window, cx| {
+        if cfg!(target_os = "macos") {
+            cx.hide();
+        } else {
+            window.minimize_window();
+        }
+    });
 }
 
 fn track_main_window(main: &Entity<main_window::MainWindow>, window: &Window, cx: &mut App) {

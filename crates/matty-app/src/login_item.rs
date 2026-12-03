@@ -10,6 +10,10 @@ use std::path::Path;
 /// The file name, the Run value and the LaunchAgent label.
 const LABEL: &str = "dev.arya.matty";
 
+/// What the login item passes, so the launch knows it came at login and
+/// may start minimized.
+pub const AT_LOGIN: &str = "--at-login";
+
 /// The LaunchAgent that starts `exe` at login.
 pub fn launch_agent(exe: &Path) -> String {
     format!(
@@ -22,6 +26,7 @@ pub fn launch_agent(exe: &Path) -> String {
 	<key>ProgramArguments</key>
 	<array>
 		<string>{}</string>
+		<string>{AT_LOGIN}</string>
 	</array>
 	<key>RunAtLoad</key>
 	<true/>
@@ -37,7 +42,7 @@ pub fn launch_agent(exe: &Path) -> String {
 /// The XDG autostart entry that runs `exec` at login.
 pub fn autostart_entry(exec: &str) -> String {
     format!(
-        "[Desktop Entry]\nType=Application\nName=Matty\nComment=Start Matty when you sign in\nExec={exec}\nIcon={LABEL}\nTerminal=false\nX-GNOME-Autostart-enabled=true\n"
+        "[Desktop Entry]\nType=Application\nName=Matty\nComment=Start Matty when you sign in\nExec={exec} {AT_LOGIN}\nIcon={LABEL}\nTerminal=false\nX-GNOME-Autostart-enabled=true\n"
     )
 }
 
@@ -166,7 +171,7 @@ mod platform {
         if enabled {
             let exe = std::env::current_exe()?;
             reg.args(["add", RUN, "/v", VALUE, "/t", "REG_SZ", "/f", "/d"])
-                .arg(format!("\"{}\"", exe.display()));
+                .arg(format!("\"{}\" {}", exe.display(), super::AT_LOGIN));
         } else {
             reg.args(["delete", RUN, "/v", VALUE, "/f"]);
         }
@@ -203,6 +208,7 @@ mod tests {
             plist
                 .contains("<string>/Applications/Matty &amp; Co.app/Contents/MacOS/matty</string>")
         );
+        assert!(plist.contains("<string>--at-login</string>"));
         assert!(plist.contains("<key>RunAtLoad</key>\n\t<true/>"));
     }
 
@@ -210,7 +216,7 @@ mod tests {
     fn the_autostart_entry_names_the_command() {
         let entry = autostart_entry("/usr/bin/matty");
         assert!(entry.starts_with("[Desktop Entry]\n"));
-        assert!(entry.contains("\nExec=/usr/bin/matty\n"));
+        assert!(entry.contains("\nExec=/usr/bin/matty --at-login\n"));
         assert!(entry.contains("\nX-GNOME-Autostart-enabled=true\n"));
     }
 

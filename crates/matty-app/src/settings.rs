@@ -351,6 +351,9 @@ pub struct Settings {
     /// Window zoom from Cmd+= / Cmd+- / Cmd+0, scaling text and spacing.
     pub zoom: f32,
     pub launch_at_login: bool,
+    /// Opening at login leaves the window minimized (hidden on macOS), as
+    /// the Mattermost desktop app's "Launch app minimized" does.
+    pub launch_minimized: bool,
     pub close_to_tray: bool,
     /// A notification while Matty is in the background also bounces its
     /// Dock icon (macOS) or flashes its taskbar button (Windows), as the
@@ -498,6 +501,7 @@ impl Default for Settings {
             text_scale: 1.,
             zoom: 1.,
             launch_at_login: false,
+            launch_minimized: false,
             close_to_tray: false,
             get_attention: true,
             cache_size_mb: 500,
