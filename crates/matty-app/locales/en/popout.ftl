@@ -13,6 +13,8 @@ notice-integration-refused = The integration couldn't take that: { $error }
 dialog-date-placeholder = Select a date
 dialog-datetime-placeholder = Select a date and time
 dialog-multiselect-placeholder = Choose one or more
+# Under an optional single-choice field in an integration dialog, once something is picked.
+dialog-radio-clear = Clear selection
 notice-reminder-30-minutes = Reminder set for 30 minutes from now
 notice-reminder-1-hour = Reminder set for 1 hour from now
 notice-reminder-2-hours = Reminder set for 2 hours from now

@@ -24,7 +24,7 @@ use serde_json::Value;
 
 use crate::ui::{
     alert::{Alert, AlertVariant},
-    button::{Button, ButtonVariant},
+    button::{Button, ButtonSize, ButtonVariant},
     checkbox::Checkbox,
     dialog::{
         DialogChangeReason, DialogHandle, dialog, dialog_close, dialog_footer, dialog_header,
@@ -856,6 +856,20 @@ impl InteractiveDialogView {
             Control::Radio(choice) => {
                 let name = element.name.clone();
                 let view = cx.weak_entity();
+                // An optional choice can be taken back, as in the official
+                // client; a radio group alone can't be emptied.
+                let clear = (!required && !disabled && choice.is_some()).then(|| {
+                    let (name, view) = (name.clone(), view.clone());
+                    Button::new(id("radio-clear"))
+                        .variant(ButtonVariant::Link)
+                        .size(ButtonSize::Xs)
+                        .px_0()
+                        .label(crate::t!("dialog-radio-clear"))
+                        .on_click(move |_, _, cx| {
+                            view.update(cx, |this, cx| this.set_choice(&name, None, cx))
+                                .ok();
+                        })
+                });
                 let mut group = RadioGroup::new(id("radio"));
                 if let Some(choice) = choice {
                     group = group.value(choice.clone());
@@ -868,19 +882,28 @@ impl InteractiveDialogView {
                 }
                 let group = group.on_change(move |next, _, cx| {
                     let name = name.clone();
-                    view.update(cx, |this, cx| this.set_choice(&name, next.clone(), cx))
-                        .ok();
+                    view.update(cx, |this, cx| {
+                        this.set_choice(&name, Some(next.clone()), cx)
+                    })
+                    .ok();
                 });
                 let field = Field::from_control(id("radio-field"), group)
                     .label(label)
                     .required(required)
                     .disabled(disabled);
-                match (error, help) {
+                let field = match (error, help) {
                     (Some(error), _) => field.error(error),
                     (None, Some(help)) => field.description(help),
                     (None, None) => field,
-                }
-                .into_any_element()
+                };
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_start()
+                    .gap_1()
+                    .child(field)
+                    .children(clear)
+                    .into_any_element()
             }
         };
         div()
@@ -897,9 +920,9 @@ impl InteractiveDialogView {
         self.field_changed(name, cx);
     }
 
-    fn set_choice(&mut self, name: &str, choice: SharedString, cx: &mut Context<Self>) {
+    fn set_choice(&mut self, name: &str, choice: Option<SharedString>, cx: &mut Context<Self>) {
         if let Some(field) = self.field_named(name) {
-            field.control = Control::Radio(Some(choice));
+            field.control = Control::Radio(choice);
             cx.notify();
         }
         self.field_changed(name, cx);
@@ -1503,7 +1526,7 @@ mod tests {
             })
         };
         dialog.update(&mut cx, |dialog, cx| {
-            dialog.set_choice("kind", "bug".into(), cx)
+            dialog.set_choice("kind", Some("bug".into()), cx)
         });
         {
             let sent = sent.borrow();
@@ -1520,7 +1543,7 @@ mod tests {
             assert!(!shown.submitting);
         });
         dialog.update(&mut cx, |dialog, cx| {
-            dialog.set_choice("kind", "idea".into(), cx)
+            dialog.set_choice("kind", Some("idea".into()), cx)
         });
         let next = matty_api::models::Dialog {
             callback_id: "plan".into(),

@@ -691,6 +691,7 @@ pub fn dialog() -> Option<std::sync::Arc<matty_api::models::OpenDialogRequest>> 
                     kind: "radio".into(),
                     default: "now".into(),
                     options: vec![option("Shift now", "now"), option("Shift tonight", "night")],
+                    optional: true,
                     ..DialogElement::default()
                 },
                 DialogElement {
