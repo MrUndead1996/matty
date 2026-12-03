@@ -161,6 +161,14 @@ fn the_button_that_hides_the_sidebar_brings_it_back(cx: &mut TestAppContext) {
         docked.bounds().contains(&toggle),
         "the docked sidebar's toggle is where the pointer pinned it"
     );
+    // On one line with Back and Forward, docked or hidden: on macOS the
+    // docked toggle once sat 8 px above them in the traffic-light strip.
+    let back = center(&mut cx, "Back");
+    let docked = docked.bounds().center();
+    assert!(
+        (docked.y - back.y).abs() <= px(1.) && (toggle.y - back.y).abs() <= px(1.),
+        "Toggle sidebar ({docked:?} docked, {toggle:?} hidden) and Back ({back:?}) share a line"
+    );
     click_at(&mut cx, toggle);
     hover(&mut cx, AWAY);
     assert!(!pinned(&mut cx), "the second click hides the sidebar");

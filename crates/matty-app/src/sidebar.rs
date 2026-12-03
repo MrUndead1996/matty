@@ -2836,9 +2836,12 @@ impl Render for SidebarView {
         let strip = lights.then(|| {
             crate::ui::title_bar::window_drag_area(
                 "sidebar.lights.drag",
+                // As tall as the pane header, so the toggle centres on the
+                // same line as Back and Forward and does not jump when the
+                // sidebar hides.
                 div()
                     .id("sidebar.lights")
-                    .h(scaled(&theme, 28.))
+                    .h(scaled(&theme, metrics::HEADER_HEIGHT))
                     .w_full()
                     .flex()
                     .items_center()
