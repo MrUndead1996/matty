@@ -5177,6 +5177,33 @@ impl RightPaneView {
                     cx.listener(move |_, _, _, cx| cx.emit(RightPaneEvent::EditChannel(field))),
                 )
         };
+        // As the official client's About area: a pencil shows beside the
+        // name, purpose and header on hover, for people who may edit them.
+        let pencil = |group: &'static str, field: ChannelField, cx: &mut Context<Self>| {
+            let label = match field {
+                ChannelField::Name => t!("pane-rename-channel"),
+                ChannelField::Purpose => t!("pane-edit-purpose"),
+                _ => t!("pane-edit-header"),
+            };
+            div()
+                .flex_none()
+                .invisible()
+                .group_hover(group, |style| style.visible())
+                .child(
+                    Button::new(gpui_kit::ElementId::Name(format!("{group}.edit").into()))
+                        .variant(ButtonVariant::Ghost)
+                        .size(ButtonSize::IconSm)
+                        .aria_label(label)
+                        .child(
+                            lucide(LucideIcon::Pencil)
+                                .size(scaled(&theme, metrics::ICON_SMALL))
+                                .text_color(muted),
+                        )
+                        .on_click(cx.listener(move |_, _, _, cx| {
+                            cx.emit(RightPaneEvent::EditChannel(field))
+                        })),
+                )
+        };
         let channel_id = channel.id.clone();
         let (favorite_id, mute_id) = (channel_id.clone(), channel_id.clone());
         let (favorite, is_muted) = (channel.favorite, channel.muted);
@@ -5233,6 +5260,7 @@ impl RightPaneView {
             .when(!direct, |about| {
                 about.child(
                     div()
+                        .group("info-name")
                         .flex()
                         .items_center()
                         .gap(theme.space(1.5))
@@ -5243,14 +5271,29 @@ impl RightPaneView {
                                 .size(scaled(&theme, metrics::ICON))
                                 .text_color(muted)
                         }))
-                        .child(channel.name.clone()),
+                        .child(div().min_w_0().child(channel.name.clone()))
+                        .when(may_edit && kind_icon.is_some(), |row| {
+                            row.child(pencil("info-name", ChannelField::Name, cx))
+                        }),
                 )
             })
             .children(channel.purpose.clone().map(|text| {
                 div()
-                    .type_style(style::BODY, &theme)
-                    .text_color(theme.colors.foreground)
-                    .child(text)
+                    .group("info-purpose")
+                    .flex()
+                    .items_start()
+                    .gap(theme.space(1.5))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .type_style(style::BODY, &theme)
+                            .text_color(theme.colors.foreground)
+                            .child(text),
+                    )
+                    .when(may_edit && kind_icon.is_some(), |row| {
+                        row.child(pencil("info-purpose", ChannelField::Purpose, cx))
+                    })
             }))
             .when(
                 may_edit && kind_icon.is_some() && channel.purpose.is_none(),
@@ -5265,21 +5308,34 @@ impl RightPaneView {
             .children(channel.header.clone().map(|text| {
                 // Rendered, as Mattermost shows it, not its Markdown source.
                 let link_view = cx.weak_entity();
-                div().type_style(style::UI, &theme).text_color(muted).child(
-                    crate::links::markdown_body(
-                        "info.header.body",
-                        &text,
-                        &[],
-                        move |url, _, cx| {
-                            let url = url.clone();
-                            link_view
-                                .update(cx, |this, cx| this.open_post_link(url, cx))
-                                .ok();
-                        },
-                        None,
-                        cx,
-                    ),
-                )
+                div()
+                    .group("info-header")
+                    .flex()
+                    .items_start()
+                    .gap(theme.space(1.5))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .type_style(style::UI, &theme)
+                            .text_color(muted)
+                            .child(crate::links::markdown_body(
+                                "info.header.body",
+                                &text,
+                                &[],
+                                move |url, _, cx| {
+                                    let url = url.clone();
+                                    link_view
+                                        .update(cx, |this, cx| this.open_post_link(url, cx))
+                                        .ok();
+                                },
+                                None,
+                                cx,
+                            )),
+                    )
+                    .when(may_edit, |row| {
+                        row.child(pencil("info-header", ChannelField::Header, cx))
+                    })
             }))
             .when(may_edit && channel.header.is_none(), |about| {
                 about.child(div().flex().child(add_text(
