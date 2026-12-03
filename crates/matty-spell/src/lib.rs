@@ -53,6 +53,21 @@ impl Speller {
         }
     }
 
+    /// The checker for `language`, an installed Hunspell dictionary's
+    /// name (`de_DE`), or the system's when it is not installed. macOS's
+    /// checker follows the system's languages.
+    pub fn for_language(language: &str) -> Option<Self> {
+        #[cfg(not(target_os = "macos"))]
+        if let Some((aff, dic)) = find_dictionary(&[language.to_owned()], &dictionary_dirs())
+            && let Ok(speller) = Self::from_hunspell(&aff, &dic)
+        {
+            return Some(speller);
+        }
+        #[cfg(target_os = "macos")]
+        let _ = language;
+        Self::system()
+    }
+
     /// A checker for a Hunspell dictionary's `.aff` and `.dic` text.
     pub fn from_hunspell(aff: &str, dic: &str) -> Result<Self, DictionaryError> {
         let dictionary =
@@ -258,6 +273,36 @@ pub fn locale_languages(var: impl Fn(&str) -> Option<String>) -> Vec<String> {
             languages.push(fallback.to_string());
         }
     }
+    languages
+}
+
+/// The Hunspell dictionaries installed, by name (`en_US`), sorted: what
+/// Settings offers to check with. Empty on macOS, whose checker follows
+/// the system's languages.
+pub fn installed_languages() -> Vec<String> {
+    #[cfg(target_os = "macos")]
+    {
+        Vec::new()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        languages_in(&dictionary_dirs())
+    }
+}
+
+/// The dictionaries in `dirs` with both an `.aff` and a `.dic` file.
+pub fn languages_in(dirs: &[std::path::PathBuf]) -> Vec<String> {
+    let mut languages: Vec<String> = dirs
+        .iter()
+        .flat_map(|dir| std::fs::read_dir(dir).into_iter().flatten().flatten())
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.extension().is_some_and(|ext| ext == "dic") && path.with_extension("aff").is_file()
+        })
+        .filter_map(|path| Some(path.file_stem()?.to_str()?.to_owned()))
+        .collect();
+    languages.sort();
+    languages.dedup();
     languages
 }
 

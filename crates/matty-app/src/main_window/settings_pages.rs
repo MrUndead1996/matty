@@ -1878,6 +1878,10 @@ impl MainWindow {
                     )),
             )
         };
+        let writing = match self.spelling_language_row(&settings, selects, window, cx) {
+            Some(row) => writing.row(row),
+            None => writing,
+        };
         let images = selects.get(
             "preferences.remote-images",
             &[
@@ -1911,6 +1915,63 @@ impl MainWindow {
                     .control(select(&images, t!("prefs-remote-images"), &theme)),
             );
         vec![reading, writing, privacy]
+    }
+
+    /// Which installed dictionary checks spelling, as the desktop app's
+    /// spell checker languages: Linux and Windows, while checking is on
+    /// and a dictionary is installed. macOS's checker follows the system.
+    fn spelling_language_row(
+        &mut self,
+        settings: &Settings,
+        selects: &mut PageSelects,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Row> {
+        #[cfg(target_family = "wasm")]
+        {
+            let _ = (settings, selects, window, cx);
+            None
+        }
+        #[cfg(not(target_family = "wasm"))]
+        {
+            let installed = crate::spelling::installed_languages();
+            if installed.is_empty() || !settings.check_spelling {
+                return None;
+            }
+            let mut options = vec![("automatic", t!("prefs-spelling-automatic"))];
+            options.extend(
+                installed
+                    .iter()
+                    .map(|language| (language.as_str(), language.replace('_', "-").into())),
+            );
+            let value = settings
+                .spelling_language
+                .as_deref()
+                .and_then(|chosen| installed.iter().find(|language| *language == chosen))
+                .map_or("automatic", String::as_str);
+            let state = selects.get(
+                "preferences.spelling-language",
+                &options,
+                value,
+                |value, this, cx| {
+                    let chosen = (value != "automatic").then(|| value.to_owned());
+                    this.settings.update(cx, |store, cx| {
+                        store.update(cx, |s| s.spelling_language = chosen)
+                    });
+                },
+                window,
+                cx,
+            );
+            let theme = UiTheme::read(cx).clone();
+            Some(
+                Row::new(
+                    "preferences.spelling-language",
+                    t!("prefs-spelling-language"),
+                )
+                .description(t!("prefs-spelling-language-detail"))
+                .control(select(&state, t!("prefs-spelling-language"), &theme)),
+            )
+        }
     }
 
     /// Time zone (#1016): automatic follows the device, as the official

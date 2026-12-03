@@ -54,10 +54,19 @@ fn speller(cx: &mut App) -> Option<Rc<RefCell<Speller>>> {
         .try_global::<Spelling>()
         .is_some_and(|spelling| spelling.speller.is_some());
     if !loaded {
-        let added = SettingsStore::try_global(cx)
-            .map(|store| store.read(cx).get().dictionary.clone())
+        let (added, language) = SettingsStore::try_global(cx)
+            .map(|store| {
+                let settings = store.read(cx).get();
+                (
+                    settings.dictionary.clone(),
+                    settings.spelling_language.clone(),
+                )
+            })
             .unwrap_or_default();
-        let mut speller = Speller::system();
+        let mut speller = match language {
+            Some(language) => Speller::for_language(&language),
+            None => Speller::system(),
+        };
         match &mut speller {
             Some(speller) => {
                 for word in &added {
@@ -85,11 +94,15 @@ pub(crate) fn check(composer: &Entity<ComposerState>, cx: &mut App) {
         cx.on_action(|action: &IgnoreSpelling, cx| ignore(&action.word, cx));
         cx.on_action(|action: &AddToDictionary, cx| add_to_dictionary(&action.word, cx));
         // Turning checking off clears the underlines; on, checks again.
+        // Another language loads its dictionary and checks again.
         if let Some(store) = SettingsStore::try_global(cx) {
-            let mut was = enabled(cx);
+            let mut was = (enabled(cx), language(cx));
             cx.observe(&store, move |_, cx| {
-                let now = enabled(cx);
+                let now = (enabled(cx), language(cx));
                 if now != was {
+                    if now.1 != was.1 {
+                        cx.default_global::<Spelling>().speller = None;
+                    }
                     was = now;
                     underline_all(cx);
                 }
@@ -150,6 +163,17 @@ impl gpui_kit::Global for IgnoreRegistered {}
 /// Whether Settings has spell checking on.
 fn enabled(cx: &App) -> bool {
     SettingsStore::try_global(cx).is_none_or(|store| store.read(cx).get().check_spelling)
+}
+
+/// The dictionary Settings picked, if any.
+fn language(cx: &App) -> Option<String> {
+    SettingsStore::try_global(cx).and_then(|store| store.read(cx).get().spelling_language.clone())
+}
+
+/// The installed dictionaries Settings offers, found once.
+pub(crate) fn installed_languages() -> &'static [String] {
+    static INSTALLED: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    INSTALLED.get_or_init(matty_spell::installed_languages)
 }
 
 /// Underlines the draft's misspelled words, or none with checking off.

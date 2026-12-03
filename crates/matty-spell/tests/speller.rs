@@ -2,7 +2,7 @@
 //! results do not depend on what the machine has installed.
 #![allow(clippy::unwrap_used)]
 
-use matty_spell::{Speller, find_dictionary, locale_languages, words};
+use matty_spell::{Speller, find_dictionary, languages_in, locale_languages, words};
 
 fn speller() -> Speller {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/en_test");
@@ -94,6 +94,14 @@ fn the_dictionary_follows_the_locale() {
     assert_eq!(
         find_dictionary(&["fr".to_string()], std::slice::from_ref(&dir)),
         None
+    );
+    // Settings lists the dictionaries with both halves.
+    std::fs::write(dir.join("en_GB.dic"), "1\ncolour\n").unwrap();
+    std::fs::write(dir.join("en_GB.aff"), "SET UTF-8\n").unwrap();
+    std::fs::write(dir.join("fr_FR.dic"), "1\nbonjour\n").unwrap();
+    assert_eq!(
+        languages_in(&[dir.clone(), dir.join("missing")]),
+        ["de_AT", "en_GB"]
     );
     std::fs::remove_dir_all(&dir).unwrap();
 }
