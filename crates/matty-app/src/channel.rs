@@ -5655,8 +5655,19 @@ impl ChannelView {
         let name = model.name.clone();
         let group_synced = model.rights.group_synced;
         let asks = people.is_none();
+        let members = if asks {
+            model
+                .profiles
+                .iter()
+                .filter(|profile| profile.display_name != me)
+                .cloned()
+                .collect()
+        } else {
+            Vec::new()
+        };
         self.add_members.update(cx, |view, cx| {
             view.open(name, people, window, cx);
+            view.set_members(members, cx);
             view.set_group_synced(group_synced, cx);
         });
         if asks {

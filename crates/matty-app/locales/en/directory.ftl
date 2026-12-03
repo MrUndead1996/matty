@@ -57,6 +57,9 @@ create-channel-private = Private: only people you add can see it
 create-channel-create = Create
 
 add-members-title = Add members
+add-members-already-in = Already in channel
+# Read for the greyed-out box of someone already in the channel.
+add-members-already-in-label = { $name } is already in the channel
 add-members-description = They join #{ $channel } and see its history.
 add-members-loading = Loading…
 add-members-everyone-here = Everyone on the team is already here

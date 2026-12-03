@@ -1307,6 +1307,9 @@ struct TeamInvite {
 pub struct AddMembersView {
     channel: SharedString,
     profiles: Vec<UserProfile>,
+    /// People already in the channel, shown greyed out when a search
+    /// finds them, as the official client does.
+    members: Vec<UserProfile>,
     /// The people to offer are on their way from the server.
     loading: bool,
     selected: Vec<SharedString>,
@@ -1347,6 +1350,7 @@ impl AddMembersView {
         Self {
             channel: SharedString::default(),
             profiles: Vec::new(),
+            members: Vec::new(),
             loading: false,
             selected: Vec::new(),
             search,
@@ -1586,6 +1590,7 @@ impl AddMembersView {
         self.channel = channel;
         self.team = None;
         self.group_synced = false;
+        self.members.clear();
         self.loading = profiles.is_none();
         self.profiles = profiles.unwrap_or_default();
         self.selected.clear();
@@ -1594,6 +1599,12 @@ impl AddMembersView {
             .update(cx, |search, cx| search.set_value("", window, cx));
         self.handle.open(window, cx);
         self.focus_search = true;
+        cx.notify();
+    }
+
+    /// The people already in the channel, for searches that find them.
+    pub fn set_members(&mut self, members: Vec<UserProfile>, cx: &mut Context<Self>) {
+        self.members = members;
         cx.notify();
     }
 
@@ -1809,6 +1820,96 @@ impl AddMembersView {
         }
     }
 
+    /// Channel members a search for `query` finds, who cannot be added
+    /// again; none for an empty search or a team invite.
+    fn already_in<'a>(&'a self, query: &'a str) -> impl Iterator<Item = &'a UserProfile> + 'a {
+        self.members.iter().filter(move |member| {
+            self.team.is_none()
+                && !query.is_empty()
+                && !self
+                    .profiles
+                    .iter()
+                    .any(|profile| profile.user_id == member.user_id)
+                && (member.display_name.to_lowercase().contains(query)
+                    || member.username.to_lowercase().contains(query))
+        })
+    }
+
+    /// A channel member a search found: greyed out, with why it cannot be
+    /// ticked.
+    fn member_row(
+        &self,
+        profile: &UserProfile,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let theme = UiTheme::read(cx).clone();
+        let initial: String = profile.display_name.chars().take(1).collect();
+        let username = profile.username.clone();
+        div()
+            .id(gpui_kit::ElementId::Name(
+                format!("add-members.member.{username}").into(),
+            ))
+            .h(scaled(&theme, metrics::ROW_HEIGHT + 8.))
+            .px(theme.space(2.))
+            .mx(theme.space(-2.))
+            .flex()
+            .items_center()
+            .gap(theme.space(3.))
+            .child(
+                Checkbox::new(gpui_kit::ElementId::Name(
+                    format!("add-members.member.{username}.checkbox").into(),
+                ))
+                .checked(true)
+                .disabled(true)
+                .aria_label(t!(
+                    "add-members-already-in-label",
+                    name = profile.display_name.to_string()
+                )),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(theme.space(3.))
+                    .min_w_0()
+                    .flex_1()
+                    .opacity(0.6)
+                    .child(crate::avatars::with_picture(
+                        Avatar::new(gpui_kit::ElementId::Name(
+                            format!("add-members.member.{username}.avatar").into(),
+                        ))
+                        .size(AvatarSize::Sm)
+                        .fallback(initial)
+                        .aria_label(profile.display_name.clone()),
+                        &profile.user_id,
+                        cx,
+                    ))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .type_style(style::UI, &theme)
+                            .text_color(theme.colors.foreground)
+                            .child(profile.display_name.clone()),
+                    )
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .type_style(style::META, &theme)
+                            .text_color(theme.colors.muted_foreground)
+                            .child(format!("@{username}")),
+                    ),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .type_style(style::META, &theme)
+                    .text_color(theme.colors.muted_foreground)
+                    .child(t!("add-members-already-in")),
+            )
+    }
+
     fn row(&self, profile: &UserProfile, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let theme = UiTheme::read(cx).clone();
         let checked = self.selected.contains(&profile.user_id);
@@ -1918,7 +2019,8 @@ impl Render for AddMembersView {
                 .map(|channel| self.guest_channel_row(channel, cx).into_any_element())
                 .collect()
         } else {
-            self.profiles
+            let mut rows: Vec<_> = self
+                .profiles
                 .iter()
                 .filter(|profile| {
                     query.is_empty()
@@ -1926,7 +2028,12 @@ impl Render for AddMembersView {
                         || profile.username.to_lowercase().contains(&query)
                 })
                 .map(|profile| self.row(profile, cx).into_any_element())
-                .collect()
+                .collect();
+            rows.extend(
+                self.already_in(&query)
+                    .map(|profile| self.member_row(profile, cx).into_any_element()),
+            );
+            rows
         };
         let emails = self.typed_emails(cx).len();
         let guest_channels = team.as_ref().map_or(0, |team| team.guest_channels.len());
