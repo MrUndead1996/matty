@@ -965,6 +965,9 @@ impl MainWindow {
                     ThreadsEvent::OpenInChannel { channel, root } => {
                         return this.open_permalink(channel.clone(), root.clone(), window, cx);
                     }
+                    ThreadsEvent::OpenInWindow { channel, root } => {
+                        return this.pop_out_thread(root.clone(), Some(channel.clone()), cx);
+                    }
                     ThreadsEvent::CopyLink { channel, root } => {
                         let link = this
                             .live
@@ -978,7 +981,9 @@ impl MainWindow {
                     return;
                 };
                 match event {
-                    ThreadsEvent::OpenInChannel { .. } | ThreadsEvent::CopyLink { .. } => {}
+                    ThreadsEvent::OpenInChannel { .. }
+                    | ThreadsEvent::OpenInWindow { .. }
+                    | ThreadsEvent::CopyLink { .. } => {}
                     ThreadsEvent::Read(root) => live.read_thread(root),
                     ThreadsEvent::Unread(root) => live.unread_thread(root),
                     ThreadsEvent::Save { root, saved } => live.set_saved(root, *saved),

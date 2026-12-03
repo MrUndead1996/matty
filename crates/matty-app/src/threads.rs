@@ -87,6 +87,12 @@ pub enum ThreadsEvent {
         channel: SharedString,
         root: SharedString,
     },
+    /// Open the thread in a window of its own, as the official client's
+    /// thread menu offers.
+    OpenInWindow {
+        channel: SharedString,
+        root: SharedString,
+    },
     /// Copy the root's permalink (#1014).
     CopyLink {
         channel: SharedString,
@@ -501,6 +507,14 @@ impl ThreadsView {
                 "threads.row.open-in-channel",
                 t!("threads-open-in-channel"),
                 ThreadsEvent::OpenInChannel {
+                    channel: channel.clone(),
+                    root: root.clone(),
+                },
+            ),
+            emit(
+                "threads.row.open-in-window",
+                t!("threads-open-in-window"),
+                ThreadsEvent::OpenInWindow {
                     channel: channel.clone(),
                     root: root.clone(),
                 },

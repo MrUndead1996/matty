@@ -8,6 +8,7 @@ threads-filter-unread-count = Unread { $count }
 threads-mark-all-read = Mark all as read
 threads-options = Thread options
 threads-open-in-channel = Open in channel
+threads-open-in-window = Open in new window
 threads-copy-link = Copy link
 threads-mark-read = Mark as read
 threads-mark-unread = Mark as unread
